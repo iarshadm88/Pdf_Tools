@@ -33,7 +33,10 @@ class ViewerActivityTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Before
-    fun setUp() = PDFBoxResourceLoader.init(context)
+    fun setUp() {
+        com.yourname.pdftoolkit.TestFiles.resetFileProvider()
+        PDFBoxResourceLoader.init(context)
+    }
 
     private fun pdf(name: String, pages: Int = 3): Uri = File(context.filesDir, name).let { file ->
         PDDocument().use { document ->

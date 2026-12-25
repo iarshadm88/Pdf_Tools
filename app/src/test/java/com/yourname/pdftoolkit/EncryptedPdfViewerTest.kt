@@ -35,7 +35,10 @@ class EncryptedPdfViewerTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Before
-    fun setup() = PDFBoxResourceLoader.init(context)
+    fun setup() {
+        TestFiles.resetFileProvider()
+        PDFBoxResourceLoader.init(context)
+    }
 
     private fun document(password: String?): StoredDocument {
         val file = File(context.filesDir, "${System.nanoTime()}.pdf")

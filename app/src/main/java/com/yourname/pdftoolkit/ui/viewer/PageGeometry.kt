@@ -12,8 +12,12 @@ data class PageBox(val left: Float, val top: Float, val right: Float, val bottom
         left < other.right && other.left < right && top < other.bottom && other.top < bottom
 }
 
-/** One character (or ligature) and where it sits on the shown page. */
-data class TextChar(val text: String, val box: PageBox)
+/**
+ * One character (or ligature) and where it sits on the shown page.
+ *
+ * @property turn which way the text runs on the shown page: 0 to the right, 90 downwards, and so on.
+ */
+data class TextChar(val text: String, val box: PageBox, val turn: Int = 0)
 
 data class PageText(val chars: List<TextChar>)
 
@@ -108,6 +112,19 @@ class PageGeometry(
                 at(sx, sy, -down), at(sx + dx, sy + dy, -down)
             )
         )
+    }
+
+    /** Which way a character reads on the shown page, in quarter turns clockwise. */
+    fun charTurn(position: TextPosition): Int {
+        val sx = position.textMatrix.translateX
+        val sy = position.textMatrix.translateY
+        val from = pageToShown(sx, sy)
+        val to = pageToShown(position.endX, position.endY)
+        val dx = (to.x - from.x) * width
+        val dy = (to.y - from.y) * height
+        if (dx == 0f && dy == 0f) return 0
+        val degrees = Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble())
+        return QuarterTurn.normalize(Math.round(degrees / 90.0).toInt() * 90)
     }
 
     private fun bounds(points: List<Offset>) = PageBox(

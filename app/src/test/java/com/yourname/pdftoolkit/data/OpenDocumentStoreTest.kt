@@ -3,6 +3,7 @@ package com.yourname.pdftoolkit.data
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.yourname.pdftoolkit.TestFiles
 import com.yourname.pdftoolkit.util.CacheManager
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -21,7 +22,7 @@ class OpenDocumentStoreTest {
 
     @Before
     fun setUp() {
-        org.robolectric.shadows.ShadowLog.stream = System.err
+        TestFiles.resetFileProvider()
         OpenDocumentStore.root(context).deleteRecursively()
         incoming = File(context.filesDir, "random-cache-name.tmp").apply { writeText("%PDF-1.4 test") }
     }

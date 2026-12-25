@@ -230,8 +230,12 @@ class PdfEditWriter(
                 cs.drawImage(encoded, 0f, 0f, geometry.width, geometry.height)
                 cs.beginText()
                 cs.setRenderingMode(RenderingMode.NEITHER)
-                groupIntoWords(words).forEach { hiddenText(cs, it.text, it.box, geometry) }
-                boxes.forEach { hiddenText(cs, REDACTED_TEXT, it.pageBox(), geometry) }
+                // Sideways text is grouped and written the way it runs, or its words fall apart.
+                words.groupBy { it.turn }.forEach { (turn, chars) ->
+                    val upright = chars.map { it.copy(box = QuarterTurn.box(it.box, -turn)) }
+                    groupIntoWords(upright).forEach { hiddenText(cs, it.text, it.box, turn, geometry) }
+                }
+                boxes.forEach { hiddenText(cs, REDACTED_TEXT, it.pageBox(), 0, geometry) }
                 cs.endText()
             }
         } finally {
@@ -287,10 +291,12 @@ class PdfEditWriter(
         emptyList()
     }
 
-    private fun hiddenText(cs: PDPageContentStream, text: String, box: PageBox, geometry: PageGeometry) {
+    /** [box] is on the page turned so that the text is upright; [turn] is how far it was turned. */
+    private fun hiddenText(cs: PDPageContentStream, text: String, box: PageBox, turn: Int, geometry: PageGeometry) {
         if (text.isBlank() || !canEncode(text)) return
-        val boxHeight = (box.bottom - box.top) * geometry.height
-        val boxWidth = (box.right - box.left) * geometry.width
+        val upright = PageGeometry(0f, 0f, geometry.width, geometry.height, -turn)
+        val boxHeight = (box.bottom - box.top) * upright.height
+        val boxWidth = (box.right - box.left) * upright.width
         val size = (boxHeight * 0.8f).coerceIn(1f, 200f)
         val natural = FONT.getStringWidth(text) / 1000f * size
         if (natural <= 0f || boxWidth <= 0f) return
@@ -298,8 +304,8 @@ class PdfEditWriter(
         cs.setTextMatrix(
             Matrix(
                 boxWidth / natural, 0f, 0f, 1f,
-                box.left * geometry.width, (1f - box.bottom) * geometry.height + boxHeight * 0.2f
-            )
+                box.left * upright.width, (1f - box.bottom) * upright.height + boxHeight * 0.2f
+            ).multiply(upright.shownToPage())
         )
         cs.showText(text)
     }
@@ -443,7 +449,7 @@ object PageTextReader {
         val stripper = object : PDFTextStripper() {
             override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
                 textPositions?.forEach { position ->
-                    chars += TextChar(position.unicode.orEmpty(), geometry.charBox(position))
+                    chars += TextChar(position.unicode.orEmpty(), geometry.charBox(position), geometry.charTurn(position))
                 }
                 super.writeString(text, textPositions)
             }
