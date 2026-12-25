@@ -296,7 +296,7 @@ object CacheManager {
         
         dir.listFiles()?.forEach { file ->
             // OpenDocumentStore looks after its own files: it knows which are in use.
-            if (file.isDirectory && file.name == OpenDocumentStore.DIR) return@forEach
+            if (file.isDirectory && file.name in OpenDocumentStore.OWN_DIRS) return@forEach
             if (file.isDirectory) {
                 clearedSize += clearOldFilesInDir(file, cutoffTime)
                 // Remove empty directories

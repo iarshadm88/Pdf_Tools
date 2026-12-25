@@ -34,6 +34,7 @@ object OpenDocumentStore {
     private const val TAG = "OpenDocumentStore"
     const val DIR = "open_docs"
     private const val SHARED_DIR = "shared_pages"
+    val OWN_DIRS = setOf(DIR, SHARED_DIR)
     private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
     private const val SHARED_MAX_AGE_MS = 24L * 60 * 60 * 1000
 
@@ -76,7 +77,7 @@ object OpenDocumentStore {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Could not copy the document: ${e.javaClass.simpleName}")
+                Log.w(TAG, "Could not copy the document", e)
                 null
             } finally {
                 incoming.delete()
@@ -164,11 +165,11 @@ object OpenDocumentStore {
     /** Makes [name] safe for the file system without making it unrecognisable. */
     internal fun safeFileName(name: String): String {
         val cleaned = name.map { if (it in "\\/:*?\"<>|" || it.isISOControl()) ' ' else it }
-            .joinToString("").replace(Regex("\\s+"), " ").trim().trimStart('.')
+            .joinToString("").replace(Regex("\\s+"), " ").trim()
         val extension = cleaned.substringAfterLast('.', "").lowercase()
             .takeIf { it in setOf("pdf", "docx", "doc") }
         val base = (if (extension != null) cleaned.substringBeforeLast('.') else cleaned)
-            .trim().ifEmpty { "document" }
+            .trim(' ', '.').ifEmpty { "document" }
         // 255 bytes is the limit on Android; leave room for non-Latin letters.
         var end = base.length
         while (base.substring(0, end).toByteArray().size > 200) end--

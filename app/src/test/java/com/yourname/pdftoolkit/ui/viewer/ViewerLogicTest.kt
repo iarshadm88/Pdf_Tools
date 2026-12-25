@@ -4,7 +4,10 @@ import androidx.compose.ui.geometry.Offset
 import com.yourname.pdftoolkit.ui.screens.getAllTools
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class ViewerLogicTest {
     // Back closes one thing at a time, in the agreed order
 

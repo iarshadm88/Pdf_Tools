@@ -461,7 +461,16 @@ object PageTextReader {
         stripper.sortByPosition = true
         stripper.startPage = index + 1
         stripper.endPage = index + 1
-        stripper.getText(document)
+        // PDFBox breaks lines apart on rotated pages. Reading the page upright avoids that, and
+        // the geometry already accounts for the rotation.
+        val page = document.getPage(index)
+        val rotation = page.rotation
+        try {
+            page.rotation = 0
+            stripper.getText(document)
+        } finally {
+            page.rotation = rotation
+        }
         return PageText(chars)
     }
 }

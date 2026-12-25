@@ -7,13 +7,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSStream
-import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.yourname.pdftoolkit.ui.screens.AnnotationStroke
 import com.yourname.pdftoolkit.ui.screens.AnnotationTool
 import com.yourname.pdftoolkit.ui.screens.PdfRedactionBox
@@ -69,10 +67,8 @@ class PdfEditWriterTest {
         return PageBox(boxes.minOf { it.left }, boxes.minOf { it.top }, boxes.maxOf { it.right }, boxes.maxOf { it.bottom })
     }
 
-    private fun text(document: PDDocument, page: Int) = PDFTextStripper().apply {
-        startPage = page + 1
-        endPage = page + 1
-    }.getText(document)
+    private fun text(document: PDDocument, page: Int) =
+        PageTextReader.read(document, page, PageGeometry.of(document.getPage(page))).chars.joinToString("") { it.text }
 
     private fun write(source: File, edits: PdfEdits) = File(folder.root, "out-${System.nanoTime()}.pdf").also {
         runBlocking { writer.write(source, edits, it) }

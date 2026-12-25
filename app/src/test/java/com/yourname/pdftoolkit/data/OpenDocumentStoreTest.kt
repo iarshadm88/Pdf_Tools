@@ -21,6 +21,7 @@ class OpenDocumentStoreTest {
 
     @Before
     fun setUp() {
+        org.robolectric.shadows.ShadowLog.stream = System.err
         OpenDocumentStore.root(context).deleteRecursively()
         incoming = File(context.filesDir, "random-cache-name.tmp").apply { writeText("%PDF-1.4 test") }
     }
