@@ -34,6 +34,17 @@ android {
     }
 
     signingConfigs {
+        // Test builds only: a fixed key from the environment, so each test APK installs over
+        // the last one. Without it, the machine's own debug key is used.
+        val testKeystore = System.getenv("TEST_KEYSTORE_FILE")
+        if (!testKeystore.isNullOrBlank()) {
+            getByName("debug") {
+                storeFile = file(testKeystore)
+                storePassword = System.getenv("TEST_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("TEST_KEY_ALIAS") ?: "test"
+                keyPassword = System.getenv("TEST_KEYSTORE_PASSWORD")
+            }
+        }
         create("release") {
             val isCi = System.getenv("CI") == "true"
             if (isCi) {
