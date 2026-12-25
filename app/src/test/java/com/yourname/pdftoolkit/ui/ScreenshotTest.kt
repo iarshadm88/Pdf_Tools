@@ -83,6 +83,8 @@ class ScreenshotTest {
             view.draw(Canvas(bitmap))
             File(folder!!).mkdirs()
             File(folder, "$name.jpg").outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            val small = Bitmap.createScaledBitmap(bitmap, view.width / 2, view.height / 2, true)
+            File(folder, "$name.small").outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 70, it) }
         }
     }
 
