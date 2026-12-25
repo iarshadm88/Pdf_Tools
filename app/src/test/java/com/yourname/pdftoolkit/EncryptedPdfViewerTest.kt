@@ -2,96 +2,121 @@ package com.yourname.pdftoolkit
 
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.StoredDocument
+import com.yourname.pdftoolkit.ui.screens.AnnotationStroke
+import com.yourname.pdftoolkit.ui.screens.AnnotationTool
 import com.yourname.pdftoolkit.ui.screens.PdfViewerUiState
 import com.yourname.pdftoolkit.ui.screens.PdfViewerViewModel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
 import java.io.File
 
+/**
+ * The viewer with real files, made here. The earlier version of this test read sample PDFs
+ * that are not in the repository, so it passed without checking anything.
+ */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class EncryptedPdfViewerTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Before
-    fun setup() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        PDFBoxResourceLoader.init(context)
+    fun setup() = PDFBoxResourceLoader.init(context)
+
+    private fun document(password: String?): StoredDocument {
+        val file = File(context.filesDir, "${System.nanoTime()}.pdf")
+        PDDocument().use { pdf ->
+            repeat(3) { pdf.addPage(PDPage()) }
+            if (password != null) pdf.protect(
+                StandardProtectionPolicy("owner", password, AccessPermission()).apply { encryptionKeyLength = 128 }
+            )
+            pdf.save(file)
+        }
+        return runBlocking { OpenDocumentStore.import(context, Uri.fromFile(file), "Payslip.pdf")!! }
+    }
+
+    private fun PdfViewerViewModel.settled(): PdfViewerUiState {
+        repeat(600) {
+            shadowOf(Looper.getMainLooper()).idle()
+            uiState.value.let { if (it !is PdfViewerUiState.Loading && it !is PdfViewerUiState.Idle) return it }
+            Thread.sleep(25)
+        }
+        return uiState.value
+    }
+
+    private fun opened(document: StoredDocument) = PdfViewerViewModel().also {
+        it.open(context, document)
+        it.settled()
     }
 
     @Test
-    fun encryptedPdf_withoutPassword_setsPasswordRequiredNotIncorrect(): Unit = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val encryptedFile = File("test_pdfs/encrypted_simple.pdf")
-        if (!encryptedFile.exists()) return@runBlocking
-
-        val uri = Uri.fromFile(encryptedFile)
-        val viewModel = PdfViewerViewModel()
-
-        viewModel.loadPdf(context, uri, password = "")
-
-        val state = viewModel.uiState.first { it !is PdfViewerUiState.Loading && it !is PdfViewerUiState.Idle }
-        assertTrue("Expected PasswordRequired, got $state", state is PdfViewerUiState.PasswordRequired)
-        val pwdState = state as PdfViewerUiState.PasswordRequired
-        assertEquals(false, pwdState.isIncorrect)
+    fun `asks for the password, says when it is wrong, and opens with the right one`() {
+        val viewModel = opened(document("secret123"))
+        assertEquals(PdfViewerUiState.PasswordRequired(isIncorrect = false), viewModel.uiState.value)
+        viewModel.unlock(context, "nope")
+        assertEquals(PdfViewerUiState.PasswordRequired(isIncorrect = true), viewModel.settled())
+        viewModel.unlock(context, "secret123")
+        assertEquals(PdfViewerUiState.Loaded(3), viewModel.settled())
+        assertTrue(viewModel.isLocked.value)
     }
 
     @Test
-    fun encryptedPdf_withWrongPassword_setsPasswordRequiredIncorrect(): Unit = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val encryptedFile = File("test_pdfs/encrypted_simple.pdf")
-        if (!encryptedFile.exists()) return@runBlocking
-
-        val uri = Uri.fromFile(encryptedFile)
-        val viewModel = PdfViewerViewModel()
-
-        viewModel.loadPdf(context, uri, password = "wrong_password")
-
-        val state = viewModel.uiState.first { it !is PdfViewerUiState.Loading && it !is PdfViewerUiState.Idle }
-        assertTrue("Expected PasswordRequired, got $state", state is PdfViewerUiState.PasswordRequired)
-        val pwdState = state as PdfViewerUiState.PasswordRequired
-        assertEquals(true, pwdState.isIncorrect)
+    fun `tools get a version they can read, under the real name`() {
+        val viewModel = opened(document("secret123"))
+        viewModel.unlock(context, "secret123")
+        viewModel.settled()
+        val file = runBlocking { viewModel.currentFile(context) }
+        assertEquals("Payslip.pdf", file.name)
+        PDDocument.load(file).use { assertFalse(it.isEncrypted) }
     }
 
     @Test
-    fun encryptedPdf_withCorrectPassword_loadsSuccessfully(): Unit = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val encryptedFile = File("test_pdfs/encrypted_simple.pdf")
-        if (!encryptedFile.exists()) return@runBlocking
-
-        val uri = Uri.fromFile(encryptedFile)
-        val viewModel = PdfViewerViewModel()
-
-        viewModel.loadPdf(context, uri, password = "secret123")
-
-        val state = viewModel.uiState.first { it !is PdfViewerUiState.Loading && it !is PdfViewerUiState.Idle }
-        assertTrue("Expected Loaded, got $state", state is PdfViewerUiState.Loaded)
-        val loadedState = state as PdfViewerUiState.Loaded
-        assertTrue("Expected at least 1 page", loadedState.totalPages >= 1)
+    fun `an unchanged PDF is handed over as it is`() {
+        val stored = document(null)
+        val viewModel = opened(stored)
+        assertTrue(viewModel.isUntouched())
+        assertEquals(stored.file, runBlocking { viewModel.currentFile(context) })
     }
 
     @Test
-    fun encryptedPdf_withUnicodePassword_loadsSuccessfully(): Unit = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val encryptedFile = File("test_pdfs/encrypted_unicode_pwd.pdf")
-        if (!encryptedFile.exists()) return@runBlocking
+    fun `rotating shows in the file handed to tools, not in the original, and can be undone`() {
+        val stored = document(null)
+        val viewModel = opened(stored)
+        runBlocking { viewModel.rotatePages(setOf(1), 90) }
+        val file = runBlocking { viewModel.currentFile(context) }
+        assertEquals("Payslip.pdf", file.name)
+        PDDocument.load(file).use { assertEquals(listOf(0, 90, 0), it.pages.map { page -> page.rotation }) }
+        PDDocument.load(stored.file).use { assertEquals(listOf(0, 0, 0), it.pages.map { page -> page.rotation }) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(viewModel.hasUnsavedChanges.value)
 
-        val uri = Uri.fromFile(encryptedFile)
-        val viewModel = PdfViewerViewModel()
+        runBlocking { viewModel.rotatePages(setOf(1), -90) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(viewModel.isUntouched())
+        assertFalse(viewModel.hasUnsavedChanges.value)
+    }
 
-        viewModel.loadPdf(context, uri, password = "pässwörd123")
-
-        val state = viewModel.uiState.first { it !is PdfViewerUiState.Loading && it !is PdfViewerUiState.Idle }
-        assertTrue("Expected Loaded, got $state", state is PdfViewerUiState.Loaded)
-        val loadedState = state as PdfViewerUiState.Loaded
-        assertTrue("Expected at least 1 page", loadedState.totalPages >= 1)
+    @Test
+    fun `coming back from a tool keeps the page and the drawings`() {
+        val stored = document(null)
+        val viewModel = opened(stored)
+        viewModel.addAnnotation(AnnotationStroke(0, AnnotationTool.MARKER, Color.Red, listOf(Offset(0.1f, 0.1f)), 0.01f))
+        viewModel.open(context, stored)
+        viewModel.settled()
+        assertEquals(1, viewModel.annotations.value.size)
     }
 }
