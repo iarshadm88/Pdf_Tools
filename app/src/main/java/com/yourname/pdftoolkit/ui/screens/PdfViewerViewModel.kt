@@ -397,11 +397,13 @@ open class PdfViewerViewModel : ViewModel() {
                         throw IllegalStateException("Timed out")
                     }
                     val pageCount = doc.numberOfPages
+                    // Saving the unlocked copy clears this on the document, so remember it first.
+                    val locked = doc.isEncrypted
                     documentMutex.withLock {
                         document = doc
                         pdfRenderer = PDFRenderer(doc)
                         var renderFile = stored.file
-                        if (doc.isEncrypted) {
+                        if (locked) {
                             // Tools and the page renderer cannot take a password, so they work on an
                             // unlocked copy in private storage. It is deleted with the viewer.
                             try {
@@ -424,7 +426,7 @@ open class PdfViewerViewModel : ViewModel() {
                             Log.e("PdfViewerVM", "Page renderer unavailable, using PDFBox", e)
                         }
                     }
-                    _isLocked.value = doc.isEncrypted
+                    _isLocked.value = locked
                     _isSigned.value = try {
                         doc.signatureDictionaries.isNotEmpty()
                     } catch (e: Exception) {
