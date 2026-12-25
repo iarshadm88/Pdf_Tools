@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.components
 
 import androidx.compose.ui.res.stringResource
@@ -73,6 +74,13 @@ fun LicensesDialog(
                         version = "2.0.27.0",
                         license = "Apache License 2.0",
                         url = "https://github.com/TomRoush/PdfBox-Android"
+                    )
+                    LibrarySection(
+                        name = "Onest",
+                        description = "Typeface used throughout the app, by The Onest Project Authors",
+                        version = "1",
+                        license = "SIL Open Font License 1.1",
+                        url = "https://github.com/googlefonts/onest"
                     )
                     LibrarySection(
                         name = "Google ML Kit (Text Recognition)",

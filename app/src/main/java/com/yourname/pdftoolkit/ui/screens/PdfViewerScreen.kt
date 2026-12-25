@@ -401,7 +401,7 @@ fun PdfViewerScreen(
         }
     }
 
-    Box(
+    CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink) { Box(
         Modifier.fillMaxSize().background(Lightbox.colors.ground).nestedScroll(scrollHidesControls).testTag("PdfViewer")
     ) {
         when (val state = uiState) {
@@ -618,7 +618,7 @@ fun PdfViewerScreen(
             LaunchedEffect(busy != null) { show = false; if (busy != null) { delay(350); show = true } }
             busy?.let { if (show) BusyLayer(stringResource(it), busyProgress) }
         }
-    }
+    } }
 
     val close = { dialog = null }
     when (val open = dialog) {

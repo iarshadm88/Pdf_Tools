@@ -7,7 +7,31 @@ This product includes software developed by third parties.
 
 ---
 
+## About this fork
+
+This is a modified version of PDF Toolkit by its original contributors
+(https://github.com/Karna14314/Pdf_Tools), used under the Apache License 2.0.
+Changes on the `feature/redesign` branch, from December 2026:
+
+- a new design: palette, type, icons and shared components (`ui/theme`, `ui/design`)
+- a new viewer in its own activity (`ui/viewer`, `ui/ViewerActivity.kt`,
+  `ui/navigation/PdfRoutes.kt`), with page rotation, page sharing and redaction that removes text
+- opened documents are kept by `data/OpenDocumentStore.kt`
+- the PDF tool screens accept the PDF that is open in the viewer
+
+Files that were modified say so at the top or are listed by
+`git diff eb492c5 -- app`.
+
+---
+
 ## Open Source Libraries Used
+
+### Onest
+- **License**: SIL Open Font License 1.1 (`app/src/main/assets/licenses/Onest-OFL.txt`)
+- **Source**: https://github.com/googlefonts/onest
+- **Copyright**: Copyright 2021 The Onest Project Authors
+
+---
 
 ### PdfBox-Android
 - **License**: Apache License 2.0

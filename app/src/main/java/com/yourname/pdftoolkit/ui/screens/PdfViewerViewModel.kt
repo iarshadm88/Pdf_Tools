@@ -613,7 +613,7 @@ open class PdfViewerViewModel : ViewModel() {
             documentMutex.withLock {
                 synchronized(thumbnails) { thumbnails.get(pageIndex) }?.let { return@withLock it }
                 try {
-                    val picture = androidPdfRenderer?.let { renderer ->
+                    val picture = androidPdfRenderer?.let { renderer -> try {
                         renderer.openPage(pageIndex).use { page ->
                             val scale = THUMBNAIL_PX / maxOf(page.width, page.height)
                             val bitmap = Bitmap.createBitmap(
@@ -625,7 +625,9 @@ open class PdfViewerViewModel : ViewModel() {
                             page.render(bitmap, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             PdfEditWriter.turned(bitmap, _rotations.value[pageIndex] ?: 0)
                         }
-                    } ?: pdfRenderer?.renderImage(pageIndex, 0.35f)
+                    } catch (e: Exception) {
+                        null
+                    } } ?: pdfRenderer?.renderImage(pageIndex, 0.35f)
                     picture?.also { synchronized(thumbnails) { thumbnails.put(pageIndex, it) } }
                 } catch (e: CancellationException) {
                     throw e
@@ -994,25 +996,11 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                                 null
                             }
                         } catch (e: Exception) {
-                            Log.e("PdfViewerVM", "Render failed page $pageIndex: ${e.message}")
-                            null
+                            Log.w("PdfViewerVM", "Render failed page $pageIndex, trying PDFBox: ${e.message}")
+                            renderWithPdfBox(pageIndex)
                         }
                     } else {
-                        val renderer = pdfRenderer ?: return@withLock null
-                        try {
-                            val renderScale = calculateCappedRenderScale(pageIndex)
-                            var bmResult: Bitmap? = null
-                            renderer.renderImage(pageIndex, renderScale)?.also { bm ->
-                                if (!bm.isRecycled) {
-                                    bitmapCache.put(pageIndex, bm)
-                                    bmResult = bm
-                                }
-                            }
-                            bmResult
-                        } catch (e: Exception) {
-                            Log.e("PdfViewerVM", "PDFBox Render failed page $pageIndex: ${e.message}")
-                            null
-                        }
+                        renderWithPdfBox(pageIndex)
                     }
                 }
             }
@@ -1030,6 +1018,16 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
             Log.e("PdfViewerVM", "loadPage error page $pageIndex: ${e.message}")
             null
         }
+    }
+
+    /** Slower, but copes with some files Android refuses. Call with the document lock held. */
+    private fun renderWithPdfBox(pageIndex: Int): Bitmap? = try {
+        // PDFBox reads the page's rotation itself, unsaved turns included.
+        pdfRenderer?.renderImage(pageIndex, calculateCappedRenderScale(pageIndex))
+            ?.also { bitmapCache.put(pageIndex, it) }
+    } catch (e: Throwable) {
+        Log.e("PdfViewerVM", "PDFBox could not draw page $pageIndex: ${e.message}")
+        null
     }
 
     fun stopSearch() {
