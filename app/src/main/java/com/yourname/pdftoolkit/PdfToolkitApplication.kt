@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.yourname.pdftoolkit.review.ReviewIntegration
+import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.util.CacheManager
 import com.yourname.pdftoolkit.util.ThemeManager
 import com.yourname.pdftoolkit.util.LanguageManager
@@ -51,6 +52,9 @@ class PdfToolkitApplication : Application() {
                     Log.d("PdfToolkit", "Auto-cleaned ${cleanedBytes / 1024} KB from cache")
                 }
                 
+                // Opened documents and shared pages, unless they are in use or still listed
+                OpenDocumentStore.cleanUp(applicationContext)
+
                 // Also clean PDF operation temp files
                 CacheManager.clearPdfOperationsCache(applicationContext)
             } catch (e: Exception) {

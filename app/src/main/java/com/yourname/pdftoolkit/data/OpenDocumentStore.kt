@@ -1,0 +1,178 @@
+package com.yourname.pdftoolkit.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Log
+import androidx.core.content.FileProvider
+import com.yourname.pdftoolkit.data.local.AppDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+
+/**
+ * A document the app is working on: our own copy, under its real name.
+ *
+ * @property key identifies the content, so the same PDF opened twice from WhatsApp is recognised.
+ */
+data class StoredDocument(val key: String, val file: File, val uri: Uri) {
+    /** Name without the extension, as people know it. */
+    val title: String get() = file.nameWithoutExtension
+}
+
+/**
+ * Keeps copies of opened documents in `cache/open_docs/<key>/<real name>`.
+ *
+ * While the viewer, or a tool it opened, is using a document it holds a lease, and nothing
+ * may delete it. Without a lease, a document is removed once it is old and no longer listed
+ * under recent files.
+ */
+object OpenDocumentStore {
+    private const val TAG = "OpenDocumentStore"
+    const val DIR = "open_docs"
+    private const val SHARED_DIR = "shared_pages"
+    private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
+    private const val SHARED_MAX_AGE_MS = 24L * 60 * 60 * 1000
+
+    private val leases = mutableMapOf<String, Int>()
+
+    fun root(context: Context): File = File(context.cacheDir, DIR)
+
+    /** Copies [source] in, or returns the existing copy when it is already here. */
+    suspend fun import(context: Context, source: Uri, displayName: String?): StoredDocument? =
+        withContext(Dispatchers.IO) {
+            find(context, source)?.let { return@withContext it }
+            val root = root(context).apply { mkdirs() }
+            val incoming = File.createTempFile("incoming_", ".tmp", root)
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                val input = open(context, source) ?: return@withContext null
+                input.use { stream ->
+                    incoming.outputStream().use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            digest.update(buffer, 0, read)
+                            out.write(buffer, 0, read)
+                        }
+                    }
+                }
+                if (incoming.length() == 0L) return@withContext null
+                val key = digest.digest().take(16).joinToString("") { "%02x".format(it) }
+                val name = safeFileName(displayName ?: queryName(context, source) ?: "document.pdf")
+                val dir = File(root, key).apply { mkdirs() }
+                val target = File(dir, name)
+                if (!target.exists() || target.length() != incoming.length()) {
+                    target.delete()
+                    if (!incoming.renameTo(target)) incoming.copyTo(target, overwrite = true)
+                }
+                target.setLastModified(System.currentTimeMillis())
+                describe(context, key, target)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not copy the document: ${e.javaClass.simpleName}")
+                null
+            } finally {
+                incoming.delete()
+            }
+        }
+
+    /** The stored document behind one of our own URIs, or null if it is not ours or is gone. */
+    fun find(context: Context, uri: Uri): StoredDocument? {
+        if (uri.authority != authority(context)) return null
+        val segments = uri.pathSegments
+        val at = segments.indexOf(DIR)
+        if (at < 0 || segments.size != at + 3) return null
+        val key = segments[at + 1]
+        val file = File(File(root(context), key), segments[at + 2])
+        return if (file.isFile && file.length() > 0) describe(context, key, file) else null
+    }
+
+    private fun describe(context: Context, key: String, file: File) =
+        StoredDocument(key, file, uriFor(context, file))
+
+    fun uriFor(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, authority(context), file)
+
+    private fun authority(context: Context) = "${context.packageName}.provider"
+
+    /** A file for a changed or unlocked version, kept under the same visible name. */
+    fun versionFile(context: Context, document: StoredDocument, kind: String): File =
+        File(File(root(context), document.key), kind).apply { mkdirs() }.let { File(it, document.file.name) }
+
+    /** A new temporary file to hand to another app. It is cleared on a later launch. */
+    fun newSharedFile(context: Context, fileName: String): File =
+        File(File(context.cacheDir, SHARED_DIR), System.nanoTime().toString()).apply { mkdirs() }
+            .let { File(it, safeFileName(fileName)) }
+
+    fun acquire(key: String) = synchronized(leases) {
+        leases[key] = (leases[key] ?: 0) + 1
+    }
+
+    fun release(key: String) = synchronized(leases) {
+        val left = (leases[key] ?: 0) - 1
+        if (left > 0) leases[key] = left else leases.remove(key)
+        Unit
+    }
+
+    fun isInUse(key: String): Boolean = synchronized(leases) { key in leases }
+
+    /** Runs at launch. Removes old documents nobody uses, and old shared files. */
+    suspend fun cleanUp(context: Context, now: Long = System.currentTimeMillis()) =
+        withContext(Dispatchers.IO) {
+            val recent = try {
+                AppDatabase.getDatabase(context).recentFilesDao().getAll().map { it.uriString }
+            } catch (e: Exception) {
+                // Without the list we cannot tell what is still needed, so keep everything.
+                return@withContext
+            }
+            cleanUp(context, recent, now)
+        }
+
+    internal fun cleanUp(context: Context, recentUris: List<String>, now: Long) {
+        root(context).listFiles()?.forEach { entry ->
+            val newest = entry.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() }
+                ?: entry.lastModified()
+            val old = now - newest > MAX_AGE_MS
+            val listed = recentUris.any { it.contains("/${entry.name}/") }
+            if (old && !listed && !isInUse(entry.name)) entry.deleteRecursively()
+        }
+        File(context.cacheDir, SHARED_DIR).listFiles()?.forEach { entry ->
+            if (now - entry.lastModified() > SHARED_MAX_AGE_MS) entry.deleteRecursively()
+        }
+    }
+
+    private fun open(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
+        "file" -> uri.path?.let { File(it).inputStream() }
+        else -> context.contentResolver.openInputStream(uri)
+    }
+
+    fun queryName(context: Context, uri: Uri): String? = try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: uri.lastPathSegment
+    } catch (e: Exception) {
+        uri.lastPathSegment
+    }
+
+    /** Makes [name] safe for the file system without making it unrecognisable. */
+    internal fun safeFileName(name: String): String {
+        val cleaned = name.map { if (it in "\\/:*?\"<>|" || it.isISOControl()) ' ' else it }
+            .joinToString("").replace(Regex("\\s+"), " ").trim().trimStart('.')
+        val extension = cleaned.substringAfterLast('.', "").lowercase()
+            .takeIf { it in setOf("pdf", "docx", "doc") }
+        val base = (if (extension != null) cleaned.substringBeforeLast('.') else cleaned)
+            .trim().ifEmpty { "document" }
+        // 255 bytes is the limit on Android; leave room for non-Latin letters.
+        var end = base.length
+        while (base.substring(0, end).toByteArray().size > 200) end--
+        if (end in 1 until base.length && base[end - 1].isHighSurrogate()) end--
+        return "${base.substring(0, end).trim()}.${extension ?: "pdf"}"
+    }
+}

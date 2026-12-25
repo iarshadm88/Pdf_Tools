@@ -173,15 +173,15 @@ data class FillFormsUiState(
 @Composable
 fun FillFormsScreen(
     onNavigateBack: () -> Unit,
+    initialUri: android.net.Uri? = null,
     viewModel: FillFormsViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
     
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
                 val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -191,6 +191,13 @@ fun FillFormsScreen(
             viewModel.setSourcePdf(it, name, context)
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)
+    }
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = onPdfPicked
+    )
     
     val saveDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")

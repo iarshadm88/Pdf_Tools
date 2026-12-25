@@ -49,7 +49,8 @@ import java.io.FileOutputStream
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfToImageScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    initialUri: android.net.Uri? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -89,9 +90,8 @@ fun PdfToImageScreen(
     var showMultiOutputScreen by remember { mutableStateOf(false) }
     
     // File picker launcher - with PDF MIME type filter and validation
-    val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             // Validate PDF file
             val mimeType = context.contentResolver.getType(uri)
@@ -102,6 +102,13 @@ fun PdfToImageScreen(
             selectedFile = FileManager.getFileInfo(context, uri)
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
+    }
+    val pickPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = onPdfPicked
+    )
     
     // Open the specific saved images, or fall back to generic gallery
     fun openGallery() {

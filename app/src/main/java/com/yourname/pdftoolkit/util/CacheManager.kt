@@ -1,6 +1,7 @@
 package com.yourname.pdftoolkit.util
 
 import android.content.Context
+import com.yourname.pdftoolkit.data.OpenDocumentStore
 import java.io.File
 
 /**
@@ -34,7 +35,12 @@ object CacheManager {
         var clearedSize = 0L
         
         // Clear main cache directory
-        context.cacheDir.listFiles()?.forEach { file ->
+        // Documents that are open right now stay.
+        val documents = OpenDocumentStore.root(context)
+        documents.listFiles()?.filterNot { OpenDocumentStore.isInUse(it.name) }?.forEach { file ->
+            clearedSize += deleteRecursively(file)
+        }
+        context.cacheDir.listFiles()?.filter { it != documents }?.forEach { file ->
             clearedSize += deleteRecursively(file)
         }
         
@@ -46,20 +52,6 @@ object CacheManager {
         return clearedSize
     }
 
-    /**
-     * Aggressively clear all temporary files (used when closing app).
-     */
-    fun clearAllTempFiles(context: Context): Long {
-        var clearedSize = 0L
-
-        clearedSize += clearPdfOperationsCache(context)
-        clearedSize += clearImageProcessingCache(context)
-        clearedSize += clearSharedFiles(context)
-        clearedSize += clearExternalCache(context)
-
-        return clearedSize
-    }
-    
     /**
      * Clear old cache files (older than MAX_CACHE_AGE).
      * @return Size of cleared cache in bytes
@@ -303,6 +295,8 @@ object CacheManager {
         var clearedSize = 0L
         
         dir.listFiles()?.forEach { file ->
+            // OpenDocumentStore looks after its own files: it knows which are in use.
+            if (file.isDirectory && file.name == OpenDocumentStore.DIR) return@forEach
             if (file.isDirectory) {
                 clearedSize += clearOldFilesInDir(file, cutoffTime)
                 // Remove empty directories

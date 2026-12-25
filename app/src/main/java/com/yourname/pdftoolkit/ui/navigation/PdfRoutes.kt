@@ -1,0 +1,142 @@
+package com.yourname.pdftoolkit.ui.navigation
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.yourname.pdftoolkit.BuildConfig
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.SafUriManager
+import com.yourname.pdftoolkit.data.StoredDocument
+import com.yourname.pdftoolkit.ui.screens.*
+import com.yourname.pdftoolkit.ui.screens.imposition.PrintImpositionStudioScreen
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+
+private val optionalText: androidx.navigation.NavArgumentBuilder.() -> Unit = {
+    type = NavType.StringType
+    nullable = true
+    defaultValue = null
+}
+
+/** The route of a tool, with the PDF it should open if there is one. */
+fun toolRoute(screen: Screen, document: Uri? = null): String =
+    if (document == null) screen.route else "${screen.route}?uri=${Uri.encode(document.toString())}"
+
+/**
+ * Every tool that works on an open PDF, once, for both ways in: from the home side without a
+ * file, and from the viewer with one. Leaving a tool returns to whatever opened it.
+ */
+fun NavGraphBuilder.pdfToolScreens(navController: NavHostController) {
+    fun tool(screen: Screen, content: @Composable (back: () -> Unit, uri: Uri?) -> Unit) =
+        composable("${screen.route}?uri={uri}", listOf(navArgument("uri", optionalText))) { entry ->
+            val uri = entry.arguments?.getString("uri")?.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+            content({ navController.popBackStack() }, uri)
+        }
+
+    tool(Screen.Merge) { back, uri -> MergeScreen(back, initialUri = uri) }
+    tool(Screen.Split) { back, uri -> SplitScreen(back, initialUri = uri) }
+    tool(Screen.Compress) { back, uri -> CompressScreen(back, initialUri = uri) }
+    tool(Screen.PdfToImage) { back, uri -> PdfToImageScreen(back, initialUri = uri) }
+    tool(Screen.Reorder) { back, uri -> ReorderScreen(back, initialUri = uri) }
+    tool(Screen.Rotate) { back, uri -> RotateScreen(back, initialUri = uri) }
+    tool(Screen.Organize) { back, uri -> OrganizeScreen(back, initialUri = uri) }
+    tool(Screen.Extract) { back, uri -> ExtractScreen(back, initialUri = uri) }
+    tool(Screen.CropPdf) { back, uri -> CropPdfScreen(back, initialUri = uri) }
+    tool(Screen.PrintStudio) { back, uri -> PrintImpositionStudioScreen(back, initialUri = uri) }
+    if (BuildConfig.HAS_OCR) tool(Screen.Ocr) { back, uri -> OcrScreen(back, initialUri = uri) }
+    tool(Screen.ExtractText) { back, uri -> ExtractTextScreen(back, initialUri = uri) }
+    tool(Screen.Security) { back, uri -> SecurityScreen(back, initialUri = uri) }
+    tool(Screen.Unlock) { back, uri -> UnlockScreen(back, initialUri = uri) }
+    tool(Screen.Watermark) { back, uri -> WatermarkScreen(back, initialUri = uri) }
+    tool(Screen.SignPdf) { back, uri -> SignPdfScreen(back, initialUri = uri) }
+    tool(Screen.FillForms) { back, uri -> FillFormsScreen(back, initialUri = uri) }
+    tool(Screen.Flatten) { back, uri -> FlattenScreen(back, initialUri = uri) }
+    tool(Screen.InvertPdf) { back, uri -> InvertPdfScreen(back, initialUri = uri) }
+    tool(Screen.PageNumber) { back, uri -> PageNumberScreen(back, initialUri = uri) }
+    tool(Screen.Metadata) { back, uri -> MetadataScreen(back, initialUri = uri) }
+    tool(Screen.Repair) { back, uri -> RepairScreen(back, initialUri = uri) }
+}
+
+/** The viewer opened from inside the app. Back returns to the screen it was opened from. */
+fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
+    composable(
+        Screen.PdfViewer.route,
+        listOf(navArgument("uri", optionalText), navArgument("name", optionalText))
+    ) { entry ->
+        DocumentRoute(
+            source = entry.arguments?.getString("uri").orEmpty().let(Uri::parse),
+            name = entry.arguments?.getString("name")?.takeIf { it.isNotBlank() },
+            navController = navController,
+            onLeave = { navController.popBackStack() }
+        )
+    }
+}
+
+/**
+ * Copies [source] into the app's own storage and shows it. The copy keeps its real name, so
+ * every tool and every share shows that name too.
+ */
+@Composable
+fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit) {
+    val context = LocalContext.current
+    // Remembered across tools and rotation, so the document is only copied in once.
+    var storedUri by rememberSaveable(source) { mutableStateOf<String?>(null) }
+    var document by remember(source) {
+        mutableStateOf<StoredDocument?>(storedUri?.let { OpenDocumentStore.find(context, Uri.parse(it)) })
+    }
+    var failed by remember(source) { mutableStateOf(false) }
+
+    LaunchedEffect(source) {
+        if (document != null) return@LaunchedEffect
+        val imported = OpenDocumentStore.import(context, source, name)
+        if (imported == null) {
+            failed = true
+        } else {
+            storedUri = imported.uri.toString()
+            document = imported
+            SafUriManager.addRecentFile(context, imported.uri, customName = imported.file.name)
+        }
+    }
+
+    val open = document
+    when {
+        failed -> ViewerMessage(
+            stringResource(R.string.viewer_open_failed_title),
+            stringResource(R.string.viewer_open_failed_access),
+            stringResource(R.string.action_go_back),
+            onLeave
+        )
+        open == null -> Box(Modifier.fillMaxSize().background(Lightbox.colors.ground), Alignment.Center) {
+            CircularProgressIndicator(color = Lightbox.colors.accentLine)
+        }
+        open.file.extension.lowercase() in setOf("doc", "docx") -> DocxViewerScreen(
+            uriString = open.uri.toString(),
+            displayName = open.file.name,
+            onNavigateBack = onLeave,
+            onOpenPdfViewer = { uri, pdfName -> navigateToPdfViewer(navController, uri, pdfName) }
+        )
+        else -> PdfViewerScreen(
+            document = open,
+            onLeave = onLeave,
+            onOpenTool = { tool, uri -> safeNavigate(navController, toolRoute(tool.screen, uri)) }
+        )
+    }
+}

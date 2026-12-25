@@ -51,18 +51,25 @@ val impositionModes = listOf(
 @Composable
 fun PrintImpositionStudioScreen(
     onBack: () -> Unit = {},
+    initialUri: Uri? = null,
     viewModel: PrintImpositionViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             viewModel.setSelectedFile(uri, uri.lastPathSegment ?: "document.pdf")
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && uiState.fileUri == null) onPdfPicked(initialUri)
+    }
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = onPdfPicked
+    )
 
     var isModeMenuExpanded by remember { mutableStateOf(false) }
     var isPaperPresetMenuExpanded by remember { mutableStateOf(false) }

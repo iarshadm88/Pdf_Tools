@@ -35,7 +35,8 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RepairScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    initialUri: android.net.Uri? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -54,9 +55,8 @@ fun RepairScreen(
     var useCustomLocation by remember { mutableStateOf(false) }
     
     // File picker launcher
-    val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             selectedFile = FileManager.getFileInfo(context, uri)
             diagnostics = emptyList()
@@ -69,6 +69,13 @@ fun RepairScreen(
             }
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
+    }
+    val pickPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = onPdfPicked
+    )
     
     // Save file launcher (for custom location)
     val saveFileLauncher = rememberLauncherForActivityResult(

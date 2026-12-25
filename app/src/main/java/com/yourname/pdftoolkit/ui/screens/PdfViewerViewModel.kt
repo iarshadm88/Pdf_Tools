@@ -1,3 +1,7 @@
+/*
+ * Modified from the original PDF Toolkit (Apache License 2.0): page rotation, positions that
+ * follow it, saving through PdfEditWriter, and working copies held by OpenDocumentStore.
+ */
 package com.yourname.pdftoolkit.ui.screens
 
 import android.content.Context
@@ -7,7 +11,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RectF
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.graphics.pdf.PdfRenderer as AndroidPdfRenderer
@@ -26,8 +29,19 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.rendering.PDFRenderer
-import com.tom_roush.pdfbox.text.PDFTextStripper
-import com.tom_roush.pdfbox.text.TextPosition
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.StoredDocument
+import com.yourname.pdftoolkit.ui.viewer.PageBox
+import com.yourname.pdftoolkit.ui.viewer.PageGeometry
+import com.yourname.pdftoolkit.ui.viewer.PageText
+import com.yourname.pdftoolkit.ui.viewer.PageTextReader
+import com.yourname.pdftoolkit.ui.viewer.PdfEditWriter
+import com.yourname.pdftoolkit.ui.viewer.PdfEdits
+import com.yourname.pdftoolkit.ui.viewer.QuarterTurn
+import com.yourname.pdftoolkit.ui.viewer.rotated
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import java.io.BufferedOutputStream
 import java.io.File
@@ -52,8 +66,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
-
-data class PageTextData(val text: String, val positions: List<TextPosition>)
 
 data class PdfPageLink(
     val left: Float,
@@ -120,7 +132,8 @@ data class AnnotationStroke(
 
 data class SearchMatch(
     val pageIndex: Int,
-    val rects: List<RectF>
+    /** Boxes on the shown page, 0..1. */
+    val rects: List<PageBox>
 )
 
 data class SearchState(
@@ -157,6 +170,7 @@ open class PdfViewerViewModel : ViewModel() {
     companion object {
         const val RENDER_SCALE = 1.5f  // ~108 DPI for text-based PDFs
         private const val MAX_RENDER_DIMENSION_PX = 2048
+        private const val THUMBNAIL_PX = 320f
     }
 
     private val _uiState = MutableStateFlow<PdfViewerUiState>(PdfViewerUiState.Idle)
@@ -210,7 +224,7 @@ open class PdfViewerViewModel : ViewModel() {
     open val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
     private fun syncUndoRedoFlags() {
-        _canUndo.value = undoStack.isNotEmpty() || _annotations.value.isNotEmpty() || _textNotes.value.isNotEmpty()
+        _canUndo.value = undoStack.isNotEmpty()
         _canRedo.value = redoStack.isNotEmpty()
     }
 
@@ -242,12 +256,43 @@ open class PdfViewerViewModel : ViewModel() {
     private var androidPdfRenderer: AndroidPdfRenderer? = null
     private var androidPdfPfd: ParcelFileDescriptor? = null
     private val documentMutex = Mutex()
-    private var tempFile: File? = null
-    private var decryptedTempFile: File? = null
+    private var stored: StoredDocument? = null
+    private var unlockedFile: File? = null
+    private var writtenVersion: Pair<File, PdfEdits>? = null
+    private var originalNotes: Map<Int, List<TextNote>> = emptyMap()
+
+    private val _rotations = MutableStateFlow<Map<Int, Int>>(emptyMap())
+    /** Extra degrees clockwise per page, not saved yet. */
+    val rotations: StateFlow<Map<Int, Int>> = _rotations.asStateFlow()
+
+    private val _pageVersions = MutableStateFlow<Map<Int, Int>>(emptyMap())
+    /** Goes up when a page has to be drawn again. */
+    val pageVersions: StateFlow<Map<Int, Int>> = _pageVersions.asStateFlow()
+
+    private val _isLocked = MutableStateFlow(false)
+    val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
+
+    private val _isSigned = MutableStateFlow(false)
+    val isSigned: StateFlow<Boolean> = _isSigned.asStateFlow()
+
+    private val _lastSaved = MutableStateFlow(PdfEdits())
+
+    /** True while there are changes that are in no saved file yet. */
+    val hasUnsavedChanges: StateFlow<Boolean> = combine(
+        combine(_annotations, _textNotes, _textOverlays) { a, b, c -> Triple(a, b, c) },
+        combine(_imageOverlays, _redactions, _rotations) { a, b, c -> Triple(a, b, c) },
+        _lastSaved
+    ) { first, second, saved ->
+        PdfEdits(first.first, first.second, first.third, second.first, second.second, second.third) != saved
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val thumbnails = object : LruCache<Int, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
+    }
 
     // Search Cache with LRU eviction (max 20 pages) to prevent OOM
-    private val extractedTextCache = object : LinkedHashMap<Int, PageTextData>(20, 0.75f, true) {
-        override fun removeEldestEntry(eldest: Map.Entry<Int, PageTextData>) = size > 20
+    private val extractedTextCache = object : LinkedHashMap<Int, PageText>(20, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<Int, PageText>) = size > 20
     }
 
     // Cached internal page links per page
@@ -314,154 +359,284 @@ open class PdfViewerViewModel : ViewModel() {
         unregisterBitmap(pageIndex)
     }
 
-    fun loadPdf(context: Context, uri: Uri, password: String = "", savedPage: Int = 0) {
+    /**
+     * Opens [stored] once. Coming back from a tool finds the document, and any unsaved
+     * changes, still here.
+     */
+    fun open(context: Context, stored: StoredDocument, savedPage: Int = 0) {
+        if (this.stored?.uri == stored.uri && (loadJob?.isActive == true || document != null)) return
+        this.stored?.let { OpenDocumentStore.release(it.key) }
+        OpenDocumentStore.acquire(stored.key)
+        this.stored = stored
+        load(context.applicationContext, stored, "", savedPage)
+    }
+
+    /** Tries [password] on the document that is already chosen. It is only ever held in memory. */
+    fun unlock(context: Context, password: String) {
+        stored?.let { load(context.applicationContext, it, password, _currentPage) }
+    }
+
+    private fun load(context: Context, stored: StoredDocument, password: String, savedPage: Int) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.value = PdfViewerUiState.Loading
             try {
-                if (!PDFBoxResourceLoader.isReady()) {
-                    PDFBoxResourceLoader.init(context.applicationContext)
-                }
-
-                // Pre-open memory check
-                val runtime = Runtime.getRuntime()
-                val availableMemMb = (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()) / 1048576
-                if (availableMemMb < 50) {
-                    Log.w("PdfViewerVM", "Low memory before opening PDF: ${availableMemMb}MB, triggering GC")
-                    System.gc()
-                    delay(100)
-                }
-
+                if (!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(context)
                 withContext(Dispatchers.IO) {
-                    closeDocument() // Close existing if any, MUST be in IO dispatcher
-
-                    // Use a temp file to load the PDF to avoid OOM with large files
-                    // PDDocument.load(File, MemoryUsageSetting) allows using disk instead of RAM
-                    val fileToLoad: File
-                    var createdTempFile: File? = null
-
-                    try {
-                        if (uri.scheme == "file" && uri.path != null) {
-                            fileToLoad = File(uri.path!!)
-                        } else {
-                            // For content URIs, copy to a temp file
-                            // Create a unique temp file in cache dir
-                            val temp = File.createTempFile("pdf_view_", ".pdf", context.cacheDir)
-
-                            context.contentResolver.openInputStream(uri)?.use { input ->
-                                FileOutputStream(temp).use { output ->
-                                    input.copyTo(output)
-                                }
-                            } ?: throw Exception("Cannot open URI")
-
-                            fileToLoad = temp
-                            createdTempFile = temp // Track locally
-                        }
-
-                        // Document open with timeout for large PDFs
-                        var wasPasswordAttempted = password.isNotEmpty()
-                        val doc = withTimeoutOrNull(30000) {
-                            try {
-                                if (password.isNotEmpty()) {
-                                    PDDocument.load(fileToLoad, password, MemoryUsageSetting.setupTempFileOnly())
-                                } else {
-                                    PDDocument.load(fileToLoad, MemoryUsageSetting.setupTempFileOnly())
-                                }
-                            } catch (e: Exception) {
-                                val msg = e.message?.lowercase() ?: ""
-                                if (msg.contains("password") || msg.contains("encrypted") || msg.contains("decrypt")) {
-                                    if (wasPasswordAttempted) {
-                                        Log.w("PdfViewerVM", "Password validation failed for file ${fileToLoad.name}")
-                                        _uiState.value = PdfViewerUiState.PasswordRequired(isIncorrect = true)
-                                    } else {
-                                        Log.i("PdfViewerVM", "Password required for encrypted file ${fileToLoad.name}")
-                                        _uiState.value = PdfViewerUiState.PasswordRequired(isIncorrect = false)
-                                    }
-                                    return@withTimeoutOrNull null
-                                } else {
-                                    throw e
-                                }
-                            }
-                        }
-
-                        if (doc == null) {
-                            // If doc is null and uiState was set to PasswordRequired, we return early cleanly
-                            if (_uiState.value is PdfViewerUiState.PasswordRequired) {
-                                return@withContext
-                            } else {
-                                throw Exception("PDF too large to open - timed out after 30 seconds")
-                            }
-                        }
-
-                        val pageCount = doc.numberOfPages
-                        Log.d("PdfViewerVM", "Loaded PDF with $pageCount pages")
-
-                        documentMutex.withLock {
-                            document = doc
-                            pdfRenderer = PDFRenderer(doc)
-                            tempFile = createdTempFile // Transfer ownership to instance
-                            var renderFile = fileToLoad
-                            if (doc.isEncrypted) {
-                                try {
-                                    val decTemp = File.createTempFile("pdf_dec_", ".pdf", context.cacheDir)
-                                    doc.isAllSecurityToBeRemoved = true
-                                    doc.save(decTemp)
-                                    doc.isAllSecurityToBeRemoved = false
-                                    decryptedTempFile = decTemp
-                                    renderFile = decTemp
-                                } catch (e: Exception) {
-                                    doc.isAllSecurityToBeRemoved = false
-                                    Log.w("PdfViewerVM", "Decrypted temp save failed, falling back to PDFBox renderer", e)
-                                }
-                            }
-                            try {
-                                androidPdfPfd = ParcelFileDescriptor.open(renderFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                                androidPdfRenderer = AndroidPdfRenderer(androidPdfPfd!!)
-                            } catch (e: Exception) {
-                                Log.e("PdfViewerVM", "Error initializing AndroidPdfRenderer, using PDFBox fallback", e)
-                            }
-                        }
-
+                    closeDocument()
+                    val doc = withTimeoutOrNull(30000) {
                         try {
-                            val existing = mutableMapOf<Int, List<TextNote>>()
-                            for (i in 0 until pageCount) {
-                                val pg = doc.getPage(i)
-                                val w = pg.mediaBox?.width ?: 612f
-                                val h = pg.mediaBox?.height ?: 792f
-                                val notes = pg.annotations
-                                    ?.filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText>()
-                                    ?.mapNotNull { ann ->
-                                        val contents = ann.contents ?: return@mapNotNull null
-                                        if (contents.isBlank()) return@mapNotNull null
-                                        val rect = ann.rectangle ?: return@mapNotNull null
-                                        TextNote(
-                                            text = contents,
-                                            x = (rect.lowerLeftX / w).coerceIn(0f, 1f),
-                                            y = (1f - (rect.upperRightY / h)).coerceIn(0f, 1f)
-                                        )
-                                    } ?: emptyList()
-                                if (notes.isNotEmpty()) existing[i] = notes
-                            }
-                            _textNotes.value = existing
-                        } catch (e: Exception) {
-                            Log.w("PdfViewerVM", "Failed to load existing notes", e)
+                            PDDocument.load(stored.file, password, MemoryUsageSetting.setupTempFileOnly())
+                        } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
+                            _uiState.value = PdfViewerUiState.PasswordRequired(isIncorrect = password.isNotEmpty())
+                            null
                         }
-
-                        _currentPage = savedPage.coerceIn(0, pageCount - 1)
-                        _uiState.value = PdfViewerUiState.Loaded(pageCount)
-                    } catch (e: Exception) {
-                        // Clean up any temp file created if loading failed
-                        createdTempFile?.delete()
-                        throw e // Rethrow to outer catch
                     }
+                    if (doc == null) {
+                        if (_uiState.value is PdfViewerUiState.PasswordRequired) return@withContext
+                        throw IllegalStateException("Timed out")
+                    }
+                    val pageCount = doc.numberOfPages
+                    documentMutex.withLock {
+                        document = doc
+                        pdfRenderer = PDFRenderer(doc)
+                        var renderFile = stored.file
+                        if (doc.isEncrypted) {
+                            // Tools and the page renderer cannot take a password, so they work on an
+                            // unlocked copy in private storage. It is deleted with the viewer.
+                            try {
+                                val copy = OpenDocumentStore.versionFile(context, stored, "unlocked")
+                                doc.isAllSecurityToBeRemoved = true
+                                doc.save(copy)
+                                doc.isAllSecurityToBeRemoved = false
+                                unlockedFile = copy
+                                renderFile = copy
+                            } catch (e: Exception) {
+                                doc.isAllSecurityToBeRemoved = false
+                                Log.w("PdfViewerVM", "No unlocked copy, using the slower renderer", e)
+                            }
+                        }
+                        try {
+                            androidPdfPfd = ParcelFileDescriptor.open(renderFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                            androidPdfRenderer = AndroidPdfRenderer(androidPdfPfd!!)
+                        } catch (e: Throwable) {
+                            androidPdfRenderer = null
+                            Log.e("PdfViewerVM", "Page renderer unavailable, using PDFBox", e)
+                        }
+                    }
+                    _isLocked.value = doc.isEncrypted
+                    _isSigned.value = try {
+                        doc.signatureDictionaries.isNotEmpty()
+                    } catch (e: Exception) {
+                        false
+                    }
+                    val existing = readNotes(doc, pageCount)
+                    originalNotes = existing
+                    _textNotes.value = existing
+                    _lastSaved.value = currentEdits()
+                    _currentPage = savedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                    _uiState.value = PdfViewerUiState.Loaded(pageCount)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                _uiState.value = PdfViewerUiState.Error("Out of memory")
             } catch (e: Exception) {
                 Log.e("PdfViewerVM", "Error loading PDF", e)
                 _uiState.value = PdfViewerUiState.Error(e.message ?: "Failed to load PDF")
             }
         }
     }
-    
+
+    private fun readNotes(doc: PDDocument, pageCount: Int): Map<Int, List<TextNote>> {
+        val found = mutableMapOf<Int, List<TextNote>>()
+        for (i in 0 until pageCount) {
+            try {
+                val page = doc.getPage(i)
+                val annotations = page.annotations
+                if (annotations.isEmpty()) continue
+                val geometry = PageGeometry.of(page)
+                val notes = annotations
+                    .filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText>()
+                    .mapNotNull { note ->
+                        val text = note.contents?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val rect = note.rectangle ?: return@mapNotNull null
+                        val box = geometry.boxFromPage(
+                            rect.lowerLeftX, rect.lowerLeftY, rect.upperRightX, rect.upperRightY
+                        )
+                        TextNote(text, box.left.coerceIn(0f, 1f), box.top.coerceIn(0f, 1f))
+                    }
+                if (notes.isNotEmpty()) found[i] = notes
+            } catch (e: Exception) {
+                Log.w("PdfViewerVM", "Notes on page $i could not be read", e)
+            }
+        }
+        return found
+    }
+
+    // region Changes, rotation and working copies
+
+    private fun currentEdits() = PdfEdits(
+        strokes = _annotations.value,
+        notes = _textNotes.value,
+        texts = _textOverlays.value,
+        images = _imageOverlays.value,
+        redactions = _redactions.value,
+        rotations = _rotations.value
+    )
+
+    /** The size of the shown page in points, after rotation. */
+    suspend fun pageSize(pageIndex: Int): androidx.compose.ui.geometry.Size? = withContext(Dispatchers.IO) {
+        documentMutex.withLock {
+            val doc = document ?: return@withLock null
+            if (pageIndex !in 0 until doc.numberOfPages) return@withLock null
+            PageGeometry.of(doc.getPage(pageIndex)).let { androidx.compose.ui.geometry.Size(it.width, it.height) }
+        }
+    }
+
+    /** True if this page has typed text or a picture that is not saved yet. Those cannot be turned. */
+    fun mustSaveBeforeRotating(pages: Collection<Int>): Boolean = currentEdits().let { edits ->
+        pages.any { edits.hasFixedItemsOn(it) }
+    }
+
+    /** Turns [pages] at once, along with their drawings, notes and search marks. */
+    suspend fun rotatePages(pages: Collection<Int>, degrees: Int) {
+        if (degrees % 360 == 0 || mustSaveBeforeRotating(pages)) return
+        withContext(Dispatchers.IO) {
+            documentMutex.withLock {
+                val doc = document ?: return@withLock
+                var edits = currentEdits()
+                for (index in pages.filter { it in 0 until doc.numberOfPages }) {
+                    val page = doc.getPage(index)
+                    val before = PageGeometry.of(page)
+                    val aspect = before.width / before.height
+                    edits = edits.rotated(index, degrees, aspect)
+                    originalNotes = originalNotes.mapValues { (i, notes) ->
+                        if (i == index) notes.map { it.rotated(degrees) } else notes
+                    }
+                    turnHistory(index, degrees, aspect)
+                    page.rotation = QuarterTurn.normalize(page.rotation + degrees)
+                    extractedTextCache.remove(index)
+                    pageLinksCache.remove(index)
+                    bitmapCache.remove(index)
+                    synchronized(thumbnails) { thumbnails.remove(index) }
+                }
+                _annotations.value = edits.strokes
+                _textNotes.value = edits.notes
+                _redactions.value = edits.redactions
+                _rotations.value = edits.rotations
+                _searchState.update { state ->
+                    state.copy(matches = state.matches.map { match ->
+                        if (match.pageIndex in pages) {
+                            match.copy(rects = match.rects.map { QuarterTurn.box(it, degrees) })
+                        } else match
+                    })
+                }
+                _pageVersions.update { versions ->
+                    versions + pages.associateWith { (versions[it] ?: 0) + 1 }
+                }
+            }
+        }
+    }
+
+    private fun turnHistory(page: Int, degrees: Int, aspect: Float) {
+        fun turn(entry: EditHistoryEntry): EditHistoryEntry = when (entry) {
+            is EditHistoryEntry.Stroke ->
+                if (entry.stroke.pageIndex == page) entry.copy(stroke = entry.stroke.rotated(QuarterTurn.normalize(degrees), aspect)) else entry
+            is EditHistoryEntry.Note ->
+                if (entry.pageIndex == page) entry.copy(note = entry.note.rotated(degrees)) else entry
+            is EditHistoryEntry.RedactItem ->
+                if (entry.item.pageIndex == page) entry.copy(item = entry.item.rotated(degrees)) else entry
+            else -> entry
+        }
+        undoStack.replaceAll { turn(it) }
+        redoStack.replaceAll { turn(it) }
+    }
+
+    /**
+     * The PDF as it looks now, for sharing, printing and every tool. This is the original when
+     * nothing changed, the unlocked copy if it had a password, or a new file with the changes.
+     */
+    suspend fun currentFile(context: Context, onProgress: (Float) -> Unit = {}): File {
+        val stored = checkNotNull(stored) { "No document" }
+        val base = unlockedFile ?: stored.file
+        val edits = currentEdits()
+        if (!hasChanges(edits)) return base
+        writtenVersion?.let { (file, written) -> if (written == edits && file.exists()) return file }
+        val target = OpenDocumentStore.versionFile(context, stored, "edited")
+        val changed = edits.redactions.map { it.pageIndex }.toSet()
+        // Only pages whose notes changed are rewritten; the others keep theirs untouched.
+        val notes = (edits.notes.keys + originalNotes.keys)
+            .filter { it in changed || edits.notes[it].orEmpty() != originalNotes[it].orEmpty() }
+            .associateWith { edits.notes[it].orEmpty() }
+        PdfEditWriter(context.applicationContext).write(base, edits.copy(notes = notes), target, onProgress)
+        writtenVersion = target to edits
+        return target
+    }
+
+    private fun hasChanges(edits: PdfEdits) = edits.copy(notes = emptyMap()) != PdfEdits() || edits.notes != originalNotes
+
+    /** True if the PDF is exactly the file that was opened. */
+    fun isUntouched(): Boolean = !hasChanges(currentEdits())
+
+    fun saveCopy(context: Context, outputUri: Uri) {
+        viewModelScope.launch {
+            _saveState.value = SaveState.Saving(0f)
+            try {
+                val edits = currentEdits()
+                val file = currentFile(context) { _saveState.value = SaveState.Saving(it) }
+                withContext(Dispatchers.IO) {
+                    val out = checkNotNull(context.contentResolver.openOutputStream(outputUri)) { "No output" }
+                    out.use { file.inputStream().use { input -> input.copyTo(it) } }
+                }
+                _lastSaved.value = edits
+                _saveState.value = SaveState.Success(outputUri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e("PdfViewerVM", "Saving failed", e)
+                _saveState.value = SaveState.Error(e.message ?: "Unknown error")
+            }
+        }
+    }
+
+    fun clearSaveState() {
+        _saveState.value = SaveState.Idle
+    }
+
+    /** A small picture of a page for the page strip and the page grid. */
+    suspend fun loadThumbnail(pageIndex: Int): Bitmap? {
+        synchronized(thumbnails) { thumbnails.get(pageIndex) }?.let { return it }
+        return withContext(Dispatchers.IO) {
+            documentMutex.withLock {
+                synchronized(thumbnails) { thumbnails.get(pageIndex) }?.let { return@withLock it }
+                try {
+                    val picture = androidPdfRenderer?.let { renderer ->
+                        renderer.openPage(pageIndex).use { page ->
+                            val scale = THUMBNAIL_PX / maxOf(page.width, page.height)
+                            val bitmap = Bitmap.createBitmap(
+                                (page.width * scale).toInt().coerceAtLeast(1),
+                                (page.height * scale).toInt().coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            page.render(bitmap, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            PdfEditWriter.turned(bitmap, _rotations.value[pageIndex] ?: 0)
+                        }
+                    } ?: pdfRenderer?.renderImage(pageIndex, 0.35f)
+                    picture?.also { synchronized(thumbnails) { thumbnails.put(pageIndex, it) } }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Log.w("PdfViewerVM", "No thumbnail for page $pageIndex: ${e.javaClass.simpleName}")
+                    null
+                }
+            }
+        }
+    }
+
+    // endregion
+
     // Update current page for memory management
     fun updateCurrentPage(pageIndex: Int) {
         _currentPage = pageIndex
@@ -606,23 +781,6 @@ open class PdfViewerViewModel : ViewModel() {
             syncUndoRedoFlags()
             return
         }
-        val currentList = _annotations.value.toMutableList()
-        if (currentList.isNotEmpty()) {
-            currentList.removeAt(currentList.lastIndex)
-            _annotations.value = currentList
-            syncUndoRedoFlags()
-            return
-        }
-        val notes = _textNotes.value.toMutableMap()
-        for ((pageIndex, list) in notes.toList().asReversed()) {
-            if (list.isNotEmpty()) {
-                notes[pageIndex] = list.dropLast(1)
-                if (notes[pageIndex].isNullOrEmpty()) notes.remove(pageIndex)
-                _textNotes.value = notes
-                syncUndoRedoFlags()
-                return
-            }
-        }
     }
 
     fun redoAnnotation() {
@@ -711,9 +869,13 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
         if (text.isBlank()) return
         val updated = _textNotes.value.toMutableMap()
         val list = updated[pageIndex]?.toMutableList() ?: mutableListOf()
-        list.add(TextNote(text.trim(), x.coerceIn(0f, 1f), y.coerceIn(0f, 1f)))
+        val note = TextNote(text.trim(), x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
+        list.add(note)
         updated[pageIndex] = list
         _textNotes.value = updated
+        undoStack.add(EditHistoryEntry.Note(pageIndex, note))
+        redoStack.clear()
+        syncUndoRedoFlags()
     }
 
     fun updateTextNote(pageIndex: Int, index: Int, newText: String) {
@@ -808,13 +970,8 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                             bm.eraseColor(android.graphics.Color.WHITE)
                             page.render(bm, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             page.close()
-
-                            if (!bm.isRecycled) {
-                                bitmapCache.put(pageIndex, bm)
-                                bm
-                            } else {
-                                null
-                            }
+                            PdfEditWriter.turned(bm, _rotations.value[pageIndex] ?: 0)
+                                .also { bitmapCache.put(pageIndex, it) }
                         } catch (oom: OutOfMemoryError) {
                             Log.e("PdfViewerVM", "OOM rendering page $pageIndex, clearing cache and retrying at lower scale", oom)
                             bitmapCache.evictAll()
@@ -828,13 +985,8 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                                 bm.eraseColor(android.graphics.Color.WHITE)
                                 page.render(bm, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 page.close()
-
-                                if (!bm.isRecycled) {
-                                    bitmapCache.put(pageIndex, bm)
-                                    bm
-                                } else {
-                                    null
-                                }
+                                PdfEditWriter.turned(bm, _rotations.value[pageIndex] ?: 0)
+                                    .also { bitmapCache.put(pageIndex, it) }
                             } catch (t: Throwable) {
                                 Log.e("PdfViewerVM", "Failed to render page $pageIndex even at lower scale", t)
                                 null
@@ -890,40 +1042,17 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
     /**
      * Internal text extraction helper. Assumes documentMutex lock is already held.
      */
-    private suspend fun getPageTextInternal(doc: PDDocument, pageIndex: Int): PageTextData? {
-        var pageData = extractedTextCache[pageIndex]
-        if (pageData == null) {
-            pageData = withTimeoutOrNull(5000) {
-                val textPositions = mutableListOf<TextPosition>()
-                val stripper = object : PDFTextStripper() {
-                    override fun processTextPosition(text: TextPosition) {
-                        super.processTextPosition(text)
-                        textPositions.add(text)
-                    }
-                }
-                stripper.sortByPosition = true
-                stripper.startPage = pageIndex + 1
-                stripper.endPage = pageIndex + 1
-
-                val pageText = stripper.getText(doc)
-                val cleanedText = pageText.lines()
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .joinToString("\n")
-                
-                PageTextData(cleanedText, textPositions)
-            }
-            if (pageData != null) {
-                extractedTextCache[pageIndex] = pageData
-            }
-        }
-        return pageData
+    private suspend fun getPageTextInternal(doc: PDDocument, pageIndex: Int): PageText? {
+        extractedTextCache[pageIndex]?.let { return it }
+        return withTimeoutOrNull(5000) {
+            PageTextReader.read(doc, pageIndex, PageGeometry.of(doc.getPage(pageIndex)))
+        }?.also { extractedTextCache[pageIndex] = it }
     }
 
     /**
      * Exposes page text data in a thread-safe way. Lock-safe for external selection.
      */
-    suspend fun getPageText(pageIndex: Int): PageTextData? {
+    suspend fun getPageText(pageIndex: Int): PageText? {
         return withContext(Dispatchers.IO) {
             documentMutex.withLock {
                 val doc = document ?: return@withLock null
@@ -990,47 +1119,24 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                             continue
                         }
 
-                        if (!pageData.text.lowercase().contains(lowerQuery)) {
-                            continue
-                        }
-
                         val sb = StringBuilder()
                         val positionMap = mutableListOf<Int>()
-
-                        pageData.positions.forEachIndexed { index, tp ->
-                            sb.append(tp.unicode)
-                            repeat(tp.unicode.length) {
-                                positionMap.add(index)
-                            }
+                        pageData.chars.forEachIndexed { index, char ->
+                            // Lower-casing can change the length, so map what is actually searched.
+                            val lower = char.text.lowercase()
+                            sb.append(lower)
+                            repeat(lower.length) { positionMap.add(index) }
                         }
-
-                        val rawText = sb.toString().lowercase()
+                        val rawText = sb.toString()
                         var pos = 0
 
                         while (true) {
                             val found = rawText.indexOf(lowerQuery, pos)
                             if (found == -1) break
-
-                            val matchRects = mutableListOf<RectF>()
-
-                            for (i in found until (found + lowerQuery.length)) {
-                                if (i < positionMap.size) {
-                                    val tpIndex = positionMap[i]
-                                    val tp = pageData.positions[tpIndex]
-
-                                    val scale = RENDER_SCALE
-                                    val x = tp.xDirAdj * scale
-                                    val y = tp.yDirAdj * scale
-                                    val w = tp.widthDirAdj * scale
-                                    val h = tp.heightDir * scale
-
-                                    matchRects.add(RectF(x, y - h, x + w, y + h * 0.2f))
-                                }
-                            }
-
-                            if (matchRects.isNotEmpty()) {
-                                matches.add(SearchMatch(pageIndex, matchRects))
-                            }
+                            val matchRects = (found until found + lowerQuery.length)
+                                .map { positionMap[it] }.distinct()
+                                .map { pageData.chars[it].box }
+                            matches.add(SearchMatch(pageIndex, matchRects))
                             pos = found + 1
                         }
                     } catch (e: CancellationException) {
@@ -1080,486 +1186,6 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
         // Screen logic handles "Close search" via setTool(PdfTool.None).
     }
 
-    /**
-     * Returns a printable URI that includes any in-memory annotations or text notes.
-     */
-    suspend fun preparePrintUri(context: Context, fallbackUri: Uri): Uri {
-        val currentAnnotations = _annotations.value
-        val currentNotes = _textNotes.value
-        if (currentAnnotations.isEmpty() && currentNotes.isEmpty() &&
-            _textOverlays.value.isEmpty() && _imageOverlays.value.isEmpty() && _redactions.value.isEmpty()
-        ) {
-            return fallbackUri
-        }
-        val tempPrintFile = File(context.cacheDir, "print_annotated.pdf")
-        val tempUri = Uri.fromFile(tempPrintFile)
-        saveAnnotations(context, tempUri)
-        val deadline = System.currentTimeMillis() + 30_000L
-        while (System.currentTimeMillis() < deadline) {
-            when (val st = _saveState.value) {
-                is SaveState.Success -> {
-                    _saveState.value = SaveState.Idle
-                    return st.uri
-                }
-                is SaveState.Error -> {
-                    _saveState.value = SaveState.Idle
-                    return fallbackUri
-                }
-                else -> delay(50)
-            }
-        }
-        return fallbackUri
-    }
-
-    fun saveAnnotations(context: Context, outputUri: Uri) {
-        val currentAnnotations = _annotations.value
-        val currentNotes = _textNotes.value
-        val currentTextOverlays = _textOverlays.value
-        val currentImageOverlays = _imageOverlays.value
-        val currentRedactions = _redactions.value
-
-        val exceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-            if (e is OutOfMemoryError) {
-                _uiState.update {
-                    PdfViewerUiState.Error("Not enough memory. Close other apps and try again.")
-                }
-            } else throw e
-        }
-        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
-            _saveState.value = SaveState.Saving(0f)
-
-            documentMutex.withLock {
-                val sourceDoc = document
-                if (sourceDoc == null) {
-                    _saveState.value = SaveState.Error("Document is not loaded")
-                    return@withLock
-                }
-
-                val destDoc = PDDocument()
-                var outputStream: BufferedOutputStream? = null
-
-                try {
-                    val rawStream = context.contentResolver.openOutputStream(outputUri)
-                    outputStream = BufferedOutputStream(rawStream)
-
-                    val totalPages = sourceDoc.numberOfPages
-
-                    for (pageIndex in 0 until totalPages) {
-                        ensureActive() // Allow cancellation
-                        yield() // Bolt: Allow UI updates
-
-                        val pageAnnotations = currentAnnotations.filter { it.pageIndex == pageIndex }
-                        val pageNotes = currentNotes[pageIndex] ?: emptyList()
-                        val pageTextItems = currentTextOverlays.filter { it.pageIndex == pageIndex }
-                        val pageImageItems = currentImageOverlays.filter { it.pageIndex == pageIndex }
-                        val pageRedactBoxes = currentRedactions.filter { it.pageIndex == pageIndex }
-                        val sourcePage = sourceDoc.getPage(pageIndex)
-                        val rotation = sourcePage.rotation
-
-                        if (pageAnnotations.isEmpty() && pageNotes.isEmpty() &&
-                            pageTextItems.isEmpty() && pageImageItems.isEmpty() && pageRedactBoxes.isEmpty()
-                        ) {
-                            // OPTIMIZATION: Fast copy for pages without annotations
-                            val importedPage = destDoc.importPage(sourcePage)
-                            // PDDocument.importPage returns the imported page, which belongs to destDoc but isn't added yet
-                            // We must call addPage.
-                            // destDoc.addPage(importedPage) // Removed to prevent duplicate pages
-                        } else if (rotation == 0) {
-                            // VECTOR INJECTION: Preserve text and vectors for upright pages
-                            val importedPage = destDoc.importPage(sourcePage)
-                            // importedPage is owned by destDoc, so we don't need to manually copy mediaBox from source.
-                            // destDoc.addPage(importedPage) // Removed to prevent duplicate pages
-
-                            // Append content stream to draw on top
-                            PDPageContentStream(destDoc, importedPage, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                                val pageHeight = importedPage.mediaBox.height
-                                var currentAlpha = -1f // Initialize with impossible alpha
-                                var currentIsHighlighter: Boolean? = null
-
-                                pageAnnotations.forEach { annotation ->
-                                    val isHighlighter = annotation.tool == AnnotationTool.HIGHLIGHTER
-                                    val targetAlpha = if (isHighlighter) 0.35f else annotation.color.alpha
-
-                                    // Set color and alpha
-                                    cs.setStrokingColor(annotation.color.red, annotation.color.green, annotation.color.blue)
-
-                                    if (currentAlpha != targetAlpha || currentIsHighlighter != isHighlighter) {
-                                        currentAlpha = targetAlpha
-                                        currentIsHighlighter = isHighlighter
-                                        val graphicsState = PDExtendedGraphicsState()
-                                        graphicsState.strokingAlphaConstant = targetAlpha
-                                        graphicsState.blendMode = if (isHighlighter) {
-                                            com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.MULTIPLY
-                                        } else {
-                                            com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.NORMAL
-                                        }
-                                        cs.setGraphicsStateParameters(graphicsState)
-                                    }
-
-                                    // Set line width (normalized to PDF points)
-                                    val pageWidth = importedPage.mediaBox.width
-                                    val pdfStrokeWidth = annotation.strokeWidth * pageWidth
-
-                                    cs.setLineWidth(pdfStrokeWidth)
-                                    cs.setLineCapStyle(1) // Round Cap
-                                    cs.setLineJoinStyle(1) // Round Join
-
-                                    if (annotation.points.isNotEmpty()) {
-                                        val first = annotation.points.first()
-                                        // Coordinate Transform: Normalized -> PDF Bottom-Left
-                                        // X_pdf = X_norm * PageWidth
-                                        // Y_pdf = PageHeight - (Y_norm * PageHeight)
-
-                                        val startX = first.x * pageWidth
-                                        val startY = pageHeight - (first.y * pageHeight)
-
-                                        cs.moveTo(startX, startY)
-
-                                        for (i in 1 until annotation.points.size) {
-                                            val p = annotation.points[i]
-                                            val px = p.x * pageWidth
-                                            val py = pageHeight - (p.y * pageHeight)
-                                            cs.lineTo(px, py)
-                                        }
-                                        cs.stroke()
-                                    }
-                                }
-
-                                // Draw image overlays
-                                pageImageItems.forEach { imgItem ->
-                                    try {
-                                        val bmp = loadOverlayBitmap(context, imgItem.uri)
-                                        if (bmp != null) {
-                                            try {
-                                                val gs = PDExtendedGraphicsState().apply {
-                                                    nonStrokingAlphaConstant = 1f
-                                                    blendMode = com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.NORMAL
-                                                }
-                                                cs.setGraphicsStateParameters(gs)
-                                                val pdImage = LosslessFactory.createFromImage(destDoc, bmp)
-                                                val pw = importedPage.mediaBox.width
-                                                val w = imgItem.widthNorm * pw
-                                                val h = imgItem.heightNorm * pageHeight
-                                                val x = imgItem.x * pw
-                                                val y = pageHeight - (imgItem.y * pageHeight) - h
-                                                cs.drawImage(pdImage, x, y, w, h)
-                                            } finally {
-                                                if (!bmp.isRecycled) bmp.recycle()
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        Log.w("PdfViewerVM", "Failed to draw image overlay", e)
-                                    }
-                                }
-
-                                // Draw text overlays
-                                pageTextItems.forEach { txtItem ->
-                                    try {
-                                        val gs = PDExtendedGraphicsState().apply {
-                                            nonStrokingAlphaConstant = 1f
-                                            blendMode = com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.NORMAL
-                                        }
-                                        cs.setGraphicsStateParameters(gs)
-                                        cs.setNonStrokingColor(txtItem.color.red, txtItem.color.green, txtItem.color.blue)
-                                        val pw = importedPage.mediaBox.width
-                                        val baseX = txtItem.x * pw
-                                        val baseY = pageHeight - (txtItem.y * pageHeight) - txtItem.fontSizePt
-                                        val font = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
-                                        val lines = txtItem.text.split("\n")
-                                        lines.forEachIndexed { lineIdx, line ->
-                                            cs.beginText()
-                                            cs.setFont(font, txtItem.fontSizePt)
-                                            cs.newLineAtOffset(baseX, baseY - lineIdx * (txtItem.fontSizePt * 1.2f))
-                                            try {
-                                                cs.showText(line)
-                                            } catch (_: Exception) {
-                                                val asciiSafe = line.replace(Regex("[^\\x20-\\x7E]"), "?")
-                                                cs.showText(asciiSafe)
-                                            }
-                                            cs.endText()
-                                        }
-                                    } catch (e: Exception) {
-                                        Log.w("PdfViewerVM", "Failed to draw text overlay", e)
-                                    }
-                                }
-
-                                // Draw permanent black redaction boxes on top
-                                if (pageRedactBoxes.isNotEmpty()) {
-                                    val gs = PDExtendedGraphicsState().apply {
-                                        nonStrokingAlphaConstant = 1f
-                                        blendMode = com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.NORMAL
-                                    }
-                                    cs.setGraphicsStateParameters(gs)
-                                    cs.setNonStrokingColor(0f, 0f, 0f)
-                                    val pw = importedPage.mediaBox.width
-                                    pageRedactBoxes.forEach { box ->
-                                        val x = box.left * pw
-                                        val w = (box.right - box.left) * pw
-                                        val h = (box.bottom - box.top) * pageHeight
-                                        val y = pageHeight - (box.bottom * pageHeight)
-                                        if (w > 0f && h > 0f) {
-                                            cs.addRect(x, y, w, h)
-                                            cs.fill()
-                                        }
-                                    }
-                                }
-                            }
-                            if (pageNotes.isNotEmpty()) {
-                                addTextNotesToPage(importedPage, pageNotes)
-                            }
-                        } else {
-                            // RASTER FALLBACK: For rotated pages, use safer bitmap rasterization to guarantee alignment
-                            // Render and flatten
-
-                            // Render fresh and ensure mutable copy
-                            val androidRenderer = androidPdfRenderer
-                            var rendered: Bitmap? = null
-                            if (androidRenderer != null) {
-                                try {
-                                    val page = androidRenderer.openPage(pageIndex)
-                                    val width = (page.width * RENDER_SCALE).toInt().coerceAtLeast(1)
-                                    val height = (page.height * RENDER_SCALE).toInt().coerceAtLeast(1)
-                                    val bm = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                                    bm.eraseColor(android.graphics.Color.WHITE)
-                                    page.render(bm, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    page.close()
-                                    rendered = bm
-                                } catch (e: Exception) {
-                                    rendered = pdfRenderer?.renderImage(pageIndex, RENDER_SCALE)
-                                }
-                            } else {
-                                rendered = pdfRenderer?.renderImage(pageIndex, RENDER_SCALE)
-                            }
-
-                            val workingBitmap = rendered?.let { bitmap ->
-                                // Check available memory before creating a copy (doubles memory usage)
-                                val runtime = Runtime.getRuntime()
-                                val availableMemory = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
-                                val bitmapSize = bitmap.byteCount.toLong()
-
-                                if (availableMemory < bitmapSize * 2) {
-                                    // Not enough memory for copy - use original bitmap directly
-                                    // This may not support drawing but prevents OOM
-                                    Log.w("PdfViewerVM", "Low memory: skipping bitmap copy for page $pageIndex")
-                                    bitmap
-                                } else {
-                                    // Safe to create mutable copy
-                                    bitmap.copy(Bitmap.Config.ARGB_8888, true).also {
-                                        // Safe recycle - check if bitmap is still in use
-                                        safeRecycle(bitmap)
-                                    }
-                                }
-                            }
-
-                            if (workingBitmap != null) {
-                                try {
-                                    val canvas = Canvas(workingBitmap)
-                                    val paint = Paint().apply {
-                                        style = Paint.Style.STROKE
-                                        strokeCap = Paint.Cap.ROUND
-                                        strokeJoin = Paint.Join.ROUND
-                                        isAntiAlias = true
-                                    }
-
-                                    pageAnnotations.forEach { annotation ->
-                                        val red = (annotation.color.red * 255).toInt()
-                                        val green = (annotation.color.green * 255).toInt()
-                                        val blue = (annotation.color.blue * 255).toInt()
-
-                                        if (annotation.tool == AnnotationTool.HIGHLIGHTER) {
-                                            // Keep text readable under highlights in exported PDF.
-                                            paint.color = android.graphics.Color.argb(90, red, green, blue)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                paint.blendMode = BlendMode.MULTIPLY
-                                            } else {
-                                                @Suppress("DEPRECATION")
-                                                paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
-                                            }
-                                        } else {
-                                            // Marker/underline should remain solid in exported output.
-                                            paint.color = android.graphics.Color.argb(255, red, green, blue)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                paint.blendMode = null
-                                            } else {
-                                                @Suppress("DEPRECATION")
-                                                paint.xfermode = null
-                                            }
-                                        }
-                                        // Denormalize stroke width for bitmap
-                                        paint.strokeWidth = annotation.strokeWidth * workingBitmap.width
-
-                                        if (annotation.points.isNotEmpty()) {
-                                            val path = android.graphics.Path()
-                                            val first = annotation.points.first()
-                                            path.moveTo(first.x * workingBitmap.width, first.y * workingBitmap.height)
-
-                                            for (i in 1 until annotation.points.size) {
-                                                val p = annotation.points[i]
-                                                path.lineTo(p.x * workingBitmap.width, p.y * workingBitmap.height)
-                                            }
-                                             canvas.drawPath(path, paint)
-                                         }
-                                     }
-
-                                    // Draw image overlays on raster page
-                                    pageImageItems.forEach { imgItem ->
-                                        try {
-                                            val bmp = loadOverlayBitmap(context, imgItem.uri)
-                                            if (bmp != null) {
-                                                try {
-                                                    val dest = RectF(
-                                                        imgItem.x * workingBitmap.width,
-                                                        imgItem.y * workingBitmap.height,
-                                                        (imgItem.x + imgItem.widthNorm) * workingBitmap.width,
-                                                        (imgItem.y + imgItem.heightNorm) * workingBitmap.height
-                                                    )
-                                                    canvas.drawBitmap(bmp, null, dest, null)
-                                                } finally {
-                                                    if (!bmp.isRecycled) bmp.recycle()
-                                                }
-                                            }
-                                        } catch (_: Exception) {}
-                                    }
-
-                                    // Draw text overlays on raster page
-                                    if (pageTextItems.isNotEmpty()) {
-                                        val textPaint = Paint().apply {
-                                            isAntiAlias = true
-                                            style = Paint.Style.FILL
-                                        }
-                                        pageTextItems.forEach { txtItem ->
-                                            textPaint.color = android.graphics.Color.argb(
-                                                255,
-                                                (txtItem.color.red * 255).toInt(),
-                                                (txtItem.color.green * 255).toInt(),
-                                                (txtItem.color.blue * 255).toInt()
-                                            )
-                                            textPaint.textSize = txtItem.fontSizePt * RENDER_SCALE
-                                            val startX = txtItem.x * workingBitmap.width
-                                            var curY = txtItem.y * workingBitmap.height + textPaint.textSize
-                                            txtItem.text.split("\n").forEach { line ->
-                                                canvas.drawText(line, startX, curY, textPaint)
-                                                curY += textPaint.textSize * 1.2f
-                                            }
-                                        }
-                                    }
-
-                                    // Draw permanent black redactions on raster page
-                                    if (pageRedactBoxes.isNotEmpty()) {
-                                        val redactPaint = Paint().apply {
-                                            color = android.graphics.Color.BLACK
-                                            style = Paint.Style.FILL
-                                        }
-                                        pageRedactBoxes.forEach { box ->
-                                            canvas.drawRect(
-                                                box.left * workingBitmap.width,
-                                                box.top * workingBitmap.height,
-                                                box.right * workingBitmap.width,
-                                                box.bottom * workingBitmap.height,
-                                                redactPaint
-                                            )
-                                        }
-                                    }
-
-                                    // Scale back to PDF points (72 DPI)
-                                    // Render scale is 1.5f (approx 108 DPI)
-                                    // PDF point is 1/72 inch.
-                                    // 108 / 72 = 1.5.
-                                    val scaleFactor = RENDER_SCALE
-                                    val pageWidth = workingBitmap.width / scaleFactor
-                                    val pageHeight = workingBitmap.height / scaleFactor
-
-                                    val page = PDPage(PDRectangle(pageWidth, pageHeight))
-                                    destDoc.addPage(page)
-
-                                    val pdImage = LosslessFactory.createFromImage(destDoc, workingBitmap)
-                                    PDPageContentStream(destDoc, page).use { cs ->
-                                        cs.drawImage(pdImage, 0f, 0f, pageWidth, pageHeight)
-                                    }
-                                    if (pageNotes.isNotEmpty()) {
-                                        addTextNotesToPage(page, pageNotes)
-                                    }
-                                } finally {
-                                    // Safe recycle - check if bitmap is still in use by UI
-                                    safeRecycle(workingBitmap)
-                                }
-                            }
-                        }
-
-                        // Update Progress
-                        val progress = (pageIndex + 1).toFloat() / totalPages
-                        _saveState.value = SaveState.Saving(progress)
-                    }
-
-                    destDoc.save(outputStream)
-                    outputStream.close()
-                    outputStream = null
-                    destDoc.close()
-
-                    _saveState.value = SaveState.Success(outputUri)
-
-                } catch (e: Exception) {
-                    Log.e("PdfViewerVM", "Error saving PDF", e)
-                    _saveState.value = SaveState.Error(e.message ?: "Unknown error")
-                } finally {
-                    try { destDoc.close() } catch (_: Exception) {}
-                    outputStream?.close()
-                }
-            }
-        }
-    }
-
-    private fun loadOverlayBitmap(context: Context, uri: Uri): Bitmap? {
-        return try {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val raw = android.graphics.BitmapFactory.decodeStream(stream) ?: return null
-                if (raw.hasAlpha()) {
-                    val flat = Bitmap.createBitmap(raw.width, raw.height, Bitmap.Config.ARGB_8888)
-                    val c = Canvas(flat)
-                    c.drawColor(android.graphics.Color.WHITE)
-                    c.drawBitmap(raw, 0f, 0f, null)
-                    raw.recycle()
-                    flat
-                } else raw
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun addTextNotesToPage(page: PDPage, notes: List<TextNote>) {
-        try {
-            val w = page.mediaBox?.width ?: 612f
-            val h = page.mediaBox?.height ?: 792f
-            val existing = page.annotations?.filter {
-                it !is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
-            }?.toMutableList() ?: mutableListOf()
-            notes.forEach { note ->
-                if (note.text.isBlank()) return@forEach
-                val ann = com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText()
-                ann.contents = note.text
-                ann.setName(com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText.NAME_COMMENT)
-                ann.color = com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor(
-                    floatArrayOf(1f, 1f, 0f),
-                    com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE
-                )
-                val sizeVal = 20f
-                val pdfX = note.x * w
-                val pdfY = (1f - note.y) * h
-                val rect = com.tom_roush.pdfbox.pdmodel.common.PDRectangle()
-                rect.lowerLeftX = pdfX
-                rect.lowerLeftY = pdfY - sizeVal
-                rect.upperRightX = pdfX + sizeVal
-                rect.upperRightY = pdfY
-                ann.rectangle = rect
-                existing.add(ann)
-            }
-            page.annotations = existing
-        } catch (e: Exception) {
-            Log.w("PdfViewerVM", "Failed to write text notes", e)
-        }
-    }
-
     private suspend fun closeDocument() {
         documentMutex.withLock {
             try {
@@ -1575,9 +1201,12 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                 syncUndoRedoFlags()
                 extractedTextCache.clear()
                 pageLinksCache.clear()
-
-                // GC Hint
-                System.gc()
+                _rotations.value = emptyMap()
+                _pageVersions.value = emptyMap()
+                originalNotes = emptyMap()
+                writtenVersion = null
+                _lastSaved.value = PdfEdits()
+                synchronized(thumbnails) { thumbnails.evictAll() }
 
                 document?.close()
             } catch (e: Throwable) {
@@ -1598,23 +1227,8 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                  // When navigating away from a PDF, trim cache to 0 immediately
                  bitmapCache.trimToSize(0)
                  
-                 // Clean up temp files
-                try {
-                    if (tempFile?.exists() == true) {
-                        tempFile?.delete()
-                    }
-                } catch (e: Exception) {
-                    Log.e("PdfViewerVM", "Error deleting temp file", e)
-                }
-                tempFile = null
-                try {
-                    if (decryptedTempFile?.exists() == true) {
-                        decryptedTempFile?.delete()
-                    }
-                } catch (e: Exception) {
-                    Log.e("PdfViewerVM", "Error deleting decrypted temp file", e)
-                }
-                decryptedTempFile = null
+                 unlockedFile?.parentFile?.deleteRecursively()
+                 unlockedFile = null
             }
         }
     }
@@ -1628,9 +1242,7 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                 if (pageIndex < 0 || pageIndex >= doc.numberOfPages) return@withLock emptyList()
                 try {
                     val page = doc.getPage(pageIndex)
-                    val box = page.cropBox ?: page.mediaBox ?: return@withLock emptyList()
-                    val boxWidth = box.width.takeIf { it > 0f } ?: return@withLock emptyList()
-                    val boxHeight = box.height.takeIf { it > 0f } ?: return@withLock emptyList()
+                    val geometry = PageGeometry.of(page)
                     val links = page.annotations
                         ?.filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>()
                         ?.mapNotNull { link ->
@@ -1648,15 +1260,14 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                                 ?: pageDest.page?.let { doc.pages.indexOf(it) }?.takeIf { it >= 0 }
                                 ?: return@mapNotNull null
                             if (targetIndex !in 0 until doc.numberOfPages) return@mapNotNull null
-                            val left = ((rect.lowerLeftX - box.lowerLeftX) / boxWidth).coerceIn(0f, 1f)
-                            val right = ((rect.upperRightX - box.lowerLeftX) / boxWidth).coerceIn(0f, 1f)
-                            val top = (1f - ((rect.upperRightY - box.lowerLeftY) / boxHeight)).coerceIn(0f, 1f)
-                            val bottom = (1f - ((rect.lowerLeftY - box.lowerLeftY) / boxHeight)).coerceIn(0f, 1f)
+                            val box = geometry.boxFromPage(
+                                rect.lowerLeftX, rect.lowerLeftY, rect.upperRightX, rect.upperRightY
+                            )
                             PdfPageLink(
-                                left = minOf(left, right),
-                                top = minOf(top, bottom),
-                                right = maxOf(left, right),
-                                bottom = maxOf(top, bottom),
+                                left = box.left,
+                                top = box.top,
+                                right = box.right,
+                                bottom = box.bottom,
                                 targetPageIndex = targetIndex
                             )
                         } ?: emptyList()
@@ -1688,6 +1299,10 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
             }
             bitmapCache.evictAll()
             closeDocument()
+            stored?.let {
+                java.io.File(it.file.parentFile, "edited").deleteRecursively()
+                OpenDocumentStore.release(it.key)
+            }
         }
     }
 }

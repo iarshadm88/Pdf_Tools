@@ -198,7 +198,6 @@ data class WatermarkUiState(
 fun WatermarkScreen(
     onNavigateBack: () -> Unit,
     initialUri: Uri? = null,
-    initialName: String? = null,
     viewModel: WatermarkViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -225,21 +224,8 @@ fun WatermarkScreen(
         com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "opacity", state.opacity.toString())
     }
     
-    // Auto-load initial file if provided
-    LaunchedEffect(initialUri) {
-        if (initialUri != null && state.sourceUri == null) {
-            val name = initialName ?: context.contentResolver.query(initialUri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                cursor.moveToFirst()
-                cursor.getString(nameIndex)
-            } ?: "Selected PDF"
-            viewModel.setSourcePdf(initialUri, name)
-        }
-    }
-    
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
                 val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -249,6 +235,13 @@ fun WatermarkScreen(
             viewModel.setSourcePdf(it, name)
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)
+    }
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = onPdfPicked
+    )
     
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()

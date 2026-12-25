@@ -46,7 +46,6 @@ import kotlinx.coroutines.withContext
 fun CompressScreen(
     onNavigateBack: () -> Unit,
     initialUri: Uri? = null,
-    initialName: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -97,21 +96,20 @@ fun CompressScreen(
     var resultUri by remember { mutableStateOf<Uri?>(null) }
     var useCustomLocation by remember { mutableStateOf(false) }
     
-    // Auto-load initial file if provided
-    LaunchedEffect(initialUri) {
-        if (initialUri != null && selectedFile == null) {
-            selectedFile = FileManager.getFileInfo(context, initialUri)
-        }
-    }
-    
     // File picker launcher
-    val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             selectedFile = FileManager.getFileInfo(context, uri)
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
+    }
+    val pickPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = onPdfPicked
+    )
     
     // Save file launcher (for custom location)
     val savePdfLauncher = rememberLauncherForActivityResult(

@@ -244,6 +244,7 @@ data class OcrUiState(
 @Composable
 fun OcrScreen(
     onNavigateBack: () -> Unit,
+    initialUri: android.net.Uri? = null,
     viewModel: OcrViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -260,9 +261,8 @@ fun OcrScreen(
         viewModel.persistSettings(context)
     }
     
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
                 val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -272,6 +272,13 @@ fun OcrScreen(
             viewModel.setSourcePdf(it, name)
         }
     }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)
+    }
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = onPdfPicked
+    )
     
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()

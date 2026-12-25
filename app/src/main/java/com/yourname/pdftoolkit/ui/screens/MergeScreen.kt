@@ -58,6 +58,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MergeScreen(
     onNavigateBack: () -> Unit,
+    initialUri: android.net.Uri? = null,
     viewModel: MergeViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -82,6 +83,15 @@ fun MergeScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             viewModel.addFiles(context, uris)
+        }
+    }
+
+    // A PDF handed over by the viewer goes in first, through the same loader as the picker.
+    var initialFileAdded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && !initialFileAdded) {
+            initialFileAdded = true
+            viewModel.addFiles(context, listOf(initialUri))
         }
     }
 

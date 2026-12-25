@@ -57,13 +57,13 @@ data class ToolSectionData(val title: String)
 private const val FAVORITE_TOOLS_PREFS = "favorite_tools_prefs"
 private const val FAVORITE_TOOLS_KEY = "favorite_tool_ids"
 
-private fun loadFavoriteToolIds(context: android.content.Context): Set<String> {
+internal fun loadFavoriteToolIds(context: android.content.Context): Set<String> {
     return context.getSharedPreferences(FAVORITE_TOOLS_PREFS, android.content.Context.MODE_PRIVATE)
         .getStringSet(FAVORITE_TOOLS_KEY, emptySet())
         .orEmpty()
 }
 
-private fun saveFavoriteToolIds(context: android.content.Context, ids: Set<String>) {
+internal fun saveFavoriteToolIds(context: android.content.Context, ids: Set<String>) {
     context.getSharedPreferences(FAVORITE_TOOLS_PREFS, android.content.Context.MODE_PRIVATE)
         .edit()
         .putStringSet(FAVORITE_TOOLS_KEY, ids)
@@ -646,10 +646,8 @@ private fun ToolCard(
     }
 
 /**
- * Get all tools organized by section.
- * Total: 25+ tools
+ * Every tool in the app. The home side and the viewer's Tools sheet both read this list.
  */
-@Composable
 fun getAllTools(): List<ToolItem> = listOf(
     // SECTION 1: QUICK ACTIONS (Top, Always Visible)
     ToolItem(
@@ -901,5 +899,13 @@ fun getAllTools(): List<ToolItem> = listOf(
         icon = Icons.Default.Info,
         section = ToolSection.VIEW_EXPORT,
         screen = Screen.Metadata
+    ),
+    ToolItem(
+        id = "repair",
+        titleResId = R.string.tool_repair_pdf,
+        descResId = R.string.desc_repair_pdf,
+        icon = Icons.Default.Build,
+        section = ToolSection.VIEW_EXPORT,
+        screen = Screen.Repair
     )
 )

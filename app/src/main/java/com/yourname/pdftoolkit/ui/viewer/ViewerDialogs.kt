@@ -1,0 +1,197 @@
+package com.yourname.pdftoolkit.ui.viewer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.screens.PdfReadingMode
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import kotlin.math.roundToInt
+
+@Composable
+internal fun Explanation(text: String) =
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted)
+
+@Composable
+internal fun GoToPageDialog(page: Int, pageCount: Int, onGo: (Int) -> Unit, onDismiss: () -> Unit) {
+    var input by remember { mutableStateOf("$page") }
+    val chosen = (PageRanges.parse(input, pageCount) as? PageRanges.Result.Pages)?.pages?.singleOrNull()
+    LightboxDialog(
+        stringResource(R.string.pdf_go_to_page), onDismiss,
+        stringResource(R.string.action_go), { chosen?.let(onGo) },
+        stringResource(R.string.action_cancel), confirmEnabled = chosen != null
+    ) {
+        OutlinedTextField(
+            input, { input = it.take(7) },
+            label = { Text(stringResource(R.string.pdf_enter_page_number_range, pageCount)) },
+            isError = input.isNotBlank() && chosen == null, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { chosen?.let(onGo) }),
+            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+internal fun PasswordDialog(isError: Boolean, onOpen: (String) -> Unit, onCancel: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    LightboxDialog(
+        stringResource(R.string.pdf_password_required), onCancel,
+        stringResource(R.string.action_open), { onOpen(password) },
+        stringResource(R.string.action_cancel), confirmEnabled = password.isNotEmpty()
+    ) {
+        Explanation(stringResource(R.string.viewer_password_explanation))
+        OutlinedTextField(
+            password, { password = it },
+            label = { Text(stringResource(R.string.label_password)) },
+            isError = isError,
+            supportingText = if (isError) ({ Text(stringResource(R.string.pdf_password_incorrect_retry)) }) else null,
+            singleLine = true,
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                TextButton({ visible = !visible }) {
+                    Text(stringResource(if (visible) R.string.viewer_hide else R.string.viewer_show))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { if (password.isNotEmpty()) onOpen(password) }),
+            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+internal fun ReadingModeDialog(mode: PdfReadingMode, onMode: (PdfReadingMode) -> Unit, onDismiss: () -> Unit) {
+    LightboxDialog(
+        stringResource(R.string.viewer_reading_mode), onDismiss, stringResource(R.string.action_close), onDismiss
+    ) {
+        Column {
+            PdfReadingMode.entries.forEach { ChoiceRow(stringResource(it.titleRes), it == mode, { onMode(it) }) }
+        }
+    }
+}
+
+private val INKS = listOf(
+    Color(0xFFFFEE00) to R.string.color_yellow,
+    Color(0xFF00E676) to R.string.color_green,
+    Color(0xFF00E5FF) to R.string.color_cyan,
+    Color(0xFFFF4081) to R.string.color_pink,
+    Color(0xFFFF9100) to R.string.viewer_color_orange,
+    Color(0xFFFF1744) to R.string.color_red,
+    Color(0xFF2979FF) to R.string.color_blue,
+    Color(0xFFAA00FF) to R.string.viewer_color_purple,
+    Color.White to R.string.viewer_color_white,
+    Color.Black to R.string.color_black
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun InkDialog(color: Color, onColor: (Color) -> Unit, onDismiss: () -> Unit) {
+    LightboxDialog(
+        stringResource(R.string.pdf_select_color), onDismiss, stringResource(R.string.action_close), onDismiss
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            INKS.forEach { (ink, name) ->
+                val label = stringResource(name)
+                val on = ink == color
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(ink)
+                        .border(if (on) 3.dp else 1.dp, if (on) Lightbox.colors.accentLine else Lightbox.colors.outline, CircleShape)
+                        .clickable(role = Role.RadioButton) { onColor(ink) }
+                        .semantics { contentDescription = label; selected = on },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (on) Icon(LightboxIcons.Check, null, tint = if (ink.luminance() > 0.4f) Color.Black else Color.White)
+                }
+            }
+        }
+    }
+}
+
+/** Used for notes and for text typed onto the page. [size] is null for notes. */
+@Composable
+internal fun WriteDialog(
+    title: String,
+    initial: String,
+    hint: String,
+    confirm: String,
+    initialSize: Float?,
+    onConfirm: (String, Float) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf(initial) }
+    var size by remember { mutableFloatStateOf(initialSize ?: 16f) }
+    LightboxDialog(
+        title, onDismiss, confirm, { onConfirm(text.trim(), size) },
+        stringResource(R.string.action_cancel),
+        extraText = onDelete?.let { stringResource(R.string.action_delete) }, onExtra = { onDelete?.invoke() },
+        confirmEnabled = text.isNotBlank()
+    ) {
+        OutlinedTextField(
+            text, { text = it }, placeholder = { Text(hint) }, maxLines = 5,
+            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+        )
+        if (initialSize != null) {
+            Text(stringResource(R.string.viewer_text_size, size.roundToInt()), style = MaterialTheme.typography.labelMedium)
+            Slider(size, { size = it }, valueRange = 8f..48f)
+        }
+    }
+}
+
+@Composable
+internal fun PictureDialog(width: Float, onWidth: (Float) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    var value by remember { mutableFloatStateOf(width) }
+    LightboxDialog(
+        stringResource(R.string.viewer_picture_size), onDismiss,
+        stringResource(R.string.action_done), { onWidth(value) },
+        stringResource(R.string.action_cancel),
+        extraText = stringResource(R.string.action_delete), onExtra = onDelete
+    ) {
+        Text(stringResource(R.string.viewer_picture_width, (value * 100).roundToInt()), style = MaterialTheme.typography.labelMedium)
+        Slider(value, { value = it }, valueRange = 0.1f..0.95f)
+    }
+}
+
+/** Something is being written; the page waits. */
+@Composable
+internal fun BoxScope.BusyLayer(text: String, progress: Float?) {
+    Box(
+        Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)).clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center
+    ) {
+        FloatingSurface(Modifier.padding(32.dp).widthIn(max = 360.dp), RoundedCornerShape(30.dp)) {
+            Column(Modifier.padding(28.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(text, style = MaterialTheme.typography.titleMedium)
+                val track = Lightbox.colors.outline.copy(alpha = 0.3f)
+                val line = Modifier.fillMaxWidth().clip(CircleShape)
+                if (progress != null) LinearProgressIndicator(progress, line, Lightbox.colors.accentLine, track)
+                else LinearProgressIndicator(line, Lightbox.colors.accentLine, track)
+            }
+        }
+    }
+}

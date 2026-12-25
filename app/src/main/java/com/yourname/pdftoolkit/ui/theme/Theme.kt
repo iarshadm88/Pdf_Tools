@@ -1,82 +1,120 @@
+/*
+ * Modified from the original PDF Toolkit (Apache License 2.0): the app now has its own
+ * light, dark and true black themes instead of taking colours from the wallpaper.
+ */
 package com.yourname.pdftoolkit.ui.theme
 
 import android.app.Activity
-import android.os.Build
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.yourname.pdftoolkit.util.ThemeManager
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+/** Shared access to the palette: `Lightbox.colors.accent`. */
+object Lightbox {
+    val colors: LightboxColors
+        @Composable get() = LocalLightboxColors.current
+}
+
+private val LightboxShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-)
+/** Maps the palette onto Material, so screens not redesigned yet already use the new colours. */
+private fun LightboxColors.toMaterial(): ColorScheme {
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = accentLine,
+        onPrimary = if (isDark) LightboxLight.ink else onAccent,
+        primaryContainer = surface,
+        onPrimaryContainer = ink,
+        inversePrimary = accentLine,
+        secondary = ink,
+        onSecondary = ground,
+        secondaryContainer = ink,
+        onSecondaryContainer = if (isDark) LightboxLight.ink else surface,
+        tertiary = ink,
+        onTertiary = ground,
+        tertiaryContainer = surface,
+        onTertiaryContainer = ink,
+        background = ground,
+        onBackground = ink,
+        surface = ground,
+        onSurface = ink,
+        surfaceVariant = surface,
+        onSurfaceVariant = muted,
+        surfaceTint = ground,
+        inverseSurface = ink,
+        inverseOnSurface = ground,
+        error = danger,
+        onError = if (isDark) LightboxLight.ink else onAccent,
+        errorContainer = surface,
+        onErrorContainer = danger,
+        outline = outline,
+        outlineVariant = outline.copy(alpha = 0.35f)
+    )
+}
 
 @Composable
 fun PDFToolkitTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    // Determine the actual dark theme state based on AppCompatDelegate mode
-    val actualDarkTheme = when (AppCompatDelegate.getDefaultNightMode()) {
+    val isDark = when (AppCompatDelegate.getDefaultNightMode()) {
         AppCompatDelegate.MODE_NIGHT_YES -> true
         AppCompatDelegate.MODE_NIGHT_NO -> false
-        else -> darkTheme // MODE_NIGHT_FOLLOW_SYSTEM or unspecified
+        else -> darkTheme
     }
-    
-    val isAmoled by ThemeManager.isAmoledMode.collectAsState()
+    val isBlack by ThemeManager.isAmoledMode.collectAsState()
+    val colors = when {
+        isDark && isBlack -> LightboxBlack
+        isDark -> LightboxDark
+        else -> LightboxLight
+    }
 
-    val baseScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (actualDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        actualDarkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-    val colorScheme = if (actualDarkTheme && isAmoled) {
-        baseScheme.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceVariant = Color(0xFF121212)
-        )
-    } else {
-        baseScheme
-    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.surface.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !actualDarkTheme
+            view.context.findActivity()?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).run {
+                    isAppearanceLightStatusBars = !isDark
+                    isAppearanceLightNavigationBars = !isDark
+                }
+            }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalLightboxColors provides colors) {
+        MaterialTheme(
+            colorScheme = colors.toMaterial(),
+            typography = Typography,
+            shapes = LightboxShapes,
+            content = content
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
