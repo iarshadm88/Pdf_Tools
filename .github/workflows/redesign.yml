@@ -64,6 +64,11 @@ jobs:
             exit 1
           }
 
+      - name: Permissions of the APK
+        run: |
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump permissions app/build/outputs/apk/playstore/preview/*.apk
+          ls -l app/build/outputs/apk/playstore/preview/*.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-toolkit-test-apk

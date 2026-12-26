@@ -356,7 +356,7 @@ fun WatermarkScreen(
                         FilterChip(
                             selected = !state.isTextWatermark,
                             onClick = { viewModel.setWatermarkType(false) },
-                            label = { Text(stringResource(R.string.scan_gallery)) },
+                            label = { Text(stringResource(R.string.scan_from_photos)) },
                             leadingIcon = {
                                 Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
