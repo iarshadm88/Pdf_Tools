@@ -20,6 +20,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - a PDF's own text can be changed (`LineReader.kt`, `LineEditor.kt`, `Paragraphs.kt`, `TextFaces.kt`)
 - stamps, typed text and pictures can be moved, sized and turned after they are placed
 - English only; rating prompts, feature requests and bug reports to the original developer are removed
+- a new scan screen (`ui/scan`, `ScanToPdfScreen.kt`) around Google's document scanner; additions to `PdfScanner.kt`
 - new home, files, tools and settings screens; history moved from a drawer into files
 - one result screen for the tools, where the file can be renamed; changed files keep their name
 - long PDFs: scroll handle, contents list, way back after a jump; search for PDFs on the phone

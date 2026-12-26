@@ -59,7 +59,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleFdroidPreview --stacktrace 2>&1 | tee build.txt || {
+          ./gradlew :app:assemblePlaystorePreview --stacktrace 2>&1 | tee build.txt || {
             grep -E '^e: |error:|What went wrong|^> ' build.txt | sort -u | head -40 | while IFS= read -r l; do echo "::error title=Build::$l"; done
             exit 1
           }
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-toolkit-test-apk
-          path: app/build/outputs/apk/fdroid/preview/*.apk
+          path: app/build/outputs/apk/playstore/preview/*.apk
           retention-days: 30
 
       - name: Unit tests
@@ -76,7 +76,7 @@ jobs:
           SCREENSHOTS: ${{ github.workspace }}/app/build/reports/screenshots
         run: |
           set -o pipefail
-          tests() { ./gradlew :app:testFdroidDebugUnitTest --continue 2>&1 | tee tests.txt; }
+          tests() { ./gradlew :app:testPlaystoreDebugUnitTest --continue 2>&1 | tee tests.txt; }
           # Maven Central sometimes turns away GitHub's runners when Robolectric fetches Android.
           again() { grep -q 'Failed to fetch maven artifact' tests.txt && sleep "$1" && tests; }
           tests || again 60 || again 120 || {
@@ -95,8 +95,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./gradlew :app:lintFdroidDebug --continue 2>&1 | tee lint.txt || {
-            grep -hE ': Error: ' app/build/reports/lint-results-fdroidDebug.txt lint.txt 2>/dev/null | sort -u | head -30 | while IFS= read -r l; do echo "::error title=Lint::$l"; done
+          ./gradlew :app:lintPlaystoreDebug :app:compileFdroidDebugKotlin --continue 2>&1 | tee lint.txt || {
+            grep -hE ': Error: ' app/build/reports/lint-results-playstoreDebug.txt lint.txt 2>/dev/null | sort -u | head -30 | while IFS= read -r l; do echo "::error title=Lint::$l"; done
             exit 1
           }
 

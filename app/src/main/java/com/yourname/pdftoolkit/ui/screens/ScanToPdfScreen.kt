@@ -1,1421 +1,658 @@
-/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
+/* Rewritten for Folix. Parts come from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
-import com.yourname.pdftoolkit.data.FileManager
-import com.yourname.pdftoolkit.ui.components.SurfaceDialog
-import com.yourname.pdftoolkit.ui.components.ActionButton
-import com.yourname.pdftoolkit.ui.components.ToolTopBar
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import kotlin.math.roundToInt
-import com.yourname.pdftoolkit.util.safeLaunch
-
-import com.yourname.pdftoolkit.R
-
-import androidx.compose.ui.res.stringResource
 
 import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.ParcelFileDescriptor
+import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.content.FileProvider
-import com.yourname.pdftoolkit.BuildConfig
-import com.yourname.pdftoolkit.scan.SmartDocScanner
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.toOffset
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.rememberAsyncImagePainter
-import com.yourname.pdftoolkit.domain.operations.*
+import coil.compose.AsyncImage
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.HistoryManager
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.OperationType
+import com.yourname.pdftoolkit.data.SafUriManager
+import com.yourname.pdftoolkit.domain.operations.PdfOcrProcessor
+import com.yourname.pdftoolkit.domain.operations.PdfScanner
+import com.yourname.pdftoolkit.domain.operations.ScanColorMode
+import com.yourname.pdftoolkit.domain.operations.ScanConfig
+import com.yourname.pdftoolkit.domain.operations.ScanPageSize
+import com.yourname.pdftoolkit.domain.operations.ScanQuality
+import com.yourname.pdftoolkit.scan.SmartDocScanner
+import com.yourname.pdftoolkit.ui.components.OperationProgress
+import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
+import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.scan.CameraScreen
+import com.yourname.pdftoolkit.ui.scan.PerspectiveCropDialog
+import com.yourname.pdftoolkit.ui.scan.ScanDraft
+import com.yourname.pdftoolkit.ui.scan.ScanPage
+import com.yourname.pdftoolkit.ui.theme.Lightbox
 import com.yourname.pdftoolkit.util.CropHelper
+import com.yourname.pdftoolkit.util.OutputFolderManager
+import com.yourname.pdftoolkit.util.ToolSettingsStore
+import com.yourname.pdftoolkit.util.safeLaunch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.Executors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 
-/**
- * ViewModel for Scan to PDF Screen.
- */
-class ScanToPdfViewModel : ViewModel() {
-    private val _state = MutableStateFlow(ScanToPdfUiState())
-    val state: StateFlow<ScanToPdfUiState> = _state.asStateFlow()
-    
-    fun addImage(uri: Uri) {
-        val updatedImages = _state.value.selectedImages + uri
-        _state.value = _state.value.copy(selectedImages = updatedImages)
-    }
-    
-    fun removeImage(index: Int) {
-        val updatedImages = _state.value.selectedImages.toMutableList()
-        if (index in updatedImages.indices) {
-            updatedImages.removeAt(index)
-            _state.value = _state.value.copy(selectedImages = updatedImages)
-        }
-    }
-    
-    fun clearImages() {
-        _state.value = _state.value.copy(selectedImages = emptyList())
-    }
-    
-    fun setPageSize(size: ScanPageSize) {
-        _state.value = _state.value.copy(pageSize = size)
-    }
-    
-    fun setColorMode(mode: ScanColorMode) {
-        _state.value = _state.value.copy(colorMode = mode)
-    }
-    
-    fun setQuality(quality: ScanQuality) {
-        _state.value = _state.value.copy(quality = quality)
-    }
-    
-    fun toggleEnhanceContrast() {
-        _state.value = _state.value.copy(enhanceContrast = !_state.value.enhanceContrast)
-    }
-
-    fun setContrastStrength(strength: Float) {
-        _state.value = _state.value.copy(contrastStrength = strength.coerceIn(1.0f, 2.0f))
-    }
-
-    fun setBwAutoThreshold(auto: Boolean) {
-        _state.value = _state.value.copy(bwAutoThreshold = auto)
-    }
-
-    fun setBwThreshold(threshold: Int) {
-        _state.value = _state.value.copy(bwThreshold = threshold.coerceIn(0, 255))
-    }
-    
-    fun setShowCamera(show: Boolean) {
-        _state.value = _state.value.copy(showCamera = show)
-    }
-
-    /**
-     * Restore last-used tool settings (#122). Marks settingsRestored so the
-     * UI save-effect doesn't overwrite stored values with defaults first.
-     */
-    fun restoreSettings(context: android.content.Context) {
-        viewModelScope.launch {
-            val store = com.yourname.pdftoolkit.util.ToolSettingsStore
-            val pageSize = store.loadString(context, "scan", "pageSize")
-                ?.let { runCatching { ScanPageSize.valueOf(it) }.getOrNull() }
-                ?: _state.value.pageSize
-            val colorMode = store.loadString(context, "scan", "colorMode")
-                ?.let { runCatching { ScanColorMode.valueOf(it) }.getOrNull() }
-                ?: _state.value.colorMode
-            val quality = store.loadString(context, "scan", "quality")
-                ?.let { runCatching { ScanQuality.valueOf(it) }.getOrNull() }
-                ?: _state.value.quality
-            val enhanceContrast = store.loadBoolean(context, "scan", "enhanceContrast")
-                ?: _state.value.enhanceContrast
-            val contrastStrength = store.loadString(context, "scan", "contrastStrength")
-                ?.toFloatOrNull()?.coerceIn(1.0f, 2.0f)
-                ?: _state.value.contrastStrength
-            val bwAutoThreshold = store.loadBoolean(context, "scan", "bwAutoThreshold")
-                ?: _state.value.bwAutoThreshold
-            val bwThreshold = store.loadString(context, "scan", "bwThreshold")
-                ?.toIntOrNull()?.coerceIn(0, 255)
-                ?: _state.value.bwThreshold
-            _state.value = _state.value.copy(
-                pageSize = pageSize,
-                colorMode = colorMode,
-                quality = quality,
-                enhanceContrast = enhanceContrast,
-                contrastStrength = contrastStrength,
-                bwAutoThreshold = bwAutoThreshold,
-                bwThreshold = bwThreshold,
-                settingsRestored = true
-            )
-        }
-    }
-
-    fun persistSettings(context: android.content.Context) {
-        val s = _state.value
-        if (!s.settingsRestored) return
-        viewModelScope.launch {
-            val store = com.yourname.pdftoolkit.util.ToolSettingsStore
-            store.saveString(context, "scan", "pageSize", s.pageSize.name)
-            store.saveString(context, "scan", "colorMode", s.colorMode.name)
-            store.saveString(context, "scan", "quality", s.quality.name)
-            store.saveBoolean(context, "scan", "enhanceContrast", s.enhanceContrast)
-            store.saveString(context, "scan", "contrastStrength", s.contrastStrength.toString())
-            store.saveBoolean(context, "scan", "bwAutoThreshold", s.bwAutoThreshold)
-            store.saveString(context, "scan", "bwThreshold", s.bwThreshold.toString())
-        }
-    }
-    
-    fun replaceImage(index: Int, newUri: Uri) {
-        val updatedImages = _state.value.selectedImages.toMutableList()
-        if (index in updatedImages.indices) {
-            updatedImages[index] = newUri
-            _state.value = _state.value.copy(selectedImages = updatedImages)
-        }
-    }
-    
-    fun createPdf(
-        context: android.content.Context,
-        outputUri: Uri
-    ) {
-        if (_state.value.selectedImages.isEmpty()) return
-        
-        if (_state.value.isProcessing) return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(isProcessing = true, progress = 0, error = null)
-            
-            val scanner = PdfScanner(context)
-            val config = ScanConfig(
-                pageSize = _state.value.pageSize,
-                colorMode = _state.value.colorMode,
-                quality = _state.value.quality,
-                enhanceContrast = _state.value.enhanceContrast,
-                contrastStrength = _state.value.contrastStrength,
-                bwThreshold = if (_state.value.bwAutoThreshold) null else _state.value.bwThreshold
-            )
-            
-            val useAutoOcr = _state.value.autoOcr
-            val result = if (useAutoOcr) {
-                val tempScanFile = File(context.cacheDir, "scan_pre_ocr_${System.currentTimeMillis()}.pdf")
-                val tempScanUri = Uri.fromFile(tempScanFile)
-                val scanResult = scanner.imagesToPdf(
-                    imageUris = _state.value.selectedImages,
-                    outputUri = tempScanUri,
-                    config = config,
-                    progressCallback = { p -> _state.value = _state.value.copy(progress = (p * 0.6f).toInt()) }
-                )
-                if (scanResult.success) {
-                    val ocrRes = com.yourname.pdftoolkit.domain.operations.PdfOcrProcessor(context).makeSearchable(
-                        inputUri = tempScanUri,
-                        outputUri = outputUri,
-                        progressCallback = { p -> _state.value = _state.value.copy(progress = 60 + (p * 0.4f).toInt()) }
-                    )
-                    tempScanFile.delete()
-                    if (ocrRes.success) scanResult else scanner.imagesToPdf(_state.value.selectedImages, outputUri, config)
-                } else {
-                    tempScanFile.delete()
-                    scanResult
-                }
-            } else {
-                scanner.imagesToPdf(
-                imageUris = _state.value.selectedImages,
-                outputUri = outputUri,
-                config = config,
-                progressCallback = { progress ->
-                    _state.value = _state.value.copy(progress = progress)
-                }
-            )
-            }
-            
-            if (result.success) {
-                com.yourname.pdftoolkit.data.SafUriManager.addRecentFile(context, outputUri)
-                
-                // Record in history
-                com.yourname.pdftoolkit.data.HistoryManager.recordSuccess(
-                    context = context,
-                    operationType = com.yourname.pdftoolkit.data.OperationType.SCAN_TO_PDF,
-                    inputFileName = "${_state.value.selectedImages.size} images",
-                    outputFileUri = outputUri,
-                    outputFileName = "scanned.pdf",
-                    details = "Scanned ${result.pagesScanned} pages to PDF"
-                )
-            } else {
-                // Record failure in history
-                com.yourname.pdftoolkit.data.HistoryManager.recordFailure(
-                    context = context,
-                    operationType = com.yourname.pdftoolkit.data.OperationType.SCAN_TO_PDF,
-                    inputFileName = "${_state.value.selectedImages.size} images",
-                    errorMessage = result.errorMessage
-                )
-            }
-
-            _state.value = _state.value.copy(
-                isProcessing = false,
-                isComplete = result.success,
-                error = result.errorMessage,
-                pagesScanned = result.pagesScanned,
-                resultUri = if (result.success) outputUri else null
-            )
-        }
-    }
-    
-    fun toggleAutoOcr() {
-        _state.value = _state.value.copy(autoOcr = !_state.value.autoOcr)
-    }
-
-    fun reset() {
-        _state.value = ScanToPdfUiState()
-    }
-
-    /**
-     * Record a directly-scanned PDF (e.g. ML Kit smart scan output).
-     */
-    fun setDirectPdfResult(
-        context: android.content.Context,
-        outputUri: Uri,
-        fileName: String,
-        pages: Int
-    ) {
-        viewModelScope.launch {
-            com.yourname.pdftoolkit.data.SafUriManager.addRecentFile(context, outputUri)
-            com.yourname.pdftoolkit.data.HistoryManager.recordSuccess(
-                context = context,
-                operationType = com.yourname.pdftoolkit.data.OperationType.SCAN_TO_PDF,
-                inputFileName = fileName,
-                outputFileUri = outputUri,
-                outputFileName = fileName,
-                details = "Smart-scanned $pages pages to PDF"
-            )
-            _state.value = _state.value.copy(
-                isProcessing = false,
-                isComplete = true,
-                error = null,
-                pagesScanned = pages,
-                resultUri = outputUri
-            )
-        }
-    }
-}
-
-data class ScanToPdfUiState(
-    val selectedImages: List<Uri> = emptyList(),
-    val showCamera: Boolean = false,
-    val pageSize: ScanPageSize = ScanPageSize.A4,
+data class ScanSettings(
+    val pageSize: ScanPageSize = ScanPageSize.AUTO,
     val colorMode: ScanColorMode = ScanColorMode.COLOR,
     val quality: ScanQuality = ScanQuality.MEDIUM,
+    /** Only for photos. Pages from Google's scanner are clean already. */
     val enhanceContrast: Boolean = true,
     val contrastStrength: Float = 1.2f,
     val bwAutoThreshold: Boolean = true,
     val bwThreshold: Int = 128,
-    val autoOcr: Boolean = false,
-    val settingsRestored: Boolean = false,
-    val isProcessing: Boolean = false,
-    val progress: Int = 0,
-    val isComplete: Boolean = false,
-    val error: String? = null,
-    val pagesScanned: Int = 0,
-    val resultUri: Uri? = null
+    val searchable: Boolean = true
 )
 
-/**
- * Scan to PDF Screen - Capture photos and convert to PDF.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ScanToPdfScreen(
-    onNavigateBack: () -> Unit,
-    viewModel: ScanToPdfViewModel = viewModel()
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val state by viewModel.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-    
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasCameraPermission = granted
-        if (granted) {
-            viewModel.setShowCamera(true)
+data class ScanToPdfUiState(
+    /** Null until the pages of an unfinished scan have been looked for. */
+    val pages: List<ScanPage>? = null,
+    val name: String = "",
+    val settings: ScanSettings = ScanSettings(),
+    val progress: Int? = null,
+    val readingText: Boolean = false,
+    val result: Uri? = null,
+    val pagesSaved: Int = 0,
+    /** The text could not be recognised, but the PDF is fine. */
+    val withoutText: Boolean = false,
+    val problem: Int? = null
+)
+
+class ScanToPdfViewModel : ViewModel() {
+    private val _state = MutableStateFlow(ScanToPdfUiState())
+    val state: StateFlow<ScanToPdfUiState> = _state.asStateFlow()
+    private val order = Mutex()
+    private var draft: ScanDraft? = null
+
+    fun start(context: Context) {
+        if (draft != null) return
+        val draft = ScanDraft(context).also { draft = it }
+        viewModelScope.launch {
+            val settings = load(context)
+            val pages = withContext(Dispatchers.IO) { draft.pages() }
+            _state.update { it.copy(pages = pages, settings = settings, name = it.name.ifEmpty { defaultName() }) }
         }
     }
-    
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        uris.forEach { uri -> viewModel.addImage(uri) }
-    }
-    
-    val saveDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { viewModel.createPdf(context, it) }
-    }
 
-    // Remember last-used settings across app restarts (#122).
-    LaunchedEffect(Unit) {
-        viewModel.restoreSettings(context)
-    }
-    LaunchedEffect(
-        state.pageSize, state.colorMode, state.quality,
-        state.enhanceContrast, state.contrastStrength,
-        state.bwAutoThreshold, state.bwThreshold
-    ) {
-        viewModel.persistSettings(context)
-    }
-
-    // ---- ML Kit smart document scan (Play Store flavor only) ----
-    var smartScanError by remember { mutableStateOf<String?>(null) }
-    val smartScanLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val pdfUri = SmartDocScanner.parsePdfUri(result.data)
-            if (pdfUri != null) {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val dest = File(context.cacheDir, "smartscan_${System.currentTimeMillis()}.pdf")
-                        context.contentResolver.openInputStream(pdfUri)?.use { input ->
-                            dest.outputStream().use { output -> input.copyTo(output) }
-                        }
-                        var pages = 0
-                        try {
-                            ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY)?.use { pfd ->
-                                PdfRenderer(pfd).use { renderer -> pages = renderer.pageCount }
-                            }
-                        } catch (e: Exception) { }
-                        val contentUri = FileProvider.getUriForFile(
-                            context, "${context.packageName}.provider", dest
-                        )
-                        // Grant ourselves durable read via FileProvider; record + show result
-                        viewModel.setDirectPdfResult(
-                            context.applicationContext, contentUri, dest.name, pages
-                        )
-                    } catch (e: Exception) {
-                        smartScanError = e.localizedMessage ?: "Smart scan failed"
-                    }
+    /** Changes to the pages, one after the other and away from the screen's thread. */
+    fun change(work: ScanDraft.() -> List<ScanPage>) {
+        val draft = draft ?: return
+        viewModelScope.launch {
+            order.withLock {
+                try {
+                    val pages = withContext(Dispatchers.IO) { draft.work() }
+                    _state.update { it.copy(pages = pages) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Scan", "A page could not be changed: ${e.javaClass.simpleName}")
+                    _state.update { it.copy(problem = R.string.scan_unreadable) }
                 }
-            } else {
-                smartScanError = "Smart scan returned no document"
             }
         }
     }
 
-    fun launchSmartScan() {
-        val activity = context.findScanActivity()
-        if (activity == null) {
-            smartScanError = "Unable to start scanner"
+    fun setName(name: String) = _state.update { it.copy(name = name) }
+
+    fun setSettings(context: Context, settings: ScanSettings) {
+        _state.update { it.copy(settings = settings) }
+        viewModelScope.launch { store(context, settings) }
+    }
+
+    fun tell(problem: Int?) = _state.update { it.copy(problem = problem) }
+
+    fun save(context: Context) {
+        val now = _state.value
+        val pages = now.pages.orEmpty()
+        if (pages.isEmpty() || now.progress != null) return
+        _state.update { it.copy(progress = 0, readingText = false, problem = null) }
+        viewModelScope.launch {
+            val work = File(context.cacheDir, "scan_work").apply { mkdirs() }
+            val plain = File(work, "scan.pdf")
+            val withText = File(work, "scan_text.pdf")
+            try {
+                val chosen = now.settings
+                val share = if (chosen.searchable) 0.5f else 0.95f
+                val made = PdfScanner(context).imagesToPdf(
+                    pages.map { it.uri }, Uri.fromFile(plain),
+                    ScanConfig(
+                        pageSize = chosen.pageSize, colorMode = chosen.colorMode, quality = chosen.quality,
+                        enhanceContrast = chosen.enhanceContrast, contrastStrength = chosen.contrastStrength,
+                        bwThreshold = if (chosen.bwAutoThreshold) null else chosen.bwThreshold,
+                        maxDpi = DOTS.getValue(chosen.quality),
+                        cleanedPages = pages.indices.filter { pages[it].cleaned }.toSet()
+                    )
+                ) { done -> _state.update { it.copy(progress = (done * share).roundToInt()) } }
+                // A page that cannot be read must not go missing without a word.
+                check(made.success && made.pagesScanned == pages.size) { made.errorMessage ?: "A page is missing" }
+
+                var source = plain
+                if (chosen.searchable) {
+                    _state.update { it.copy(readingText = true) }
+                    val read = PdfOcrProcessor(context).makeSearchable(Uri.fromFile(plain), Uri.fromFile(withText)) { done ->
+                        _state.update { it.copy(progress = 50 + (done * 0.45f).roundToInt()) }
+                    }
+                    if (read.success && withText.length() > 0) source = withText
+                }
+                val fileName = OpenDocumentStore.safeFileName("${now.name.trim().ifEmpty { defaultName() }}.pdf")
+                val saved = withContext(Dispatchers.IO) {
+                    val target = checkNotNull(OutputFolderManager.createOutputStream(context, fileName)) { "No place to save" }
+                    target.outputStream.use { out -> source.inputStream().use { it.copyTo(out) } }
+                    target.outputFile
+                }
+                SafUriManager.addRecentFile(context, saved.contentUri)
+                HistoryManager.recordSuccess(
+                    context = context, operationType = OperationType.SCAN_TO_PDF, inputFileName = saved.fileName,
+                    outputFileUri = saved.contentUri, outputFileName = saved.fileName, details = "Scanned ${pages.size} pages to PDF"
+                )
+                _state.update {
+                    it.copy(
+                        progress = null, result = saved.contentUri, pagesSaved = pages.size,
+                        withoutText = chosen.searchable && source == plain
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w("Scan", "The scan could not be saved", e)
+                _state.update { it.copy(progress = null, problem = R.string.scan_not_saved) }
+                HistoryManager.recordFailure(context, OperationType.SCAN_TO_PDF, now.name, e.message)
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
+            }
+        }
+    }
+
+    /** The scan is saved: what follows is a new one. */
+    fun finish() {
+        _state.update { it.copy(result = null, name = defaultName(), withoutText = false) }
+        change { clear() }
+    }
+
+    private suspend fun load(context: Context): ScanSettings {
+        val usual = ScanSettings()
+        suspend fun text(field: String) = ToolSettingsStore.loadString(context, STORE, field)
+        return ScanSettings(
+            text("pageSize")?.let { name -> ScanPageSize.values().firstOrNull { it.name == name } } ?: usual.pageSize,
+            text("colorMode")?.let { name -> ScanColorMode.values().firstOrNull { it.name == name } } ?: usual.colorMode,
+            text("quality")?.let { name -> ScanQuality.values().firstOrNull { it.name == name } } ?: usual.quality,
+            ToolSettingsStore.loadBoolean(context, STORE, "enhanceContrast") ?: usual.enhanceContrast,
+            text("contrastStrength")?.toFloatOrNull()?.coerceIn(1f, 2f) ?: usual.contrastStrength,
+            ToolSettingsStore.loadBoolean(context, STORE, "bwAutoThreshold") ?: usual.bwAutoThreshold,
+            text("bwThreshold")?.toIntOrNull()?.coerceIn(0, 255) ?: usual.bwThreshold,
+            ToolSettingsStore.loadBoolean(context, STORE, "searchable") ?: usual.searchable
+        )
+    }
+
+    private suspend fun store(context: Context, settings: ScanSettings) {
+        ToolSettingsStore.saveString(context, STORE, "pageSize", settings.pageSize.name)
+        ToolSettingsStore.saveString(context, STORE, "colorMode", settings.colorMode.name)
+        ToolSettingsStore.saveString(context, STORE, "quality", settings.quality.name)
+        ToolSettingsStore.saveBoolean(context, STORE, "enhanceContrast", settings.enhanceContrast)
+        ToolSettingsStore.saveString(context, STORE, "contrastStrength", settings.contrastStrength.toString())
+        ToolSettingsStore.saveBoolean(context, STORE, "bwAutoThreshold", settings.bwAutoThreshold)
+        ToolSettingsStore.saveString(context, STORE, "bwThreshold", settings.bwThreshold.toString())
+        ToolSettingsStore.saveBoolean(context, STORE, "searchable", settings.searchable)
+    }
+
+    companion object {
+        private const val STORE = "scan2"
+
+        /** Dots per inch. Text stays readable at the smallest. */
+        val DOTS = mapOf(ScanQuality.LOW to 120, ScanQuality.MEDIUM to 170, ScanQuality.HIGH to 230, ScanQuality.BEST to 300)
+
+        fun defaultName(now: Date = Date()) = "Scan " + SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(now)
+    }
+}
+
+/** What to do with the pictures that come back. */
+private const val ADD = ""
+
+/**
+ * Scan to PDF. Google's scanner opens at once where there is one; its pages come here to be put in order,
+ * named and saved. Folix's own camera and pictures from the phone work everywhere.
+ */
+@Composable
+fun ScanToPdfScreen(onNavigateBack: () -> Unit, viewModel: ScanToPdfViewModel = viewModel()) {
+    val context = LocalContext.current
+    val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.start(context.applicationContext) }
+    val pages = state.pages
+
+    // The page a new picture replaces, by its file, or ADD. Saved: the camera may push Folix out of memory.
+    var target by rememberSaveable { mutableStateOf(ADD) }
+    var camera by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var corners by remember { mutableStateOf<ScanPage?>(null) }
+    var options by rememberSaveable { mutableStateOf(false) }
+    val page = pages?.firstOrNull { it.file.name == selected }
+
+    fun arrived(uris: List<Uri>, cleaned: Boolean) {
+        if (uris.isEmpty()) return
+        val replaced = target
+        target = ADD
+        selected = null
+        viewModel.tell(null)
+        viewModel.change {
+            val old = pages().firstOrNull { it.file.name == replaced }
+            if (old == null) add(uris, cleaned) else replace(old, uris, cleaned)
+        }
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) camera = true else viewModel.tell(R.string.scan_camera_needed)
+    }
+    fun openCamera() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera = true
+        else permission.safeLaunch(Manifest.permission.CAMERA, context)
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { arrived(it, cleaned = false) }
+    val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) arrived(SmartDocScanner.pages(result.data), cleaned = true)
+    }
+
+    // Until it fails: it needs Google Play services and enough memory.
+    var hasScanner by rememberSaveable { mutableStateOf(SmartDocScanner.isAvailable) }
+    fun scan() {
+        val activity = context.activity()
+        if (!hasScanner || activity == null) {
+            openCamera()
             return
         }
         SmartDocScanner.startScan(
-            activity = activity,
-            onLaunch = { intentSender ->
-                smartScanLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-            },
-            onError = { e -> smartScanError = e.localizedMessage ?: "Smart scan unavailable" }
+            activity, if (target == ADD) 100 else 1,
+            onLaunch = { scanner.launch(IntentSenderRequest.Builder(it).build()) },
+            onError = {
+                Log.w("Scan", "No Google scanner: ${it.javaClass.simpleName}")
+                hasScanner = false
+                viewModel.tell(R.string.scan_no_google)
+            }
         )
     }
-
-    val saveCopyLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        val resultUri = state.resultUri
-        if (uri != null && resultUri != null) {
-            scope.launch(Dispatchers.IO) {
-                try {
-                    context.contentResolver.openInputStream(resultUri)?.use { input ->
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
-        }
+    // Whoever opens this tool wants to scan, unless there are pages waiting.
+    var greeted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(pages != null) {
+        if (pages == null || greeted) return@LaunchedEffect
+        greeted = true
+        if (pages.isEmpty() && hasScanner) scan()
     }
 
-    fun shareResultPdf() {
-        val resultUri = state.resultUri ?: return
-        try {
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"
-                putExtra(Intent.EXTRA_STREAM, resultUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(intent, "Share Scanned PDF"))
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+    val cropper = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val cropped = CropHelper.getResultUri(result.resultCode, result.data)
+        if (cropped != null) arrived(listOf(cropped), cleaned = pages?.firstOrNull { it.file.name == target }?.cleaned == true)
     }
 
-    // First-page preview of the finished PDF
-    var resultPreview by remember(state.resultUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(state.resultUri) {
-        val uri = state.resultUri
-        if (uri != null) {
-            withContext(Dispatchers.IO) {
-                try {
-                    context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                        PdfRenderer(pfd).use { renderer ->
-                            if (renderer.pageCount > 0) {
-                                renderer.openPage(0).use { page ->
-                                    // Cap preview size: full-res page renders waste heap here.
-                                    val w = page.width.coerceIn(1, 1600)
-                                    val h = (page.height.toFloat() * (w.toFloat() / page.width.coerceAtLeast(1).toFloat()))
-                                        .toInt().coerceIn(1, 1600)
-                                    val bmp = Bitmap.createBitmap(
-                                        w, h, Bitmap.Config.ARGB_8888
-                                    )
-                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    resultPreview?.let { old ->
-                                        if (!old.isRecycled) old.recycle()
-                                    }
-                                    resultPreview = bmp
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
-        } else {
-            resultPreview = null
-        }
-    }
-    
-    // Crop state
-    var cropImageIndex by remember { mutableStateOf(-1) }
-    var perspectiveImageIndex by remember { mutableStateOf(-1) }
-    
-    // Crop launcher
-    val cropLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val croppedUri = CropHelper.getResultUri(result.resultCode, result.data)
-            if (croppedUri != null && cropImageIndex >= 0 && cropImageIndex < state.selectedImages.size) {
-                viewModel.replaceImage(cropImageIndex, croppedUri)
-            }
-        }
-        cropImageIndex = -1
-    }
-    
-    if (state.showCamera && hasCameraPermission) {
+    if (camera) {
+        BackHandler { camera = false; target = ADD }
         CameraScreen(
-            onImageCaptured = { uri ->
-                viewModel.addImage(uri)
-                viewModel.setShowCamera(false)
+            count = if (target == ADD) pages.orEmpty().size else null,
+            onImageCaptured = {
+                val again = target != ADD
+                arrived(listOf(it), cleaned = false)
+                if (again) camera = false
             },
-            onClose = { viewModel.setShowCamera(false) }
+            onClose = { camera = false; target = ADD }
         )
-    } else {
-        Scaffold(
-            topBar = {
-                ToolTopBar(stringResource(R.string.tool_scan_to_pdf), onNavigateBack)
-            }
-        ) { paddingValues ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Image Source Selection
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
+        return
+    }
+
+    BackHandler(enabled = options || page != null) { if (options) options = false else selected = null }
+
+    CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink) {
+        Box(Modifier.fillMaxSize().background(Lightbox.colors.ground)) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    ToolTopBar(stringResource(R.string.tool_scan_to_pdf), onNavigateBack)
+                    if (!pages.isNullOrEmpty()) LightboxIconButton(
+                        LightboxIcons.Settings, stringResource(R.string.scan_options), { options = true },
+                        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 6.dp)
                     )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.scan_add_images),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (hasCameraPermission) {
-                                        viewModel.setShowCamera(true)
-                                    } else {
-                                        permissionLauncher.safeLaunch(Manifest.permission.CAMERA, context)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.scan_camera))
-                            }
-                            
-                            OutlinedButton(
-                                onClick = { imagePickerLauncher.safeLaunch(arrayOf("image/*"), context) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Image, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.scan_gallery))
-                            }
-                        }
-
-                        // ML Kit smart scan: auto edge detection + editable borders (Play flavor)
-                        if (BuildConfig.HAS_MLKIT_SCANNER && SmartDocScanner.isAvailable) {
-                            Button(
-                                onClick = { launchSmartScan() },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Icon(Icons.Default.DocumentScanner, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.scan_smart_scan))
-                            }
-                            Text(
-                                text = stringResource(R.string.scan_smart_scan_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        smartScanError?.let { errorMsg ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.Error,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        errorMsg,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = { smartScanError = null }) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = stringResource(R.string.action_remove)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
-                
-                // Selected Images
-                if (state.selectedImages.isNotEmpty()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.scan_pages_count, state.selectedImages.size),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                TextButton(onClick = { viewModel.clearImages() }) {
-                                    Text(stringResource(R.string.action_clear_all))
-                                }
-                            }
-                            
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(state.selectedImages.size) { index ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(100.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                // Tap to crop
-                                                cropImageIndex = index
-                                                val cropIntent = CropHelper.getCropIntent(
-                                                    context = context,
-                                                    sourceUri = state.selectedImages[index],
-                                                    aspectRatio = null,
-                                                    maxSize = 2048
-                                                )
-                                                cropLauncher.safeLaunch(cropIntent, context)
-                                            }
-                                    ) {
-                                        Image(
-                                            painter = rememberAsyncImagePainter(state.selectedImages[index]),
-                                            contentDescription = stringResource(R.string.cd_page_number, index + 1),
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                        
-                                        // Page number badge
-                                        Badge(
-                                            modifier = Modifier
-                                                .align(Alignment.TopStart)
-                                                .padding(4.dp)
-                                        ) {
-                                            Text("${index + 1}")
-                                        }
-                                        
-                                        // Perspective 4-corner crop button
-                                        IconButton(
-                                            onClick = { perspectiveImageIndex = index },
-                                            modifier = Modifier
-                                                .align(Alignment.BottomStart)
-                                                .size(24.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.secondary,
-                                                    CircleShape
-                                                )
-                                        ) {
-                                            Icon(
-                                                Icons.Default.CropFree,
-                                                contentDescription = "Perspective Crop",
-                                                tint = MaterialTheme.colorScheme.onSecondary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-
-                                        // Crop button
-                                        IconButton(
-                                            onClick = {
-                                                cropImageIndex = index
-                                                val cropIntent = CropHelper.getCropIntent(
-                                                    context = context,
-                                                    sourceUri = state.selectedImages[index],
-                                                    aspectRatio = null,
-                                                    maxSize = 2048
-                                                )
-                                                cropLauncher.safeLaunch(cropIntent, context)
-                                            },
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .size(24.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary,
-                                                    CircleShape
-                                                )
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Crop,
-                                                contentDescription = stringResource(R.string.action_crop),
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                        
-                                        // Delete button
-                                        IconButton(
-                                            onClick = { viewModel.removeImage(index) },
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(24.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.error,
-                                                    CircleShape
-                                                )
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = stringResource(R.string.action_remove),
-                                                tint = MaterialTheme.colorScheme.onError,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Scan Settings
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_settings),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        
-                        // Page Size
-                        Text(stringResource(R.string.scan_page_size), style = MaterialTheme.typography.bodyMedium)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ScanPageSize.entries) { size ->
-                                FilterChip(
-                                    selected = state.pageSize == size,
-                                    onClick = { viewModel.setPageSize(size) },
-                                    label = { Text(size.displayName.split(" ").first()) }
-                                )
-                            }
-                        }
-                        
-                        // Color Mode
-                        Text(stringResource(R.string.scan_color_mode), style = MaterialTheme.typography.bodyMedium)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ScanColorMode.entries) { mode ->
-                                FilterChip(
-                                    selected = state.colorMode == mode,
-                                    onClick = { viewModel.setColorMode(mode) },
-                                    label = { Text(mode.name.replace("_", " ")) }
-                                )
-                            }
-                        }
-                        
-                        // Quality
-                        Text(stringResource(R.string.label_quality), style = MaterialTheme.typography.bodyMedium)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ScanQuality.entries) { quality ->
-                                FilterChip(
-                                    selected = state.quality == quality,
-                                    onClick = { viewModel.setQuality(quality) },
-                                    label = { Text(quality.name) }
-                                )
-                            }
-                        }
-                        
-                        // Auto-OCR Searchable PDF
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-OCR (Searchable PDF)")
-                                Text(
-                                    "Recognize text layer after scanning",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = state.autoOcr,
-                                onCheckedChange = { viewModel.toggleAutoOcr() }
-                            )
-                        }
-
-                        // Enhance Contrast
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(stringResource(R.string.scan_enhance_contrast), modifier = Modifier.weight(1f))
-                            Switch(
-                                checked = state.enhanceContrast,
-                                onCheckedChange = { viewModel.toggleEnhanceContrast() }
-                            )
-                        }
-
-                        if (state.enhanceContrast) {
-                            Text(
-                                "Contrast strength: ${"%.1f".format(state.contrastStrength)}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Slider(
-                                value = state.contrastStrength,
-                                onValueChange = { viewModel.setContrastStrength(it) },
-                                valueRange = 1.0f..2.0f,
-                                steps = 9,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        if (state.colorMode == ScanColorMode.BLACK_AND_WHITE) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Auto threshold (Otsu)", modifier = Modifier.weight(1f))
-                                Switch(
-                                    checked = state.bwAutoThreshold,
-                                    onCheckedChange = { viewModel.setBwAutoThreshold(it) }
-                                )
-                            }
-                            if (!state.bwAutoThreshold) {
-                                Text(
-                                    "Threshold: ${state.bwThreshold}",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Slider(
-                                    value = state.bwThreshold.toFloat(),
-                                    onValueChange = { viewModel.setBwThreshold(it.toInt()) },
-                                    valueRange = 0f..255f,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
-                
-                // Processing State
-                AnimatedVisibility(visible = state.isProcessing) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator()
-                            Text(stringResource(R.string.scan_creating_pdf, state.progress))
-                            LinearProgressIndicator(
-                                progress = state.progress / 100f,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-                
-                // Success State
-                AnimatedVisibility(visible = state.isComplete && !state.isProcessing) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    stringResource(R.string.scan_pdf_created),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    stringResource(R.string.scan_pages_scanned, state.pagesScanned),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                    }
-                }
-                
-                // Result preview + actions (shown after success)
-                if (state.isComplete && state.resultUri != null) {
-                    resultPreview?.takeIf { !it.isRecycled }?.let { bmp ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
-                                    .background(androidx.compose.ui.graphics.Color.White),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                com.yourname.pdftoolkit.util.FileOpener.openPdf(context, state.resultUri!!)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
-                    ) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.action_open_pdf))
-                    }
+                state.problem?.let { problem ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp).fillMaxWidth()
+                            .background(Lightbox.colors.surface, RoundedCornerShape(20.dp)).padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = { shareResultPdf() },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.pdf_share))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                saveCopyLauncher.safeLaunch(FileManager.generateOutputFileName("Scan"), context)
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Save, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.pdf_save))
-                        }
+                        Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+                        LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_close), { viewModel.tell(null) })
                     }
                 }
-                
-                // Error State
-                state.error?.let { error ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Error,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
-                        }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                // Create PDF Button
-                ActionButton(
-                text = stringResource(R.string.scan_create_pdf),
-                onClick = {
-                        val fileName = FileManager.generateOutputFileName("Scan")
-                        saveDocumentLauncher.safeLaunch(fileName, context)
-                    },
-                enabled = state.selectedImages.isNotEmpty() && !state.isProcessing
-            )
-                
-                // Reset Button
-                if (state.isComplete) {
-                    OutlinedButton(
-                        onClick = { viewModel.reset() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.scan_more_documents))
-                    }
-                }
-                if (perspectiveImageIndex in state.selectedImages.indices) {
-                    PerspectiveCropDialog(
-                        imageUri = state.selectedImages[perspectiveImageIndex],
-                        onDismiss = { perspectiveImageIndex = -1 },
-                        onApply = { warpedUri ->
-                            viewModel.replaceImage(perspectiveImageIndex, warpedUri)
-                            perspectiveImageIndex = -1
-                        }
+                when {
+                    pages == null -> Unit
+                    pages.isEmpty() -> StartScanning(
+                        hasScanner, onScan = { target = ADD; scan() }, onCamera = { target = ADD; openCamera() },
+                        onGallery = { target = ADD; gallery.safeLaunch(arrayOf("image/*"), context) }
                     )
-                }
+                    else -> {
+                        ScanPages(
+                            pages, page, onSelect = { selected = if (selected == it.file.name) null else it.file.name },
+                            onAdd = { target = ADD; selected = null; scan() },
+                            onMove = { moved, to -> viewModel.change { move(moved, to) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (page != null) {
+                            val at = pages.indexOf(page)
+                            PageActions(
+                                at + 1, first = at == 0, last = at == pages.lastIndex,
+                                // The page gets a new file, so it is found again by its place.
+                                onTurn = { viewModel.change { turn(page).also { selected = it.getOrNull(at)?.file?.name } } },
+                                onCrop = {
+                                    target = page.file.name
+                                    cropper.safeLaunch(CropHelper.getCropIntent(context, page.uri, null, 3000), context)
+                                },
+                                onCorners = { corners = page },
+                                onAgain = { target = page.file.name; scan() },
+                                onEarlier = { viewModel.change { move(page, at - 1) } },
+                                onLater = { viewModel.change { move(page, at + 1) } },
+                                onDelete = { selected = null; viewModel.change { remove(page) } },
+                                onClose = { selected = null }
+                            )
+                        } else SaveScan(
+                            state, viewModel::setName, { viewModel.setSettings(context.applicationContext, it) },
+                            hasScanner, onCamera = { target = ADD; openCamera() },
+                            onGallery = { target = ADD; gallery.safeLaunch(arrayOf("image/*"), context) },
+                            onSave = { viewModel.save(context.applicationContext) }
+                        )
                     }
+                }
+            }
+            LightboxSheet(options, stringResource(R.string.scan_options), { options = false }) {
+                ScanOptions(state.settings, { viewModel.setSettings(context.applicationContext, it) }) {
+                    options = false
+                    viewModel.change { clear() }
                 }
             }
         }
-
-@Composable
-private fun PerspectiveCropDialog(
-    imageUri: Uri,
-    onDismiss: () -> Unit,
-    onApply: (Uri) -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val sourceBitmap = remember(imageUri) {
-        runCatching {
-            context.contentResolver.openInputStream(imageUri)?.use { input ->
-                android.graphics.BitmapFactory.decodeStream(input)
-            }
-        }.getOrNull()
     }
-    var corners by remember(imageUri) {
-        mutableStateOf(
-            listOf(
-                androidx.compose.ui.geometry.Offset(0.08f, 0.08f),
-                androidx.compose.ui.geometry.Offset(0.92f, 0.08f),
-                androidx.compose.ui.geometry.Offset(0.92f, 0.92f),
-                androidx.compose.ui.geometry.Offset(0.08f, 0.92f)
-            )
+
+    corners?.let { cornered ->
+        PerspectiveCropDialog(cornered.uri, { corners = null }) { straight ->
+            corners = null
+            target = cornered.file.name
+            arrived(listOf(straight), cornered.cleaned)
+        }
+    }
+
+    state.result?.let { uri ->
+        ResultDialog(
+            isSuccess = true, title = stringResource(R.string.scan_saved),
+            message = pluralStringResource(R.plurals.scan_pages, state.pagesSaved, state.pagesSaved) + "\n" + stringResource(
+                if (state.withoutText) R.string.scan_text_failed else if (state.settings.searchable) R.string.scan_text_found else R.string.scan_text_off
+            ),
+            onDismiss = viewModel::finish, resultUri = uri
         )
     }
-    var activeCorner by remember { mutableIntStateOf(-1) }
-    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    var isApplying by remember { mutableStateOf(false) }
+}
 
-    SurfaceDialog(
-        onDismissRequest = { if (!isApplying) onDismiss() },
-        title = { Text("Perspective Crop (4 Corners)") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Drag the 4 corner handles to align with document edges.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val bmp = sourceBitmap
-                if (bmp != null && !bmp.isRecycled) {
-                    val aspect = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.4f, 2.2f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(aspect)
-                            .background(androidx.compose.ui.graphics.Color.Black)
-                            .onSizeChanged { boxSize = it }
-                            .pointerInput(Unit) {
-                                detectDragGestures(
-                                    onDragStart = { start ->
-                                        if (boxSize.width > 0 && boxSize.height > 0) {
-                                            val nx = start.x / boxSize.width.toFloat()
-                                            val ny = start.y / boxSize.height.toFloat()
-                                            activeCorner = corners.indices.minByOrNull { idx ->
-                                                val dx = corners[idx].x - nx
-                                                val dy = corners[idx].y - ny
-                                                dx * dx + dy * dy
-                                            } ?: -1
-                                        }
-                                    },
-                                    onDragEnd = { activeCorner = -1 },
-                                    onDragCancel = { activeCorner = -1 },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        if (activeCorner in 0..3 && boxSize.width > 0 && boxSize.height > 0) {
-                                            val dx = dragAmount.x / boxSize.width.toFloat()
-                                            val dy = dragAmount.y / boxSize.height.toFloat()
-                                            val updated = corners.toMutableList()
-                                            val cur = updated[activeCorner]
-                                            updated[activeCorner] = androidx.compose.ui.geometry.Offset(
-                                                (cur.x + dx).coerceIn(0f, 1f),
-                                                (cur.y + dy).coerceIn(0f, 1f)
-                                            )
-                                            corners = updated
-                                        }
-                                    }
-                                )
-                            }
-                    ) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.FillBounds
-                        )
-                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                            val pts = corners.map {
-                                androidx.compose.ui.geometry.Offset(it.x * size.width, it.y * size.height)
-                            }
-                            val path = androidx.compose.ui.graphics.Path().apply {
-                                moveTo(pts[0].x, pts[0].y)
-                                lineTo(pts[1].x, pts[1].y)
-                                lineTo(pts[2].x, pts[2].y)
-                                lineTo(pts[3].x, pts[3].y)
-                                close()
-                            }
-                            drawPath(
-                                path = path,
-                                color = androidx.compose.ui.graphics.Color(0xFF00E5FF),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
-                            )
-                            pts.forEachIndexed { idx, p ->
-                                drawCircle(
-                                    color = if (idx == activeCorner) androidx.compose.ui.graphics.Color.Yellow else androidx.compose.ui.graphics.Color(0xFF00E5FF),
-                                    radius = 10.dp.toPx(),
-                                    center = p
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Text("Unable to load image for perspective crop.")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = sourceBitmap != null && !isApplying,
-                onClick = {
-                    val bmp = sourceBitmap ?: return@Button
-                    isApplying = true
-                    scope.launch(Dispatchers.IO) {
-                        val outUri = runCatching {
-                            val w = bmp.width.toFloat()
-                            val h = bmp.height.toFloat()
-                            val src = floatArrayOf(
-                                corners[0].x * w, corners[0].y * h,
-                                corners[1].x * w, corners[1].y * h,
-                                corners[2].x * w, corners[2].y * h,
-                                corners[3].x * w, corners[3].y * h
-                            )
-                            val topW = kotlin.math.hypot((src[2] - src[0]).toDouble(), (src[3] - src[1]).toDouble())
-                            val botW = kotlin.math.hypot((src[4] - src[6]).toDouble(), (src[5] - src[7]).toDouble())
-                            val leftH = kotlin.math.hypot((src[6] - src[0]).toDouble(), (src[7] - src[1]).toDouble())
-                            val rightH = kotlin.math.hypot((src[4] - src[2]).toDouble(), (src[5] - src[3]).toDouble())
-                            var outW = ((topW + botW) / 2.0).roundToInt().coerceAtLeast(100)
-                            var outH = ((leftH + rightH) / 2.0).roundToInt().coerceAtLeast(100)
-                            val maxDim = 2480
-                            if (outW > maxDim || outH > maxDim) {
-                                val s = maxDim.toFloat() / maxOf(outW, outH).toFloat()
-                                outW = (outW * s).roundToInt()
-                                outH = (outH * s).roundToInt()
-                            }
-                            val dst = floatArrayOf(
-                                0f, 0f,
-                                outW.toFloat(), 0f,
-                                outW.toFloat(), outH.toFloat(),
-                                0f, outH.toFloat()
-                            )
-                            val matrix = android.graphics.Matrix()
-                            matrix.setPolyToPoly(src, 0, dst, 0, 4)
-                            val warped = android.graphics.Bitmap.createBitmap(outW, outH, android.graphics.Bitmap.Config.ARGB_8888)
-                            val canvas = android.graphics.Canvas(warped)
-                            canvas.drawColor(android.graphics.Color.WHITE)
-                            canvas.drawBitmap(bmp, matrix, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
-                            val outFile = File(context.cacheDir, "perspective_${System.currentTimeMillis()}.jpg")
-                            outFile.outputStream().use { out ->
-                                warped.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
-                            }
-                            warped.recycle()
-                            Uri.fromFile(outFile)
-                        }.getOrNull()
-                        withContext(Dispatchers.Main) {
-                            isApplying = false
-                            if (outUri != null) onApply(outUri) else onDismiss()
-                        }
-                    }
-                }
-            ) {
-                Text(if (isApplying) "Applying..." else "Apply")
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(
-                    enabled = !isApplying,
-                    onClick = {
-                        corners = listOf(
-                            androidx.compose.ui.geometry.Offset(0f, 0f),
-                            androidx.compose.ui.geometry.Offset(1f, 0f),
-                            androidx.compose.ui.geometry.Offset(1f, 1f),
-                            androidx.compose.ui.geometry.Offset(0f, 1f)
-                        )
-                    }
-                ) {
-                    Text("Reset")
-                }
-                TextButton(enabled = !isApplying, onClick = onDismiss) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        }
+@Composable
+private fun ColumnScope.StartScanning(hasScanner: Boolean, onScan: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit) = Column(
+    Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+    horizontalAlignment = Alignment.CenterHorizontally
+) {
+    Spacer(Modifier.weight(1f))
+    Box(
+        Modifier.size(150.dp, 200.dp).background(Color.White, RoundedCornerShape(6.dp))
+            .border(1.dp, Lightbox.colors.outline.copy(alpha = 0.4f), RoundedCornerShape(6.dp)),
+        Alignment.Center
+    ) { Icon(LightboxIcons.Scan, null, Modifier.size(64.dp), tint = Lightbox.colors.accent) }
+    Text(
+        stringResource(R.string.scan_title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
+        modifier = Modifier.padding(top = 24.dp).semantics { heading() }
     )
+    Text(
+        stringResource(if (hasScanner) R.string.scan_text_google else R.string.scan_text_camera),
+        style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
+    )
+    Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hasScanner) PillButton(LightboxIcons.Phone, stringResource(R.string.scan_own_camera), onCamera, Modifier.weight(1f))
+        PillButton(LightboxIcons.Image, stringResource(R.string.scan_from_photos), onGallery, Modifier.weight(1f))
+    }
+    MainButton(stringResource(R.string.scan_start), onScan)
 }
 
-/**
- * Camera preview screen for capturing images.
- */
+/** The pages in order. A tap picks one, and a long press carries it somewhere else. */
 @Composable
-private fun CameraScreen(
-    onImageCaptured: (Uri) -> Unit,
-    onClose: () -> Unit
+private fun ScanPages(
+    pages: List<ScanPage>, chosen: ScanPage?, onSelect: (ScanPage) -> Unit, onAdd: () -> Unit, onMove: (ScanPage, Int) -> Unit, modifier: Modifier
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    
-    var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
-    var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
-    LaunchedEffect(flashMode, imageCapture) {
-        imageCapture?.flashMode = flashMode
-    }
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
-    
-    Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx ->
-                PreviewView(ctx).apply {
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                    
-                    cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
-                        
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(surfaceProvider)
-                        }
-                        
-                        imageCapture = ImageCapture.Builder()
-                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                            .build()
-                        
-                        val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-                        
-                        try {
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview,
-                                imageCapture
-                            )
-                        } catch (e: Exception) {
-                            // Handle camera binding error
-                        }
-                    }, ContextCompat.getMainExecutor(ctx))
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-        
-        // Controls
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(32.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Close button
-            FloatingActionButton(
-                onClick = onClose,
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
-            }
-            
-            // Capture button
-            FloatingActionButton(
-                onClick = {
-                    val photoFile = File(
-                        context.cacheDir,
-                        "capture_${System.currentTimeMillis()}.jpg"
-                    )
-                    
-                    val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-                    
-                    imageCapture?.takePicture(
-                        outputOptions,
-                        cameraExecutor,
-                        object : ImageCapture.OnImageSavedCallback {
-                            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                onImageCaptured(Uri.fromFile(photoFile))
-                            }
-                            
-                            override fun onError(exception: ImageCaptureException) {
-                                // Handle capture error
-                            }
-                        }
-                    )
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(72.dp)
-            ) {
-                Icon(
-                    Icons.Default.CameraAlt,
-                    contentDescription = stringResource(R.string.cd_capture),
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-            
-            // Placeholder for symmetry
-            // Flash toggle button
-            FloatingActionButton(
-                onClick = {
-                    flashMode = when (flashMode) {
-                        ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
-                        ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
-                        else -> ImageCapture.FLASH_MODE_OFF
+    val grid = rememberLazyGridState()
+    var carried by remember { mutableStateOf<ScanPage?>(null) }
+    var by by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val current by rememberUpdatedState(pages)
+    LazyVerticalGrid(
+        GridCells.Adaptive(104.dp), modifier.widthIn(max = 840.dp).fillMaxWidth().pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { at ->
+                    val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull {
+                        at.x.toInt() in it.offset.x..(it.offset.x + it.size.width) && at.y.toInt() in it.offset.y..(it.offset.y + it.size.height)
                     }
+                    carried = hit?.let { current.getOrNull(it.index) }
+                    by = androidx.compose.ui.geometry.Offset.Zero
                 },
-                containerColor = MaterialTheme.colorScheme.surface
+                onDrag = { change, amount -> if (carried != null) { change.consume(); by += amount } },
+                onDragCancel = { carried = null },
+                onDragEnd = {
+                    val page = carried
+                    val from = current.indexOf(page)
+                    val start = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == from }
+                    if (page != null && start != null) {
+                        val middle = start.offset.toOffset() + androidx.compose.ui.geometry.Offset(start.size.width / 2f, start.size.height / 2f) + by
+                        val to = grid.layoutInfo.visibleItemsInfo.minByOrNull {
+                            (it.offset.toOffset() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f) - middle).getDistance()
+                        }?.index?.coerceAtMost(current.lastIndex)
+                        if (to != null && to != from) onMove(page, to)
+                    }
+                    carried = null
+                }
+            )
+        },
+        grid, PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        itemsIndexed(pages, key = { _, page -> page.file.name }) { index, page ->
+            val on = page == chosen
+            val label = stringResource(R.string.cd_page_number, index + 1)
+            Column(
+                Modifier.graphicsLayer {
+                    if (page == carried) { translationX = by.x; translationY = by.y; scaleX = 1.06f; scaleY = 1.06f; alpha = 0.9f }
+                },
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = when (flashMode) {
-                        ImageCapture.FLASH_MODE_ON -> Icons.Default.FlashOn
-                        ImageCapture.FLASH_MODE_AUTO -> Icons.Default.FlashAuto
-                        else -> Icons.Default.FlashOff
-                    },
-                    contentDescription = "Toggle Flash"
-                )
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(8.dp)).background(Lightbox.colors.surface)
+                        .border(if (on) 3.dp else 1.dp, if (on) Lightbox.colors.accentLine else Lightbox.colors.outline.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { onSelect(page) }
+                        .semantics { contentDescription = label; selected = on },
+                    Alignment.Center
+                ) { AsyncImage(page.file, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit) }
+                Text("${index + 1}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        item(key = "add") {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(8.dp))
+                    .border(2.dp, Lightbox.colors.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onAdd),
+                Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(LightboxIcons.Plus, null)
+                    Text(stringResource(R.string.scan_add_page), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                }
             }
         }
     }
 }
 
-/**
- * Resolve the hosting Activity from a Compose context for scanner intents.
- */
-private fun Context.findScanActivity(): Activity? {
-    var ctx = this
-    while (ctx is ContextWrapper) {
-        if (ctx is Activity) return ctx
-        ctx = ctx.baseContext
+@Composable
+private fun PageActions(
+    number: Int, first: Boolean, last: Boolean, onTurn: () -> Unit, onCrop: () -> Unit, onCorners: () -> Unit, onAgain: () -> Unit,
+    onEarlier: () -> Unit, onLater: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit
+) = FloatingSurface(
+    Modifier.navigationBarsPadding().padding(12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
+) {
+    Column(Modifier.padding(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.cd_page_number, number), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(start = 14.dp))
+            LightboxIconButton(LightboxIcons.Delete, stringResource(R.string.action_delete), onDelete)
+            QuietButton(stringResource(R.string.action_done), onClose)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            val wide = Modifier.widthIn(min = 74.dp)
+            LabeledAction(LightboxIcons.TurnRight, stringResource(R.string.viewer_rotate), onTurn, wide)
+            LabeledAction(LightboxIcons.Crop, stringResource(R.string.action_crop), onCrop, wide)
+            LabeledAction(LightboxIcons.Resize, stringResource(R.string.scan_corners), onCorners, wide)
+            LabeledAction(LightboxIcons.Scan, stringResource(R.string.scan_again), onAgain, wide)
+            LabeledAction(LightboxIcons.Back, stringResource(R.string.scan_earlier), onEarlier, wide, enabled = !first)
+            LabeledAction(LightboxIcons.Next, stringResource(R.string.scan_later), onLater, wide, enabled = !last)
+        }
+    }
+}
+
+@Composable
+private fun SaveScan(
+    state: ScanToPdfUiState, onName: (String) -> Unit, onSettings: (ScanSettings) -> Unit,
+    hasScanner: Boolean, onCamera: () -> Unit, onGallery: () -> Unit, onSave: () -> Unit
+) = Column(
+    Modifier.widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Lightbox.colors.surface)
+        .imePadding().navigationBarsPadding().padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+) {
+    val progress = state.progress
+    if (progress != null) {
+        OperationProgress(progress / 100f, stringResource(if (state.readingText) R.string.scan_reading else R.string.scan_saving), Modifier.padding(vertical = 24.dp))
+        return@Column
+    }
+    FileNameField(state.name, onName)
+    SwitchRow(stringResource(R.string.scan_searchable), stringResource(R.string.scan_searchable_hint), state.settings.searchable) {
+        onSettings(state.settings.copy(searchable = it))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (hasScanner) QuietButton(stringResource(R.string.scan_own_camera), onCamera)
+        QuietButton(stringResource(R.string.scan_from_photos), onGallery)
+    }
+    MainButton(stringResource(R.string.scan_save), onSave)
+}
+
+@Composable
+private fun SwitchRow(title: String, hint: String?, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Switch) { onChange(!on) }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+    }
+    Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Lightbox.colors.accent, checkedThumbColor = Color.White))
+}
+
+@Composable
+private fun ColumnScope.ScanOptions(settings: ScanSettings, onSettings: (ScanSettings) -> Unit, onClear: () -> Unit) = Column(
+    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp)
+) {
+    @Composable
+    fun title(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
+    val track = Modifier.background(Lightbox.colors.ground, RoundedCornerShape(50))
+
+    title(R.string.scan_quality)
+    Segments(
+        listOf(
+            ScanQuality.LOW to stringResource(R.string.scan_quality_small), ScanQuality.MEDIUM to stringResource(R.string.scan_quality_normal),
+            ScanQuality.HIGH to stringResource(R.string.scan_quality_sharp), ScanQuality.BEST to stringResource(R.string.scan_quality_best)
+        ), settings.quality, { onSettings(settings.copy(quality = it)) }, track
+    )
+    Text(stringResource(R.string.scan_quality_hint), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+    title(R.string.scan_colours)
+    Segments(
+        listOf(
+            ScanColorMode.COLOR to stringResource(R.string.scan_colour), ScanColorMode.GRAYSCALE to stringResource(R.string.scan_grey),
+            ScanColorMode.BLACK_AND_WHITE to stringResource(R.string.scan_bw)
+        ), settings.colorMode, { onSettings(settings.copy(colorMode = it)) }, track
+    )
+    if (settings.colorMode == ScanColorMode.BLACK_AND_WHITE) {
+        SwitchRow(stringResource(R.string.scan_bw_auto), null, settings.bwAutoThreshold) { onSettings(settings.copy(bwAutoThreshold = it)) }
+        if (!settings.bwAutoThreshold) Slider(settings.bwThreshold.toFloat(), { onSettings(settings.copy(bwThreshold = it.roundToInt())) }, valueRange = 0f..255f)
+    }
+    SwitchRow(stringResource(R.string.scan_contrast), stringResource(R.string.scan_contrast_hint), settings.enhanceContrast) { onSettings(settings.copy(enhanceContrast = it)) }
+    if (settings.enhanceContrast) Slider(settings.contrastStrength, { onSettings(settings.copy(contrastStrength = it)) }, valueRange = 1f..2f, steps = 9)
+    title(R.string.scan_page_size)
+    ScanPageSize.values().forEach { size ->
+        val name = when (size) {
+            ScanPageSize.AUTO -> stringResource(R.string.settings_auto)
+            ScanPageSize.FIT_IMAGE -> stringResource(R.string.scan_fit)
+            else -> size.displayName
+        }
+        ChoiceRow(name, settings.pageSize == size, { onSettings(settings.copy(pageSize = size)) })
+    }
+    QuietButton(stringResource(R.string.scan_clear), onClear, danger = true)
+}
+
+private fun Context.activity(): Activity? {
+    var context = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        context = context.baseContext
     }
     return null
 }

@@ -9,22 +9,23 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 
 /**
- * Play Store implementation: ML Kit document scanner with automatic
- * edge detection, editable crop borders and direct PDF output.
+ * Google's document scanner: finds the edges, takes the picture, straightens the page and cleans it.
+ * It runs on the phone, in Google Play services, with their camera permission. Folix gets finished pages.
  */
 object SmartDocScanner {
     val isAvailable: Boolean = true
 
     fun startScan(
         activity: Activity,
+        pageLimit: Int,
         onLaunch: (IntentSender) -> Unit,
         onError: (Exception) -> Unit
     ) {
         try {
             val options = GmsDocumentScannerOptions.Builder()
                 .setGalleryImportAllowed(true)
-                .setPageLimit(100)
-                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+                .setPageLimit(pageLimit)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
                 .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
                 .build()
             val client = GmsDocumentScanning.getClient(options)
@@ -36,11 +37,10 @@ object SmartDocScanner {
         }
     }
 
-    fun parsePdfUri(data: Intent?): Uri? {
-        return try {
-            GmsDocumentScanningResult.fromActivityResultIntent(data)?.pdf?.uri
-        } catch (e: Exception) {
-            null
-        }
+    /** The scanned pages, as pictures. They can only be read for a moment. */
+    fun pages(data: Intent?): List<Uri> = try {
+        GmsDocumentScanningResult.fromActivityResultIntent(data)?.pages.orEmpty().map { it.imageUri }
+    } catch (e: Exception) {
+        emptyList()
     }
 }

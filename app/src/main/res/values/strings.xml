@@ -160,8 +160,6 @@
     <string name="tools_remove_favorite">Remove from favorites</string>
 
     <!-- Smart Scan (ML Kit, Play flavor) -->
-    <string name="scan_smart_scan">Smart Scan (Auto Borders)</string>
-    <string name="scan_smart_scan_hint">Automatically detects page edges with editable borders and saves straight to PDF.</string>
     <string name="desc_image_tools">Resize, compress, convert images</string>
     <string name="desc_sign_pdf">Add your signature to PDF</string>
     <string name="desc_fill_forms">Fill PDF form fields</string>
@@ -467,19 +465,7 @@ Saved to: %1$s</string>
     <string name="metadata_update_complete">Update Complete</string>
 
     <!-- Scan to PDF Screen additions -->
-    <string name="scan_add_images">Add Images</string>
-    <string name="scan_camera">Camera</string>
-    <string name="scan_gallery">Gallery</string>
-    <string name="scan_pages_count">Pages (%1$d)</string>
     <string name="action_crop">Crop</string>
-    <string name="scan_page_size">Page Size</string>
-    <string name="scan_color_mode">Color Mode</string>
-    <string name="scan_enhance_contrast">Enhance Contrast</string>
-    <string name="scan_creating_pdf">Creating PDF... %1$d%%</string>
-    <string name="scan_pdf_created">PDF Created!</string>
-    <string name="scan_pages_scanned">%1$d pages</string>
-    <string name="scan_create_pdf">Create PDF</string>
-    <string name="scan_more_documents">Scan More Documents</string>
     <string name="cd_capture">Capture</string>
 
     <!-- Group 1 additions (Annotation, OCR, Watermark, Security, Sign) -->
@@ -841,4 +827,54 @@ Saved to: %1$s</string>
     <string name="files_phone_text">Android asks you to allow this first. Folix looks for PDFs and lists them here. The list stays on your phone.</string>
     <string name="files_phone_allow">Allow access</string>
     <string name="files_phone_no_settings">Open your phone\'s settings and allow Folix to access all files</string>
+    <!-- Scan to PDF -->
+    <string name="scan_title">Scan a document</string>
+    <string name="scan_text_google">Point the camera at a page. Its edges are found, straightened and cleaned for you.</string>
+    <string name="scan_text_camera">Take a picture of each page, then set its corners.</string>
+    <string name="scan_start">Scan</string>
+    <string name="scan_own_camera">Plain camera</string>
+    <string name="scan_from_photos">From photos</string>
+    <string name="scan_add_page">Add page</string>
+    <string name="scan_again">Scan again</string>
+    <string name="scan_corners">Corners</string>
+    <string name="scan_corners_title">Set the corners</string>
+    <string name="scan_corners_hint">Drag each corner to a corner of the page. It is made straight.</string>
+    <string name="scan_earlier">Earlier</string>
+    <string name="scan_later">Later</string>
+    <string name="scan_flash">Flash</string>
+    <string name="scan_done_count">Done (%1$d)</string>
+    <string name="scan_searchable">Searchable text</string>
+    <string name="scan_searchable_hint">You can search and copy the words. English only.</string>
+    <string name="scan_save">Save PDF</string>
+    <string name="scan_saving">Making the PDF</string>
+    <string name="scan_reading">Reading the text</string>
+    <string name="scan_saved">Scan saved</string>
+    <plurals name="scan_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="scan_text_found">The text can be searched.</string>
+    <string name="scan_text_off">Pictures only, without searchable text.</string>
+    <string name="scan_text_failed">The text could not be read, so it cannot be searched. The pages are all there.</string>
+    <string name="scan_not_saved">The scan could not be saved. Your pages are still here, so try again.</string>
+    <string name="scan_unreadable">That picture cannot be used. Try another one.</string>
+    <string name="scan_camera_needed">Folix needs the camera for this. You can allow it in the phone\'s settings.</string>
+    <string name="scan_no_google">Google\'s scanner does not work on this phone. The plain camera does.</string>
+    <string name="scan_options">Scan options</string>
+    <string name="scan_quality">File size</string>
+    <string name="scan_quality_small">Small</string>
+    <string name="scan_quality_normal">Normal</string>
+    <string name="scan_quality_sharp">Sharp</string>
+    <string name="scan_quality_best">Best</string>
+    <string name="scan_quality_hint">Small is right for sending, Best for printing.</string>
+    <string name="scan_colours">Colours</string>
+    <string name="scan_colour">Colour</string>
+    <string name="scan_grey">Grey</string>
+    <string name="scan_bw">Black and white</string>
+    <string name="scan_bw_auto">Choose what is black by itself</string>
+    <string name="scan_contrast">More contrast</string>
+    <string name="scan_contrast_hint">For photos. Pages from Google\'s scanner are clean already.</string>
+    <string name="scan_page_size">Page size</string>
+    <string name="scan_fit">As large as the picture</string>
+    <string name="scan_clear">Throw these pages away</string>
 </resources>

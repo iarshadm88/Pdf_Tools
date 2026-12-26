@@ -14,11 +14,12 @@ object SmartDocScanner {
 
     fun startScan(
         activity: Activity,
+        pageLimit: Int,
         onLaunch: (IntentSender) -> Unit,
         onError: (Exception) -> Unit
     ) {
         onError(UnsupportedOperationException("Smart scan requires Google Play Services"))
     }
 
-    fun parsePdfUri(data: Intent?): Uri? = null
+    fun pages(data: Intent?): List<Uri> = emptyList()
 }

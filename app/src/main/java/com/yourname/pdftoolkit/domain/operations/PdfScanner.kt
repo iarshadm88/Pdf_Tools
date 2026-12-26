@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.domain.operations
 
 import android.content.Context
@@ -30,6 +31,7 @@ import kotlin.math.min
  * Page size presets for scanned documents.
  */
 enum class ScanPageSize(val rect: PDRectangle, val displayName: String) {
+    AUTO(PDRectangle.A4, "Automatic"), // A4 or Letter if the page has that shape, else its own shape
     A4(PDRectangle.A4, "A4 (210 x 297 mm)"),
     LETTER(PDRectangle.LETTER, "Letter (8.5 x 11 in)"),
     LEGAL(PDRectangle.LEGAL, "Legal (8.5 x 14 in)"),
@@ -77,7 +79,11 @@ data class ScanConfig(
     val contrastStrength: Float = 1.2f,
     // B/W threshold 0-255, or null = automatic (Otsu) — avoids the
     // pure-black shadow artifacting from a fixed 128 cutoff (#121).
-    val bwThreshold: Int? = null
+    val bwThreshold: Int? = null,
+    /** Pictures with more dots than this per inch of page are made smaller. Null keeps them as they are. */
+    val maxDpi: Int? = null,
+    /** Pages that were cleaned already, by number. They get no more contrast. */
+    val cleanedPages: Set<Int> = emptySet()
 )
 
 /**
@@ -134,7 +140,7 @@ class PdfScanner(private val context: Context) {
             
             for ((index, imageUri) in imageUris.withIndex()) {
                 // Load and process image
-                val bitmap = loadAndProcessImage(imageUri, config)
+                val bitmap = loadAndProcessImage(imageUri, if (index in config.cleanedPages) config.copy(enhanceContrast = false) else config)
                     ?: continue
                 
                 // Add page with image
@@ -235,6 +241,7 @@ class PdfScanner(private val context: Context) {
      */
     private fun loadAndProcessImage(uri: Uri, config: ScanConfig): Bitmap? {
         var bitmap = loadBitmap(uri) ?: return null
+        config.maxDpi?.let { bitmap = limited(bitmap, pageRect(bitmap, config), it) }
         
         // Apply color mode
         bitmap = applyColorMode(bitmap, config.colorMode, config.bwThreshold)
@@ -247,6 +254,34 @@ class PdfScanner(private val context: Context) {
         return bitmap
     }
     
+    /** [bitmap] with no more than [dpi] dots per inch on [page]. */
+    private fun limited(bitmap: Bitmap, page: PDRectangle, dpi: Int): Bitmap {
+        val scale = min(1f, max(page.width, page.height) / 72f * dpi / max(bitmap.width, bitmap.height))
+        if (scale >= 0.95f) return bitmap
+        val smaller = Bitmap.createScaledBitmap(
+            bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true
+        )
+        if (smaller !== bitmap) bitmap.recycle()
+        return smaller
+    }
+
+    internal fun pageRect(bitmap: Bitmap, config: ScanConfig): PDRectangle = when (config.pageSize) {
+        ScanPageSize.FIT_IMAGE -> {
+            // Calculate page size from image
+            val dpi = config.quality.dpi.toFloat()
+            PDRectangle((bitmap.width / dpi) * 72, (bitmap.height / dpi) * 72)
+        }
+        ScanPageSize.AUTO -> {
+            val shape = min(bitmap.width, bitmap.height).toFloat() / max(bitmap.width, bitmap.height)
+            // Scans are never cut to the millimetre.
+            val paper = listOf(PDRectangle.A4, PDRectangle.LETTER).minByOrNull { kotlin.math.abs(it.width / it.height - shape) }!!
+            val upright = if (kotlin.math.abs(paper.width / paper.height - shape) < 0.03f) paper
+            else PDRectangle(PDRectangle.A4.height * shape, PDRectangle.A4.height)
+            if (bitmap.width > bitmap.height) PDRectangle(upright.height, upright.width) else upright
+        }
+        else -> config.pageSize.rect
+    }
+
     /**
      * Load bitmap from URI with size limits.
      */
@@ -569,15 +604,7 @@ class PdfScanner(private val context: Context) {
         config: ScanConfig
     ) {
         // Determine page size
-        val pageRect = if (config.pageSize == ScanPageSize.FIT_IMAGE) {
-            // Calculate page size from image
-            val dpi = config.quality.dpi.toFloat()
-            val widthPoints = (bitmap.width / dpi) * 72
-            val heightPoints = (bitmap.height / dpi) * 72
-            PDRectangle(widthPoints, heightPoints)
-        } else {
-            config.pageSize.rect
-        }
+        val pageRect = pageRect(bitmap, config)
         
         val page = PDPage(pageRect)
         document.addPage(page)

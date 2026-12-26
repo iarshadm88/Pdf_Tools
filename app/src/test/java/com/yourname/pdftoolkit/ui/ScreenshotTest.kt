@@ -257,6 +257,7 @@ class ScreenshotTest {
             tap(R.string.tool_merge_pdf)
             app.shoot("$theme-f-merge")
         }
+        scan(theme)
         ActivityScenario.launch(MainActivity::class.java).use { app ->
             val made = OutputFolderManager.createOutputStream(context, "Riverside survey.pdf")!!
             made.outputStream.use { out -> context.contentResolver.openInputStream(pdf())!!.use { it.copyTo(out) } }
@@ -291,6 +292,54 @@ class ScreenshotTest {
                 app.shoot("tool-$id")
             }
         }
+    }
+
+    /** Pages that were scanned before, as Google's scanner cannot run here. */
+    private fun scan(theme: String) {
+        val draft = com.yourname.pdftoolkit.ui.scan.ScanDraft(context)
+        fun open() = ActivityScenario.launch(MainActivity::class.java).also {
+            waitFor(R.string.nav_tab_tools)
+            tap(R.string.nav_tab_tools)
+            compose.waitForIdle()
+            tap(R.string.tool_scan_to_pdf)
+            compose.waitForIdle()
+        }
+        draft.clear()
+        open().use { app ->
+            waitFor(R.string.scan_start)
+            app.shoot("$theme-h-scan")
+        }
+        val page = android.graphics.pdf.PdfRenderer(context.contentResolver.openFileDescriptor(pdf(), "r")!!).use { renderer ->
+            renderer.openPage(0).use { page ->
+                Bitmap.createBitmap(1240, 1754, Bitmap.Config.ARGB_8888).also {
+                    it.eraseColor(android.graphics.Color.WHITE)
+                    page.render(it, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                }
+            }
+        }
+        val picture = File(context.filesDir, "scan.jpg").apply { outputStream().use { page.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        draft.add(List(4) { android.net.Uri.fromFile(picture) }, cleaned = true)
+        open().use { app ->
+            waitFor(R.string.scan_save)
+            Thread.sleep(1500)
+            app.shoot("$theme-h2-pages")
+            compose.onNodeWithContentDescription(context.getString(R.string.cd_page_number, 2)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(context.getString(R.string.viewer_rotate)).performClick()
+            Thread.sleep(1500)
+            app.shoot("$theme-h3-page")
+            tap(R.string.action_done)
+            compose.onNodeWithContentDescription(context.getString(R.string.scan_options)).performClick()
+            app.shoot("$theme-h4-options")
+            app.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            tap(R.string.scan_searchable)
+            tap(R.string.scan_save)
+            compose.waitUntil(30_000) { ShadowDialog.getLatestDialog()?.isShowing == true }
+            Thread.sleep(1500)
+            app.shoot("$theme-h5-saved", dialog = true)
+        }
+        draft.clear()
     }
 
     @Test
