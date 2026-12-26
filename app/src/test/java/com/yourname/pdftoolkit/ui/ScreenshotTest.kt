@@ -330,7 +330,13 @@ class ScreenshotTest {
             compose.waitForIdle()
             tap(R.string.scan_searchable)
             tap(R.string.scan_save)
-            compose.waitUntil(30_000) { ShadowDialog.getLatestDialog()?.isShowing == true }
+            try {
+                compose.waitUntil(30_000) { ShadowDialog.getLatestDialog()?.isShowing == true }
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                app.shoot("$theme-h5-stuck")
+                val said = org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= android.util.Log.WARN }.takeLast(12)
+                throw AssertionError("The scan was not saved. " + said.joinToString(" | ") { "${it.tag}: ${it.msg} ${it.throwable?.stackTraceToString()?.take(1500).orEmpty()}" }, e)
+            }
             Thread.sleep(1500)
             app.shoot("$theme-h5-saved", dialog = true)
         }
