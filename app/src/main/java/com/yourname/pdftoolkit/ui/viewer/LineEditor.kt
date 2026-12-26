@@ -61,7 +61,7 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
 
     /** Known letters of every font on the pages read so far. */
     private val known = HashMap<COSDictionary, HashMap<String, Glyph>>()
-    private val choices = HashMap<COSDictionary, TextFaces.Choice>()
+    private val choices = HashMap<COSDictionary, Face>()
 
     fun replace(index: Int, number: Int, expected: String, typed: String) {
         val text = typed.replace(Regex("[\\r\\n\\t]+"), " ").trim()
@@ -310,7 +310,7 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         val spacing = near.onPage(near.charSpacing)
         if (word.isBlank()) {
             val space = letter(near.font, " ") ?: return@flatMap sequenceOf<Any>(gap)
-            return@flatMap sequenceOf<Any>(Ink(space.bytes, near.font, near.along, near.lift, em(space), gap, true))
+            return@flatMap sequenceOf<Any>(Ink(space.bytes, space.font, near.along, near.lift, em(space), gap, true))
         }
         val letters = letters(word)
         var own = letters.map { letter(near.font, it) }
@@ -318,13 +318,12 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
             learnMore(index)
             own = letters.map { letter(near.font, it) }
         }
-        val choice = if (null in own || redraw) choice(near.font) else null
         letters.indices.map { i ->
-            // A look-alike can stand between the font's own letters. Any other takes over the whole word.
-            val glyph = own[i].takeIf { !redraw && (choice == null || choice.same) }
+            // The font's own letters stay, and only what it lacks is borrowed.
+            val glyph = own[i].takeIf { !redraw }
             if (glyph != null) {
                 val em = em(glyph)
-                Ink(glyph.bytes, near.font, near.along, near.lift, em, em * near.along + spacing, false)
+                Ink(glyph.bytes, glyph.font, near.along, near.lift, em, em * near.along + spacing, false)
             } else {
                 standIn(near.font, letters[i], near, null) ?: throw CannotEditException(CannotEditException.Reason.LETTER, letters[i])
             }
@@ -369,6 +368,11 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
 
     private fun letter(font: PDFont, letter: String): Glyph? {
         known[LineReader.key(font)]?.get(letter)?.let { return it }
+        // PDFs often split one font into several, each with some of the letters.
+        val name = font.name.orEmpty().substringAfter('+')
+        if (name.isNotEmpty()) known.values.firstNotNullOfOrNull { letters ->
+            letters[letter]?.takeIf { it.font.isEmbedded && it.font.name.orEmpty().substringAfter('+') == name && it.font !is PDType3Font }
+        }?.let { return it }
         // A font with only the letters the file uses says it can write others, and then leaves them blank.
         // One that is not stored at all is whatever each viewer makes of it.
         if (font.name.orEmpty().getOrNull(6) == '+' || !font.isEmbedded) return null

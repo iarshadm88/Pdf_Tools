@@ -187,9 +187,36 @@ class LineEditorTest {
         // Calibri's stand-in has Calibri's widths.
         PDDocument().use { document ->
             val calibri = com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(document, BundledFaces.of(context)("FolixHumanist-Regular.ttf"), false)
-            val choice = TextFaces(document, BundledFaces.of(context)).choose(calibri, mapOf("a" to 0.479f, "n" to 0.525f))
-            assertEquals(Face.HUMANIST, choice.face)
-            assertTrue(choice.same)
+            assertEquals("FolixHumanist-Regular", TextFaces(document, BundledFaces.of(context)).choose(calibri, emptyMap()).file)
+        }
+    }
+
+    @Test
+    fun `a font is known by its letters, and only missing ones are borrowed`() {
+        // Atkinson Hyperlegible Next ExtraBold, with nothing but the letters of one word, under a name that says nothing.
+        val file = folder.newFile()
+        PDDocument().use { document ->
+            val page = PDPage()
+            document.addPage(page)
+            val font = com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(document, BundledFaces.of(context)("FolixF03-800.ttf"), true)
+            PDPageContentStream(document, page).use { it.put("Transliteration", 72f, 700f, font, 40f) }
+            document.save(file)
+        }
+        val renamed = folder.newFile()
+        PDDocument.load(file).use { document ->
+            val font = document.getPage(0).resources.let { it.getFont(it.fontNames.first()) }.cosObject
+            fun rename(dictionary: com.tom_roush.pdfbox.cos.COSDictionary) {
+                dictionary.setName("BaseFont", "ABCDEF+Unknown")
+                (dictionary.getDictionaryObject("FontDescriptor") as? com.tom_roush.pdfbox.cos.COSDictionary)?.setName("FontName", "ABCDEF+Unknown")
+            }
+            rename(font)
+            rename((font.getDictionaryObject("DescendantFonts") as com.tom_roush.pdfbox.cos.COSArray).getObject(0) as com.tom_roush.pdfbox.cos.COSDictionary)
+            document.save(renamed)
+        }
+        PDDocument.load(change(renamed, "Transliteration", "Transliteration in English")).use { document ->
+            val fonts = LineReader.read(document, 0).glyphs.filter { it.text.isNotBlank() }.groupBy({ it.text }, { it.font.name.substringAfter('+') })
+            listOf("n", "l", "i", "s").forEach { assertEquals(setOf("Unknown"), fonts[it]!!.toSet()) }
+            listOf("E", "g", "h").forEach { assertEquals(setOf("FolixF03-800"), fonts[it]!!.toSet()) }
         }
     }
 

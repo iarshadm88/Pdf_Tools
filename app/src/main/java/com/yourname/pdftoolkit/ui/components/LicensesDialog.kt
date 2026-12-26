@@ -84,9 +84,9 @@ fun LicensesDialog(
                     )
                     LibrarySection(
                         name = "Fonts for editing text",
-                        description = "From Carlito, Liberation, Roboto, Open Sans, Gelasio and Caladea, reduced and renamed",
+                        description = "From Carlito, Liberation, Caladea and 56 more open font families, reduced and renamed",
                         version = "1",
-                        license = "SIL Open Font License 1.1, Caladea Apache License 2.0",
+                        license = "SIL Open Font License 1.1, two families Apache License 2.0",
                         url = "https://openfontlicense.org"
                     )
                     LibrarySection(

@@ -10,8 +10,62 @@ FolixGothic, from Roboto.             Copyright 2011 The Roboto Project Authors 
 FolixOpen, from Open Sans.            Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)
 FolixText, from Gelasio.              Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)
 
+FolixF01, from Archivo: Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+FolixF02, from Atkinson Hyperlegible: Copyright 2020 Braille Institute of America, Inc.
+FolixF03, from Atkinson Hyperlegible Next: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next)
+FolixF04, from Barlow: Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+FolixF05, from Bitter: Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro)
+FolixF06, from Cabin: Copyright 2018 The Cabin Project Authors (https://github.com/impallari/Cabin)
+FolixF07, from Crimson Text: Copyright 2010 The Crimson Text Project Authors (https://github.com/googlefonts/Crimson)
+FolixF08, from Dm Sans: Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+FolixF09, from Dm Serif Display: Copyright 2014 - 2017 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'. Copyright 2019 Google LLC.
+FolixF10, from Eb Garamond: Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)
+FolixF11, from Figtree: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+FolixF12, from Fira Sans: Digitized data copyright 2012-2016, The Mozilla Foundation and Telefonica S.A.
+FolixF13, from Hind: Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com)
+FolixF14, from Ibm Plex Mono: Copyright 2017 IBM Corp. All rights reserved.
+FolixF15, from Ibm Plex Sans: Copyright 2019 IBM Corp. All rights reserved.
+FolixF16, from Ibm Plex Serif: Copyright 2020 IBM Corp. All rights reserved.
+FolixF17, from Inter: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+FolixF18, from Josefin Sans: Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name "Josefin Sans".
+FolixF19, from Karla: Copyright 2019 The Karla Project Authors (https://github.com/googlefonts/karla)
+FolixF20, from Lato: Copyright (c) 2010-2011 by tyPoland Lukasz Dziedzic with Reserved Font Name "Lato". Licensed under the SIL Open Font License, Version 1.1.
+FolixF21, from Lexend: Copyright 2019 The Lexend Project Authors (https://github.com/googlefonts/lexend)
+FolixF22, from Libre Baskerville: Copyright 2012 The Libre Baskerville Project Authors (https://github.com/impallari/Libre-Baskerville)
+FolixF23, from Libre Franklin: Copyright 2020 The Libre Franklin Project Authors (https://github.com/googlefonts/Libre-Franklin)
+FolixF24, from Lora: Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora".
+FolixF25, from Manrope: Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope)
+FolixF26, from Merriweather: Copyright 2024 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name "Merriweather".
+FolixF27, from Montserrat: Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+FolixF28, from Mulish: Copyright 2016 The Mulish Project Authors (https://github.com/googlefonts/mulish)
+FolixF29, from Noto Serif: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+FolixF30, from Nunito: Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
+FolixF31, from Nunito Sans: Copyright 2016 The Nunito Sans Project Authors (https://github.com/Fonthausen/NunitoSans)
+FolixF32, from Oswald: Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+FolixF33, from Outfit: Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+FolixF34, from Playfair Display: Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display".
+FolixF35, from Plus Jakarta Sans: Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+FolixF36, from Poppins: Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+FolixF37, from Pt Sans: Copyright © 2009 ParaType Ltd. All rights reserved.
+FolixF38, from Pt Serif: Copyright © 2010 ParaType Ltd. All rights reserved.
+FolixF39, from Public Sans: Copyright 2015 The Public Sans Project Authors (https://github.com/uswds/public-sans)
+FolixF40, from Quicksand: Copyright 2019 The Quicksand Project Authors (https://github.com/andrew-paglinawan/QuicksandFamily.git), with Reserved Font Name "Quicksand"
+FolixF41, from Raleway: Copyright 2010 The Raleway Project Authors (impallari@gmail.com), with Reserved Font Name "Raleway".
+FolixF42, from Roboto Condensed: Copyright 2011 Google Inc. All Rights Reserved.
+FolixF43, from Roboto Mono: Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)
+FolixF45, from Rubik: Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+FolixF46, from Source Sans 3: © 2023 Adobe (http://www.adobe.com/), with Reserved Font Name ‘Source’
+FolixF47, from Source Serif 4: © 2014 - 2021 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name ‘Source’.
+FolixF48, from Space Grotesk: Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+FolixF49, from Titillium Web: Copyright (c) 2009-2011 by Accademia di Belle Arti di Urbino and students of MA course of Visual design. Some rights reserved.
+FolixF50, from Urbanist: Copyright 2021 The Urbanist Project Authors (https://github.com/coreyhu/Urbanist)
+FolixF51, from Work Sans: Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans)
+
 FolixBook, from Caladea, is under the Apache License 2.0 (see LICENSE):
 Copyright (c) 2012 Huerta Tipografia
+
+FolixF44, from Roboto Slab, is under the same license:
+Copyright 2018 The Roboto Slab Project Authors (https://github.com/googlefonts/robotoslab)
 
 All the others are licensed under the SIL Open Font License, Version 1.1:
 

@@ -42,8 +42,8 @@ Files that were modified say so at the top or are listed by
 ---
 
 ### Fonts for editing text
-- **License**: SIL Open Font License 1.1, Caladea Apache License 2.0 (`app/src/main/assets/licenses/TextFaces-OFL.txt`)
-- **Source**: Carlito, Liberation Sans, Serif and Mono, Caladea, Roboto, Open Sans and Gelasio; reduced and renamed
+- **License**: SIL Open Font License 1.1, Caladea and Roboto Slab Apache License 2.0 (`app/src/main/assets/licenses/TextFaces-OFL.txt`)
+- **Source**: Carlito, Liberation Sans, Serif and Mono, Caladea, Roboto, Open Sans, Gelasio and 51 families from Google Fonts; reduced and renamed
 
 ---
 
