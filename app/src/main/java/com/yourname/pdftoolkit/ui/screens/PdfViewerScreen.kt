@@ -77,6 +77,7 @@ private sealed interface Dialog {
     data class Note(val page: Int, val x: Float, val y: Float, val index: Int?, val text: String) : Dialog
     data class Text(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
     data class Stamp(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
+    data class Line(val line: LineOnPage) : Dialog
     data class Risk(val title: Int, val text: Int, val go: () -> Unit) : Dialog
     data class DeletePages(val pages: Set<Int>) : Dialog
     data class Saved(val result: ViewerOutput.Saved) : Dialog
@@ -418,6 +419,34 @@ fun PdfViewerScreen(
             if (item.isStamp) Dialog.Stamp(item.pageIndex, item.x, item.y, item) else Dialog.Text(item.pageIndex, item.x, item.y, item)
     }
 
+    fun changeLine(line: LineOnPage, text: String) {
+        if (busy != null || text == line.text) return
+        busy = R.string.viewer_edit_text_busy
+        busyProgress = null
+        scope.launch {
+            try {
+                viewModel.rewriteLine(context, line, text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: CannotEditException) {
+                Toast.makeText(
+                    context,
+                    when (e.reason) {
+                        CannotEditException.Reason.SCRIPT -> context.getString(R.string.viewer_edit_text_script)
+                        CannotEditException.Reason.LETTER -> context.getString(R.string.viewer_edit_text_letter, e.letter)
+                        CannotEditException.Reason.CHANGED -> context.getString(R.string.viewer_edit_text_failed)
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Throwable) {
+                android.util.Log.w("PdfViewer", "A line could not be changed", e)
+                Toast.makeText(context, R.string.viewer_edit_text_failed, Toast.LENGTH_LONG).show()
+            } finally {
+                busy = null
+            }
+        }
+    }
+
     var pickPage by remember { mutableIntStateOf(-1) }
     var pickAt by remember { mutableStateOf(Offset.Zero) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -476,6 +505,10 @@ fun PdfViewerScreen(
                     picturePicker.safeLaunch(arrayOf("image/*"), context)
                 },
                 onOpenItem = ::openItem,
+                onEditLine = { line ->
+                    if (line != null) dialog = Dialog.Line(line)
+                    else Toast.makeText(context, R.string.viewer_edit_text_none, Toast.LENGTH_LONG).show()
+                },
                 selectPageIndex = selectedPage,
                 selectStartCharIndex = selectedFrom,
                 selectEndCharIndex = selectedTo,
@@ -771,6 +804,13 @@ fun PdfViewerScreen(
                 close()
             },
             onDelete = open.existing?.let { item -> { viewModel.changeItem(viewModel.itemById(item.id), null); close() } },
+            onDismiss = close
+        )
+        is Dialog.Line -> WriteDialog(
+            stringResource(R.string.viewer_edit_line), open.line.text, stringResource(R.string.viewer_text_hint),
+            stringResource(R.string.action_done), null,
+            onConfirm = { text, _ -> close(); changeLine(open.line, text) },
+            onDelete = { close(); changeLine(open.line, "") },
             onDismiss = close
         )
         is Dialog.Risk -> LightboxDialog(

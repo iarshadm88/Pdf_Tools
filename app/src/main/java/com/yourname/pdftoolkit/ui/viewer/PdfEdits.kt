@@ -15,7 +15,9 @@ data class PdfEdits(
     val images: List<PdfImageOverlay> = emptyList(),
     val redactions: List<PdfRedactionBox> = emptyList(),
     /** Page index to extra degrees clockwise, on top of the page's own rotation. */
-    val rotations: Map<Int, Int> = emptyMap()
+    val rotations: Map<Int, Int> = emptyMap(),
+    /** The PDF to start from, if lines of its own text were changed. */
+    val rewritten: java.io.File? = null
 ) {
     fun hasFixedItemsOn(page: Int) =
         texts.any { it.pageIndex == page } || images.any { it.pageIndex == page }

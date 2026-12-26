@@ -278,7 +278,10 @@ internal fun AnnotateBar(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LightboxIconButton(LightboxIcons.Undo, stringResource(R.string.pdf_undo), onUndo, enabled = canUndo)
                 LightboxIconButton(LightboxIcons.Redo, stringResource(R.string.viewer_redo), onRedo, enabled = canRedo)
-                Spacer(Modifier.weight(1f))
+                if (tool == AnnotationTool.EDIT_TEXT) Text(
+                    stringResource(R.string.viewer_edit_text_hint), style = MaterialTheme.typography.labelMedium, color = Lightbox.colors.muted,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp)
+                ) else Spacer(Modifier.weight(1f))
                 if (tool in SHAPES) SHAPE_CHOICES.forEach { (shape, icon, name) ->
                     val label = stringResource(name)
                     Box(
@@ -293,7 +296,7 @@ internal fun AnnotateBar(
                     LightboxIcons.LineWidth, stringResource(R.string.pdf_brush_size), { showWidth = !showWidth }
                 )
                 val colorLabel = stringResource(R.string.pdf_select_color)
-                Box(
+                if (tool != AnnotationTool.EDIT_TEXT) Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onColor)
                         .semantics { contentDescription = colorLabel },
                     contentAlignment = Alignment.Center
@@ -361,6 +364,7 @@ private val TOOLS = listOf(
     Triple(AnnotationTool.STRIKETHROUGH, LightboxIcons.Strikethrough, R.string.viewer_tool_strike),
     Triple(AnnotationTool.MARKER, LightboxIcons.Annotate, R.string.viewer_tool_pen),
     Triple(AnnotationTool.TEXT, LightboxIcons.Text, R.string.viewer_tool_text),
+    Triple(AnnotationTool.EDIT_TEXT, LightboxIcons.EditText, R.string.viewer_tool_edit_text),
     Triple(AnnotationTool.NOTE, LightboxIcons.Note, R.string.pdf_note),
     Triple(AnnotationTool.RECTANGLE, LightboxIcons.Shapes, R.string.viewer_tool_shape),
     Triple(AnnotationTool.STAMP, LightboxIcons.Stamp, R.string.viewer_tool_stamp),

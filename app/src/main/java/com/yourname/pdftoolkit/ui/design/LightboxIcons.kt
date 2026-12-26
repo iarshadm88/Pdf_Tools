@@ -52,6 +52,7 @@ object LightboxIcons {
     val Print = icon("Print", "M7,8V3h10v5M7,17H3.5V8h17v9H17M7,14h10v7H7z")
     val Image = icon("Image", "M3.5,4h17v16h-17zM4,17l5.5,-6l4,4.5l2.5,-2.5l4,4")
     val Text = icon("Text", "M5,5h14M12,5v15M5,5v3M19,5v3")
+    val EditText = icon("EditText", "M3,5h12M9,5v14M3,5v3M15,5v3M13,20.5l0.8,-3.2l5.6,-5.6l2.4,2.4l-5.6,5.6z")
     val Ocr = icon("Ocr", "M3,8V3h5M16,3h5v5M21,16v5h-5M8,21H3v-5M8,9h8M12,9v7")
     val Invert = icon("Invert", dot(12f, 12f, 8.5f), filled = "M12,3.5a8.5,8.5 0 0,1 0,17z")
     val Sign = icon("Sign", "M5,2.5h14v19H5zM7.5,15.5c2,-5 3,2 4.5,-1s1.5,2 4.5,0M7.5,18.5h9")

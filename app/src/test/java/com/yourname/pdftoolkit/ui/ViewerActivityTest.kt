@@ -273,6 +273,42 @@ class ViewerActivityTest {
         }
     }
 
+    @Test
+    fun `a line of the PDF can be retyped and brought back`() {
+        val file = File(context.filesDir, "Letter.pdf")
+        PDDocument().use { document ->
+            val page = PDPage()
+            document.addPage(page)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(document, page).use {
+                it.beginText()
+                it.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 24f)
+                it.newLineAtOffset(72f, 600f)
+                it.showText("Meeting on Monday")
+                it.endText()
+            }
+            document.save(file)
+        }
+        val original = file.readBytes()
+        open(Uri.fromFile(file)).use {
+            waitForPicture(1)
+            fun line(text: String) = compose.onAllNodesWithContentDescription(text, useUnmergedTree = true)
+            fun waitForLine(text: String) = compose.waitUntil(20_000) { line(text).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(context.getString(R.string.viewer_annotate)).performClick()
+            compose.onNodeWithText(context.getString(R.string.viewer_tool_edit_text)).performScrollTo().performClick()
+            waitForLine("Meeting on Monday")
+            line("Meeting on Monday").onFirst().performTouchInput { click(center) }
+            compose.waitForIdle()
+            compose.onNode(hasSetTextAction()).performTextReplacement("Meeting on Friday")
+            compose.onAllNodesWithText(context.getString(R.string.action_done)).onLast().performClick()
+            waitForLine("Meeting on Friday")
+            assertTrue(line("Meeting on Monday").fetchSemanticsNodes().isEmpty())
+            waitFor(context.getString(R.string.viewer_save_copy))
+            compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick()
+            waitForLine("Meeting on Monday")
+            assertArrayEquals(original, file.readBytes())
+        }
+    }
+
     /** Where the stamp is, how wide it is on screen, and whether it is selected. */
     private fun stamp() = compose.onNodeWithContentDescription("APPROVED", useUnmergedTree = true)
 

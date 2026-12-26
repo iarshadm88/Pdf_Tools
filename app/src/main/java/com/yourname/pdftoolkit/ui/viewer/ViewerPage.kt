@@ -113,7 +113,9 @@ import androidx.compose.ui.platform.testTag
 internal val HighlighterYellow = Color(0xFFFFEE00)
 
 /** These are placed with a tap; the others are drawn. */
-private val TAP_TOOLS = setOf(AnnotationTool.NOTE, AnnotationTool.TEXT, AnnotationTool.IMAGE, AnnotationTool.STAMP)
+internal val TAP_TOOLS = setOf(
+    AnnotationTool.NOTE, AnnotationTool.TEXT, AnnotationTool.IMAGE, AnnotationTool.STAMP, AnnotationTool.EDIT_TEXT
+)
 
 private fun straightened(stroke: List<Offset>): List<Offset> {
     val y = stroke.map { it.y }.average().toFloat()
@@ -156,6 +158,8 @@ internal fun PdfPageWithAnnotations(
     onAddImageTap: (Float, Float) -> Unit,
     /** Asked to change what a stamp or text says. */
     onOpenItem: (PlacedItem) -> Unit,
+    /** Asked to change a line of the PDF itself. Null: this page has none. */
+    onEditLine: (LineOnPage?) -> Unit,
     selectPageIndex: Int,
     selectStartCharIndex: Int,
     selectEndCharIndex: Int,
@@ -664,6 +668,14 @@ internal fun PdfPageWithAnnotations(
                     }
                 }
             }
+            // Null until they are known.
+            val lines by produceState<List<LineOnPage>?>(null, pageIndex, version, selectedTool) {
+                value = if (selectedTool == AnnotationTool.EDIT_TEXT) viewModel.editableLines(pageIndex).orEmpty() else null
+            }
+            val currentLines by rememberUpdatedState(lines)
+            if (isEditMode && selectedTool == AnnotationTool.EDIT_TEXT && size.width > 0) lines?.let {
+                EditableLines(it, size, zoom, onEditLine)
+            }
             if (isEditMode && selectedTool in TAP_TOOLS && bitmap != null) {
                 Box(
                     modifier = Modifier
@@ -678,6 +690,14 @@ internal fun PdfPageWithAnnotations(
                                             AnnotationTool.NOTE -> onAddNoteTap(nx, ny)
                                             AnnotationTool.TEXT, AnnotationTool.STAMP -> onAddTextTap(nx, ny)
                                             AnnotationTool.IMAGE -> onAddImageTap(nx, ny)
+                                            AnnotationTool.EDIT_TEXT -> {
+                                                val found = currentLines ?: return@detectTapGestures
+                                                if (found.isEmpty()) onEditLine(null)
+                                                else onEditLine(lineAt(
+                                                    Offset(nx, ny), found, Size(size.width.toFloat(), size.height.toFloat()),
+                                                    20.dp.toPx() / zoom.scale
+                                                ) ?: return@detectTapGestures)
+                                            }
                                             else -> {}
                                         }
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

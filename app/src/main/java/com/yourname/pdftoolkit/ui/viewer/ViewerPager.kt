@@ -134,6 +134,7 @@ internal fun ViewerPager(
     onAddTextTap: (Int, Float, Float) -> Unit,
     onAddImageTap: (Int, Float, Float) -> Unit,
     onOpenItem: (PlacedItem) -> Unit,
+    onEditLine: (LineOnPage?) -> Unit,
     selectPageIndex: Int,
     selectStartCharIndex: Int,
     selectEndCharIndex: Int,
@@ -144,6 +145,8 @@ internal fun ViewerPager(
     onTap: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    // A pen needs the page to hold still. What is placed with a tap does not.
+    val drawing = isEditMode && selectedTool != AnnotationTool.NONE && selectedTool !in TAP_TOOLS
     val zoomed by remember(zoom) { derivedStateOf { zoom.scale > 1f } }
     val scroll: ((Float) -> Float)? = remember(readingMode, listState) {
         if (readingMode == PdfReadingMode.VERTICAL) { by -> listState.dispatchRawDelta(by) } else null
@@ -156,7 +159,7 @@ internal fun ViewerPager(
             .fillMaxSize()
             .onSizeChanged { zoom.viewport = it }
             .then(
-                if (isEditMode && selectedTool != AnnotationTool.NONE) {
+                if (drawing) {
                     Modifier // No gesture handling when drawing
                 } else {
                     Modifier.pointerInput(zoom, scroll) { zoom.detectGestures(this, scope, scroll) }
@@ -215,6 +218,7 @@ internal fun ViewerPager(
                         onAddTextTap = { x, y -> onAddTextTap(index, x, y) },
                         onAddImageTap = { x, y -> onAddImageTap(index, x, y) },
                         onOpenItem = onOpenItem,
+                        onEditLine = onEditLine,
                         selectPageIndex = selectPageIndex,
                         selectStartCharIndex = selectStartCharIndex,
                         selectEndCharIndex = selectEndCharIndex,
@@ -236,7 +240,7 @@ internal fun ViewerPager(
                     LazyColumn(
                         state = listState,
                         // ViewerZoom moves the list while zoomed in.
-                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && !zoomed,
+                        userScrollEnabled = !drawing && !zoomed,
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         contentPadding = PaddingValues(
@@ -255,7 +259,7 @@ internal fun ViewerPager(
                 PdfReadingMode.HORIZONTAL -> {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && !zoomed,
+                        userScrollEnabled = !drawing && !zoomed,
                         modifier = Modifier.fillMaxSize(),
                         key = { it }
                     ) { index ->
@@ -270,7 +274,7 @@ internal fun ViewerPager(
                 PdfReadingMode.DUAL -> {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && !zoomed,
+                        userScrollEnabled = !drawing && !zoomed,
                         modifier = Modifier.fillMaxSize(),
                         key = { it }
                     ) { spreadIndex ->

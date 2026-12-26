@@ -4,7 +4,11 @@
  */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.viewer.LineEditor
+import com.yourname.pdftoolkit.ui.viewer.LineOnPage
+import com.yourname.pdftoolkit.ui.viewer.LineReader
 import com.yourname.pdftoolkit.ui.viewer.Pictures
+import com.yourname.pdftoolkit.ui.viewer.SpareFonts
 import com.yourname.pdftoolkit.ui.viewer.placed
 import com.yourname.pdftoolkit.ui.viewer.inside
 import com.yourname.pdftoolkit.ui.viewer.box
@@ -93,6 +97,7 @@ enum class AnnotationTool(val displayName: String) {
     CIRCLE("Circle"),
     ARROW("Arrow"),
     STAMP("Stamp"),
+    EDIT_TEXT("Edit text"),
     TEXT("Text"),
     IMAGE("Image"),
     REDACT("Redact"),
@@ -248,6 +253,8 @@ open class PdfViewerViewModel : ViewModel() {
         /** Added if there was nothing [before], deleted if there is nothing [after]. */
         data class Placed(val before: PlacedItem?, val after: PlacedItem?) : EditHistoryEntry()
         data class RedactItem(val item: PdfRedactionBox) : EditHistoryEntry()
+        /** A line of [page] was changed: the PDF [before] and [after]. Null is the PDF as it was opened. */
+        data class Line(val page: Int, val before: File?, val after: File?) : EditHistoryEntry()
     }
 
     private val undoStack = mutableListOf<EditHistoryEntry>()
@@ -313,6 +320,10 @@ open class PdfViewerViewModel : ViewModel() {
     /** Width divided by height of every page as shown. */
     val pageShapes: StateFlow<List<Float>> = _pageShapes.asStateFlow()
 
+    /** The PDF with the lines changed so far. Null while no line has been changed. */
+    private val _rewritten = MutableStateFlow<File?>(null)
+    private var rewrittenCount = 0
+
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
 
@@ -324,10 +335,10 @@ open class PdfViewerViewModel : ViewModel() {
     /** True while there are changes that are in no saved file yet. */
     val hasUnsavedChanges: StateFlow<Boolean> = combine(
         combine(_annotations, _textNotes, _textOverlays) { a, b, c -> Triple(a, b, c) },
-        combine(_imageOverlays, _redactions, _rotations) { a, b, c -> Triple(a, b, c) },
+        combine(_imageOverlays, _redactions, _rotations, _rewritten) { a, b, c, d -> PdfEdits(images = a, redactions = b, rotations = c, rewritten = d) },
         _lastSaved
     ) { first, second, saved ->
-        PdfEdits(first.first, first.second, first.third, second.first, second.second, second.third) != saved
+        second.copy(strokes = first.first, notes = first.second, texts = first.third) != saved
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val thumbnails = object : LruCache<Int, Bitmap>(12 * 1024 * 1024) {
@@ -537,7 +548,8 @@ open class PdfViewerViewModel : ViewModel() {
         texts = _textOverlays.value,
         images = _imageOverlays.value,
         redactions = _redactions.value,
-        rotations = _rotations.value
+        rotations = _rotations.value,
+        rewritten = _rewritten.value
     )
 
     /** The size of the shown page in points, after rotation. */
@@ -623,8 +635,8 @@ open class PdfViewerViewModel : ViewModel() {
      */
     suspend fun currentFile(context: Context, onProgress: (Float) -> Unit = {}): File {
         val stored = checkNotNull(stored) { "No document" }
-        val base = unlockedFile ?: stored.file
         val edits = currentEdits()
+        val base = edits.rewritten ?: unlockedFile ?: stored.file
         if (!hasChanges(edits)) return base
         writtenVersion?.let { (file, written) -> if (written == edits && file.exists()) return file }
         val target = OpenDocumentStore.versionFile(context, stored, "edited")
@@ -768,6 +780,105 @@ open class PdfViewerViewModel : ViewModel() {
         syncUndoRedoFlags()
     }
 
+    // region The page's own text
+
+    private var linesFolder: File? = null
+
+    /** The lines of a page that can be changed, by their number. Empty for a scan, null if it cannot be read. */
+    suspend fun editableLines(pageIndex: Int): List<LineOnPage>? = withContext(Dispatchers.IO) {
+        documentMutex.withLock {
+            val doc = document ?: return@withLock null
+            try {
+                LineReader.read(doc, pageIndex).lines.mapIndexedNotNull { number, line ->
+                    // Scans often carry their words invisibly. Changing those would change nothing to see.
+                    if (line.first.invisible) null else LineOnPage(pageIndex, number, line.text, line.box)
+                }
+            } catch (e: Exception) {
+                Log.w("PdfViewerVM", "Lines of page $pageIndex cannot be read: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+    }
+
+    /**
+     * Writes the PDF again with other words in [line] and shows that. Nothing the user opened is touched:
+     * this is a private copy until it is saved.
+     */
+    suspend fun rewriteLine(context: Context, line: LineOnPage, text: String) {
+        val stored = checkNotNull(stored) { "No document" }
+        val before = _rewritten.value
+        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
+        withContext(Dispatchers.IO) {
+            linesFolder = target.parentFile?.parentFile
+            try {
+                PDDocument.load(before ?: unlockedFile ?: stored.file, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                    doc.isAllSecurityToBeRemoved = true
+                    LineEditor(doc, SpareFonts.of(context)).replace(line.page, line.number, line.text, text)
+                    doc.save(target)
+                }
+            } catch (e: Throwable) {
+                target.parentFile?.deleteRecursively()
+                throw e
+            }
+        }
+        showVersion(target, line.page)
+        undoStack.add(EditHistoryEntry.Line(line.page, before, target))
+        redoStack.clear()
+        syncUndoRedoFlags()
+    }
+
+    private fun goTo(version: File?, page: Int) {
+        // At once, so that saving and further changes start from the right one.
+        _rewritten.value = version
+        viewModelScope.launch {
+            try {
+                showVersion(version, page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PdfViewerVM", "The other version cannot be shown", e)
+            }
+        }
+    }
+
+    /** Swaps the PDF behind the pages. Only [page] looks different, so only that one is drawn again. */
+    private suspend fun showVersion(file: File?, page: Int) {
+        _rewritten.value = file
+        withContext(Dispatchers.IO) {
+            documentMutex.withLock {
+                val stored = stored ?: return@withLock
+                val source = file ?: unlockedFile ?: stored.file
+                val new = PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly())
+                _rotations.value.forEach { (index, degrees) ->
+                    new.getPage(index).let { it.rotation = QuarterTurn.normalize(it.rotation + degrees) }
+                }
+                document?.close()
+                document = new
+                pdfRenderer = PDFRenderer(new)
+                try {
+                    androidPdfRenderer?.close()
+                    androidPdfPfd?.close()
+                } catch (e: Exception) {
+                    Log.w("PdfViewerVM", "Closing the old version: ${e.javaClass.simpleName}")
+                }
+                androidPdfRenderer = null
+                androidPdfPfd = null
+                try {
+                    androidPdfPfd = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
+                    androidPdfRenderer = AndroidPdfRenderer(androidPdfPfd!!)
+                } catch (e: Throwable) {
+                    Log.e("PdfViewerVM", "Page renderer unavailable, using PDFBox", e)
+                }
+                extractedTextCache.remove(page)
+                bitmapCache.remove(page)
+                synchronized(thumbnails) { thumbnails.remove(page) }
+                _pageVersions.update { it + (page to (it[page] ?: 0) + 1) }
+            }
+        }
+    }
+
+    // endregion
+
     // region Stamps, typed text and pictures
 
     private val _selectedItem = MutableStateFlow<String?>(null)
@@ -894,6 +1005,7 @@ open class PdfViewerViewModel : ViewModel() {
                     }
                 }
                 is EditHistoryEntry.Placed -> show(entry.after, entry.before)
+                is EditHistoryEntry.Line -> goTo(entry.before, entry.page)
                 is EditHistoryEntry.RedactItem -> {
                     _redactions.value = _redactions.value.filterNot { it.id == entry.item.id }
                 }
@@ -917,6 +1029,7 @@ open class PdfViewerViewModel : ViewModel() {
                 _textNotes.value = updated
             }
             is EditHistoryEntry.Placed -> show(entry.before, entry.after)
+            is EditHistoryEntry.Line -> goTo(entry.after, entry.page)
             is EditHistoryEntry.RedactItem -> _redactions.value = _redactions.value + entry.item
         }
         syncUndoRedoFlags()
@@ -1386,6 +1499,9 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                  
                  unlockedFile?.parentFile?.deleteRecursively()
                  unlockedFile = null
+                 linesFolder?.deleteRecursively()
+                 linesFolder = null
+                 _rewritten.value = null
             }
         }
     }

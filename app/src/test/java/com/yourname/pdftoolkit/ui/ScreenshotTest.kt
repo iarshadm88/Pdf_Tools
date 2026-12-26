@@ -164,6 +164,24 @@ class ScreenshotTest {
             compose.onNodeWithText(context.getString(R.string.viewer_item_bigger)).performScrollTo().performClick()
             app.shoot("$theme-2c-marked")
             repeat(6) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
+            compose.onNodeWithText(context.getString(R.string.viewer_tool_edit_text)).performScrollTo().performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            compose.waitForIdle()
+            app.shoot("$theme-2c2-edit-line", dialog = true)
+            compose.onNode(hasSetTextAction()).performTextReplacement("1. Flood risk and road access")
+            tap(R.string.action_done)
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription("1. Flood risk and road access", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            Thread.sleep(1500)
+            app.shoot("$theme-2c3-edited")
+            compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             back()
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).run {
                 performTouchInput { down(center); moveBy(Offset(0f, 200f)); moveBy(Offset(0f, 200f)) }
