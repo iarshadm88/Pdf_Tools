@@ -13,7 +13,8 @@ android {
     ndkVersion = "28.0.12433510"
 
     defaultConfig {
-        applicationId = "com.yourname.pdftoolkit"
+        // The code keeps its original package names, so changes from the original project still merge.
+        applicationId = "io.github.iarshadm88.folix"
         minSdk = 26
         targetSdk = 36
         // Version code and name are read from gradle.properties for F-Droid compatibility

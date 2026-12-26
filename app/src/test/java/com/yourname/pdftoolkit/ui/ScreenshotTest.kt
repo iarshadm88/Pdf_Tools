@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -62,9 +63,15 @@ class ScreenshotTest {
 
     private fun pdf(): Uri = File(context.filesDir, "Riverside survey.pdf").let { file ->
         PDDocument().use { document ->
+            val outline = com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline()
+            document.documentCatalog.documentOutline = outline
             for (n in 1..12) {
                 val page = PDPage(PDRectangle.A4)
                 document.addPage(page)
+                outline.addLast(com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem().apply {
+                    title = "$n. Flood plain and access"
+                    setDestination(page)
+                })
                 PDPageContentStream(document, page).use { cs ->
                     fun line(text: String, y: Float, size: Float, bold: Boolean = false) {
                         cs.beginText()
@@ -134,6 +141,34 @@ class ScreenshotTest {
             tap(R.string.viewer_annotate)
             tap(R.string.viewer_highlight)
             app.shoot("$theme-2-annotate")
+            compose.onNodeWithText(context.getString(R.string.viewer_tool_shape)).performScrollTo().performClick()
+            compose.onNodeWithTag("PdfViewer").performTouchInput {
+                down(Offset(width * .3f, height * .35f)); moveBy(Offset(200f, 60f)); moveBy(Offset(200f, 60f)); up()
+            }
+            compose.onNodeWithText(context.getString(R.string.pdf_underline)).performScrollTo().performClick()
+            compose.onNodeWithTag("PdfViewer").performTouchInput {
+                down(Offset(width * .2f, height * .154f)); moveBy(Offset(100f, 2f)); moveBy(Offset(300f, 0f)); up()
+            }
+            Thread.sleep(500)
+            compose.onNodeWithText(context.getString(R.string.viewer_tool_stamp)).performScrollTo().performClick()
+            compose.onNodeWithTag("PdfViewer").performTouchInput { click(Offset(width * .4f, height * .5f)) }
+            waitFor(R.string.viewer_stamp_size)
+            app.shoot("$theme-2b-stamps", dialog = true)
+            tap(R.string.action_done)
+            app.shoot("$theme-2c-marked")
+            repeat(3) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
+            back()
+            compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).run {
+                performTouchInput { down(center); moveBy(Offset(0f, 200f)); moveBy(Offset(0f, 200f)) }
+                app.shoot("$theme-2d-scroller")
+                performTouchInput { up() }
+            }
+            app.shoot("$theme-2e-back-to")
+            compose.onNodeWithText(context.getString(R.string.viewer_back_to_page, 1)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(context.getString(R.string.viewer_page_of, 1, 12)).performClick()
+            compose.waitForIdle()
+            app.shoot("$theme-2f-contents")
             back()
             tap(R.string.viewer_pages)
             compose.waitForIdle()
@@ -171,6 +206,8 @@ class ScreenshotTest {
             app.shoot("$theme-a-home")
             tap(R.string.nav_tab_files)
             app.shoot("$theme-b-files")
+            tap(R.string.files_phone)
+            app.shoot("$theme-b2-phone")
             tap(R.string.history_title)
             app.shoot("$theme-c-history")
             tap(R.string.nav_tab_tools)

@@ -4,6 +4,9 @@
  */
 package com.yourname.pdftoolkit.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.res.pluralStringResource
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -37,7 +40,7 @@ import com.yourname.pdftoolkit.util.FileOpener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class FilesTab { RECENT, HISTORY }
+private enum class FilesTab { RECENT, PHONE, HISTORY }
 private enum class FileKind(val label: Int) { ALL(R.string.files_all), PDF(R.string.files_pdf), WORD(R.string.files_word) }
 
 /** Files opened lately, and what the tools made. */
@@ -51,13 +54,31 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
     var query by rememberSaveable { mutableStateOf("") }
     var recent by remember { mutableStateOf<List<PersistedFile>?>(null) }
     var history by remember { mutableStateOf<List<HistoryEntry>?>(null) }
+    var allowed by remember { mutableStateOf(DevicePdfs.hasAccess(context)) }
+    var phone by remember { mutableStateOf<List<DevicePdf>?>(null) }
     var clearing by remember { mutableStateOf(false) }
 
     suspend fun load() {
         recent = recentDocuments(context)
         history = HistoryManager.getHistory(context).filter { it.operationType != OperationType.VIEW_DOC }
     }
-    LaunchedEffect(visits) { load() }
+    LaunchedEffect(visits) {
+        load()
+        allowed = DevicePdfs.hasAccess(context)
+    }
+    LaunchedEffect(visits, allowed, tab == FilesTab.PHONE) {
+        if (allowed && tab == FilesTab.PHONE) DevicePdfs.list(context).collect { phone = it }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    fun allow() {
+        val pages = DevicePdfs.accessSettings(context)
+        if (pages.isEmpty()) ask.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        // Some phones lack the page for a single app; the list of all apps is next.
+        else if (pages.none { runCatching { context.startActivity(it) }.isSuccess }) {
+            android.widget.Toast.makeText(context, R.string.files_phone_no_settings, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    val onPhone = remember(phone, query) { phone.orEmpty().filter { DevicePdfs.matches(it.name, query) } }
 
     val files = recent.orEmpty().filter {
         it.name.contains(query.trim(), true) && when (kind) {
@@ -80,6 +101,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                 Segments(
                     listOf(
                         FilesTab.RECENT to stringResource(R.string.files_recent),
+                        FilesTab.PHONE to stringResource(R.string.files_phone),
                         FilesTab.HISTORY to stringResource(R.string.history_title)
                     ), tab, { tab = it }
                 )
@@ -96,11 +118,41 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                         )
                     }
+                    if (tab == FilesTab.PHONE && allowed && phone != null) Text(
+                        pluralStringResource(R.plurals.files_phone_count, onPhone.size, onPhone.size),
+                        style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted, modifier = Modifier.padding(start = 6.dp)
+                    )
                     Spacer(Modifier.weight(1f))
-                    if (if (tab == FilesTab.RECENT) !recent.isNullOrEmpty() else !history.isNullOrEmpty()) {
+                    if (tab != FilesTab.PHONE) if (if (tab == FilesTab.RECENT) !recent.isNullOrEmpty() else !history.isNullOrEmpty()) {
                         QuietButton(stringResource(R.string.action_clear), { clearing = true })
                     }
                 }
+            }
+            if (tab == FilesTab.PHONE) {
+                val list = phone
+                when {
+                    !allowed -> item { AllowPhone(::allow) }
+                    list == null -> item {
+                        Box(Modifier.fillMaxWidth().padding(top = 72.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = Lightbox.colors.accentLine)
+                        }
+                    }
+                    onPhone.isEmpty() -> item {
+                        Text(
+                            stringResource(if (list.isEmpty()) R.string.files_phone_none else R.string.files_no_match),
+                            style = MaterialTheme.typography.titleLarge, color = Lightbox.colors.ink, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp)
+                        )
+                    }
+                    else -> itemsIndexed(onPhone, key = { _, file -> file.path }) { index, file ->
+                        FileRow(
+                            LightboxIcons.Document, file.name.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), ""),
+                            listOf(file.folder, FileManager.formatFileSize(file.size), ago(file.changed)).filter { it.isNotEmpty() }.joinToString(", "),
+                            rowShape(index, onPhone.size), onClick = { onOpen(file.uri, file.name) }, menu = null
+                        )
+                    }
+                }
+                return@LazyColumn
             }
             val loaded = if (tab == FilesTab.RECENT) recent != null else history != null
             val nothing = if (tab == FilesTab.RECENT) files.isEmpty() else entries.isEmpty()
@@ -198,6 +250,24 @@ private fun HistoryRow(entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?)
     }
 }
 
+/** Why the phone's PDFs are not shown yet, and how to change that. */
+@Composable
+private fun AllowPhone(onAllow: () -> Unit) = Column(
+    Modifier.fillMaxWidth().background(Lightbox.colors.surface, RoundedCornerShape(26.dp)).padding(24.dp),
+    horizontalAlignment = Alignment.CenterHorizontally
+) {
+    Icon(LightboxIcons.Phone, null, Modifier.size(40.dp), tint = Lightbox.colors.ink)
+    Text(
+        stringResource(R.string.files_phone_title), style = MaterialTheme.typography.titleLarge, color = Lightbox.colors.ink,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp)
+    )
+    Text(
+        stringResource(R.string.files_phone_text), style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
+    )
+    MainButton(stringResource(R.string.files_phone_allow), onAllow)
+}
+
 /** Rows that touch form one card: only its outer corners are round. */
 private fun rowShape(index: Int, count: Int): Shape {
     val top = if (index == 0) 26.dp else 4.dp
@@ -209,7 +279,7 @@ private fun rowShape(index: Int, count: Int): Shape {
 private fun FileRow(
     icon: ImageVector, title: String, detail: String, shape: Shape,
     danger: Boolean = false, note: String? = null, onClick: (() -> Unit)?,
-    menu: @Composable (dismiss: () -> Unit) -> Unit
+    menu: (@Composable (dismiss: () -> Unit) -> Unit)?
 ) {
     var open by remember { mutableStateOf(false) }
     Row(
@@ -224,7 +294,7 @@ private fun FileRow(
             Text(detail, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Box {
+        if (menu != null) Box {
             LightboxIconButton(LightboxIcons.More, stringResource(R.string.cd_more_options), { open = true }, tint = Lightbox.colors.muted)
             DropdownMenu(open, { open = false }, Modifier.background(Lightbox.colors.surface)) { menu { open = false } }
         }

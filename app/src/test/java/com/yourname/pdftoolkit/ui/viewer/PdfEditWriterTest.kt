@@ -167,4 +167,20 @@ class PdfEditWriterTest {
         assertEquals(0.1f, edits.strokes[0].points[0].x, 1e-5f)
         assertEquals(0.01f, edits.strokes[0].strokeWidth, 1e-6f)
     }
+
+    @Test
+    fun `a stamp and an underline are saved on the page, which keeps its text`() = runBlocking {
+        val target = folder.newFile()
+        writer.write(source(), PdfEdits(
+            strokes = listOf(AnnotationStroke(0, AnnotationTool.UNDERLINE, Color.Red, listOf(Offset(0.1f, 0.2f), Offset(0.4f, 0.2f)), 0.003f)),
+            texts = listOf(com.yourname.pdftoolkit.ui.screens.PdfTextOverlay(
+                pageIndex = 0, x = 0.5f, y = 0.5f, text = "APPROVED", fontSizePt = 28f, color = Color.Green, isStamp = true
+            ))
+        ), target)
+        PDDocument.load(target).use {
+            assertTrue(text(it, 0).contains("APPROVED"))
+            assertTrue(text(it, 0).contains("SECRET1234"))
+            assertFalse(text(it, 1).contains("APPROVED"))
+        }
+    }
 }

@@ -51,6 +51,7 @@ import com.yourname.pdftoolkit.util.PrintUtils
 import com.yourname.pdftoolkit.util.safeLaunch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
@@ -61,7 +62,7 @@ enum class PdfReadingMode(val titleRes: Int) {
     DUAL(R.string.viewer_mode_double)
 }
 
-private enum class Panel { NONE, PAGES, SHARE, TOOLS }
+private enum class Panel { NONE, PAGES, SHARE, TOOLS, CHAPTERS }
 
 private sealed interface Dialog {
     object GoToPage : Dialog
@@ -75,6 +76,7 @@ private sealed interface Dialog {
     data class WhichPage(val left: Int, val degrees: Int) : Dialog
     data class Note(val page: Int, val x: Float, val y: Float, val index: Int?, val text: String) : Dialog
     data class Text(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
+    data class Stamp(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
     data class Picture(val item: PdfImageOverlay) : Dialog
     data class Risk(val title: Int, val text: Int, val go: () -> Unit) : Dialog
     data class DeletePages(val pages: Set<Int>) : Dialog
@@ -117,6 +119,7 @@ fun PdfViewerScreen(
     val highlighterWidth by viewModel.highlighterWidth.collectAsState()
     val markerWidth by viewModel.markerWidth.collectAsState()
     val eraserWidth by viewModel.eraserWidth.collectAsState()
+    val chapters by viewModel.chapters.collectAsState()
     val pageVersions by viewModel.pageVersions.collectAsState()
     val unsaved by viewModel.hasUnsavedChanges.collectAsState()
     val isLocked by viewModel.isLocked.collectAsState()
@@ -181,6 +184,43 @@ fun PdfViewerScreen(
             }
             else -> (if (readingMode == PdfReadingMode.DUAL) target / 2 else target).let {
                 if (animate) pagerState.animateScrollToPage(it) else pagerState.scrollToPage(it)
+            }
+        }
+    }
+
+    // Where one was reading before jumping away, from 1. Shown for a while as a way back.
+    var cameFrom by rememberSaveable { mutableStateOf<Int?>(null) }
+    var jumps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(cameFrom, jumps) {
+        if (cameFrom != null) {
+            delay(12_000)
+            cameFrom = null
+        }
+    }
+
+    /** Several jumps in a row are one search for a place, so the first starting point stays. */
+    fun leavingPage() {
+        if (cameFrom == null) cameFrom = page
+        jumps++
+    }
+
+    /** [target] counts from 1. */
+    fun jumpTo(target: Int) {
+        if (kotlin.math.abs(target - page) > 2) leavingPage()
+        scope.launch { goTo(target - 1, animate = false) }
+    }
+
+    var seeking by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun seek(at: Float) {
+        viewModel.skimming()
+        jumps++
+        seeking?.cancel()
+        seeking = scope.launch {
+            val index = at.toInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+            if (readingMode != PdfReadingMode.VERTICAL) goTo(kotlin.math.round(at).toInt(), animate = false)
+            else {
+                val height = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0
+                listState.scrollToItem(index, ((at - index) * height).toInt())
             }
         }
     }
@@ -408,7 +448,7 @@ fun PdfViewerScreen(
                 onReleasePage = viewModel::releasePage,
                 zoom = zoom,
                 listState = listState,
-                onNavigateToPage = { scope.launch { goTo(it, animate = true) } },
+                onNavigateToPage = { jumpTo(it + 1) },
                 isEditMode = toolState is PdfTool.Edit,
                 selectedTool = annotationTool,
                 selectedColor = color,
@@ -425,8 +465,12 @@ fun PdfViewerScreen(
                 textNotes = textNotes,
                 onAddNoteTap = { index, x, y -> dialog = Dialog.Note(index, x, y, null, "") },
                 onEditNoteTap = { index, note, text -> dialog = Dialog.Note(index, 0f, 0f, note, text) },
-                onAddTextTap = { index, x, y -> dialog = Dialog.Text(index, x, y, null) },
-                onEditTextOverlay = { dialog = Dialog.Text(it.pageIndex, it.x, it.y, it) },
+                onAddTextTap = { index, x, y ->
+                    dialog = if (annotationTool == AnnotationTool.STAMP) Dialog.Stamp(index, x, y, null) else Dialog.Text(index, x, y, null)
+                },
+                onEditTextOverlay = {
+                    dialog = if (it.isStamp) Dialog.Stamp(it.pageIndex, it.x, it.y, it) else Dialog.Text(it.pageIndex, it.x, it.y, it)
+                },
                 onAddImageTap = { index, x, y ->
                     pickPage = index
                     pickAt = Offset(x, y)
@@ -454,6 +498,34 @@ fun PdfViewerScreen(
             else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Lightbox.colors.accentLine)
         }
 
+        if (pageCount >= LONG_DOCUMENT) Scoped {
+            // Stays a moment after scrolling, so that there is time to reach for it.
+            var recent by remember { mutableStateOf(false) }
+            LaunchedEffect(listState, pagerState) {
+                snapshotFlow { listState.isScrollInProgress || pagerState.isScrollInProgress }.collectLatest { moving ->
+                    if (moving) recent = true else { delay(1800); recent = false }
+                }
+            }
+            PageScroller(
+                (showControls || recent) && toolState !is PdfTool.Edit, page, pageCount, chapters,
+                onStart = ::leavingPage, onSeek = ::seek,
+                modifier = Modifier.systemBarsPadding().padding(top = 74.dp, bottom = 168.dp)
+            )
+        }
+        Scoped {
+            val from = cameFrom
+            AnimatedVisibility(
+                from != null && from != page && toolState !is PdfTool.Edit,
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(bottom = if (showControls && toolState !is PdfTool.Search) 160.dp else 16.dp),
+                enter = fadeIn(tween(LightboxMotion.SHEET)), exit = fadeOut(tween(LightboxMotion.QUICK))
+            ) {
+                // Keeps its words while it fades.
+                val shown = remember { from ?: 1 }
+                BackToPage(shown, { cameFrom = null; scope.launch { goTo(shown - 1, animate = false) } }, { cameFrom = null })
+            }
+        }
+
         // Each in its own scope, so that bars and page numbers never redraw the pages.
         Scoped {
         AnimatedVisibility(
@@ -467,7 +539,7 @@ fun PdfViewerScreen(
                 ) else ViewerTopBar(
                     title, page, pageCount,
                     onBack = ::back,
-                    onGoToPage = { dialog = Dialog.GoToPage },
+                    onGoToPage = { if (chapters.isEmpty()) dialog = Dialog.GoToPage else panel = Panel.CHAPTERS },
                     onSearch = { viewModel.setTool(PdfTool.Search) },
                     menu = { dismiss ->
                         @Composable
@@ -513,7 +585,7 @@ fun PdfViewerScreen(
                 if (toolState is PdfTool.Edit) {
                     val width = when (annotationTool) {
                         AnnotationTool.HIGHLIGHTER -> highlighterWidth
-                        AnnotationTool.MARKER -> markerWidth
+                        AnnotationTool.MARKER, AnnotationTool.RECTANGLE, AnnotationTool.CIRCLE, AnnotationTool.ARROW -> markerWidth
                         AnnotationTool.ERASER -> eraserWidth
                         else -> null
                     }
@@ -530,13 +602,20 @@ fun PdfViewerScreen(
                     }
                     AnnotateBar(
                         annotationTool, color, width,
-                        if (annotationTool == AnnotationTool.MARKER) 2f..28f else 5f..50f,
-                        onTool = viewModel::setAnnotationTool,
+                        if (annotationTool == AnnotationTool.MARKER || annotationTool in SHAPES) 2f..28f else 5f..50f,
+                        onTool = { tool ->
+                            // Yellow is right for highlighting and hardly visible as a thin line.
+                            val line = tool in SHAPES || tool in TEXT_LINES
+                            if (line && color == HighlighterYellow) viewModel.setColor(LineRed)
+                            if (tool == AnnotationTool.HIGHLIGHTER && color == LineRed) viewModel.setColor(HighlighterYellow)
+                            viewModel.setAnnotationTool(tool)
+                        },
                         onColor = { dialog = Dialog.Ink },
                         onWidth = {
                             when (annotationTool) {
                                 AnnotationTool.HIGHLIGHTER -> viewModel.setHighlighterWidth(it)
-                                AnnotationTool.MARKER -> viewModel.setMarkerWidth(it)
+                                AnnotationTool.MARKER, AnnotationTool.RECTANGLE, AnnotationTool.CIRCLE, AnnotationTool.ARROW ->
+                                    viewModel.setMarkerWidth(it)
                                 else -> viewModel.setEraserWidth(it)
                             }
                         },
@@ -544,7 +623,7 @@ fun PdfViewerScreen(
                     )
                 } else ViewerBottomBar(
                     page, pageCount, pageVersions, viewModel::loadThumbnail,
-                    onPage = { scope.launch { goTo(it, animate = false) } },
+                    onPage = { jumpTo(it + 1) },
                     onPages = { selecting = false; selection = emptySet(); panel = Panel.PAGES },
                     onAnnotate = { afterWarnings(changes = true, drops = false) { viewModel.setTool(PdfTool.Edit) } },
                     onShare = { selecting = false; selection = emptySet(); panel = Panel.SHARE },
@@ -564,7 +643,7 @@ fun PdfViewerScreen(
                 onSelecting = { selecting = it; if (!it) selection = emptySet() },
                 onSelection = { selection = it },
                 onBack = ::back,
-                onOpenPage = { panel = Panel.NONE; scope.launch { goTo(it, animate = false) } },
+                onOpenPage = { panel = Panel.NONE; jumpTo(it + 1) },
                 onRotateCurrent = ::rotateCurrent,
                 onRotateSelection = { rotate(selection, 90) },
                 onReorder = { ViewerTools.byId()["reorder"]?.let(::openTool) },
@@ -589,6 +668,7 @@ fun PdfViewerScreen(
                 panel == Panel.SHARE, title, page, pageCount, if (selecting) selection else emptySet(), pageVersions,
                 viewModel::loadThumbnail, onDismiss = ::back, onShareFile = ::shareFile, onSharePages = ::sharePages
             )
+            ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, { panel = Panel.NONE; jumpTo(it) }, ::back)
             ViewerToolsSheet(panel == Panel.TOOLS, title, onDismiss = ::back) { tool ->
                 panel = Panel.NONE
                 openTool(tool)
@@ -608,7 +688,7 @@ fun PdfViewerScreen(
     val close = { dialog = null }
     when (val open = dialog) {
         null -> Unit
-        Dialog.GoToPage -> GoToPageDialog(page, pageCount, { close(); scope.launch { goTo(it - 1, animate = false) } }, close)
+        Dialog.GoToPage -> GoToPageDialog(page, pageCount, { close(); jumpTo(it) }, close)
         Dialog.Mode -> ReadingModeDialog(readingMode, { mode ->
             val at = page - 1
             readingMode = mode
@@ -677,6 +757,18 @@ fun PdfViewerScreen(
             onDelete = open.existing?.let { item -> { viewModel.updateTextOverlay(item.id, "", item.fontSizePt, item.color); close() } },
             onDismiss = close
         )
+        is Dialog.Stamp -> StampDialog(
+            open.existing?.text, open.existing?.fontSizePt ?: 28f,
+            onConfirm = { text, ink, size ->
+                if (open.existing != null) viewModel.updateTextOverlay(open.existing.id, text, size, ink)
+                else viewModel.addTextOverlay(PdfTextOverlay(
+                    pageIndex = open.page, x = open.x, y = open.y, text = text, fontSizePt = size, color = ink, isStamp = true
+                ))
+                close()
+            },
+            onDelete = open.existing?.let { item -> { viewModel.updateTextOverlay(item.id, "", item.fontSizePt, item.color); close() } },
+            onDismiss = close
+        )
         is Dialog.Picture -> PictureDialog(
             open.item.widthNorm,
             onWidth = { width ->
@@ -713,9 +805,6 @@ fun PdfViewerScreen(
         )
     }
 }
-
-/** The highlighter's yellow is the starting colour, and unreadable as text on white. */
-private val HighlighterYellow = androidx.compose.ui.graphics.Color(0xFFFFEE00)
 
 /** The page shown most completely between the bars; the upper one if two fit whole. */
 private fun visiblePage(state: androidx.compose.foundation.lazy.LazyListState, zoom: ViewerZoom): Int {

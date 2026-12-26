@@ -4,6 +4,9 @@
  */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.viewer.Chapter
+import com.yourname.pdftoolkit.ui.viewer.Chapters
+import com.yourname.pdftoolkit.ui.viewer.distanceToLine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BlendMode
@@ -80,6 +83,12 @@ enum class AnnotationTool(val displayName: String) {
     NONE("Select"),
     HIGHLIGHTER("Highlighter"),
     MARKER("Marker"),
+    UNDERLINE("Underline"),
+    STRIKETHROUGH("Strikethrough"),
+    RECTANGLE("Rectangle"),
+    CIRCLE("Circle"),
+    ARROW("Arrow"),
+    STAMP("Stamp"),
     TEXT("Text"),
     IMAGE("Image"),
     REDACT("Redact"),
@@ -100,7 +109,9 @@ data class PdfTextOverlay(
     val y: Float,
     val text: String,
     val fontSizePt: Float = 16f,
-    val color: Color = Color.Black
+    val color: Color = Color.Black,
+    /** Bold and in a frame, like a rubber stamp. */
+    val isStamp: Boolean = false
 )
 
 data class PdfImageOverlay(
@@ -170,6 +181,8 @@ open class PdfViewerViewModel : ViewModel() {
     companion object {
         const val RENDER_SCALE = 1.5f  // At least 108 DPI
         private const val MAX_RENDER_SCALE = 4f
+        private const val MAX_ANNOTATIONS = 5000
+        private const val SKIM_PAUSE_MS = 140L
         private const val MAX_RENDER_WIDTH_PX = 1440
         private const val MAX_RENDER_DIMENSION_PX = 2048
         private const val THUMBNAIL_PX = 320f
@@ -272,6 +285,10 @@ open class PdfViewerViewModel : ViewModel() {
     val pageVersions: StateFlow<Map<Int, Int>> = _pageVersions.asStateFlow()
 
     private val _pageShapes = MutableStateFlow<List<Float>>(emptyList())
+    private val _chapters = MutableStateFlow<List<Chapter>>(emptyList())
+    /** The PDF's own table of contents, if it has one. */
+    val chapters: StateFlow<List<Chapter>> = _chapters.asStateFlow()
+
     /** Width divided by height of every page as shown. */
     val pageShapes: StateFlow<List<Float>> = _pageShapes.asStateFlow()
 
@@ -451,6 +468,8 @@ open class PdfViewerViewModel : ViewModel() {
                     _lastSaved.value = currentEdits()
                     _currentPage = savedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
                     _uiState.value = PdfViewerUiState.Loaded(pageCount)
+                    // After the pages: a long contents list must not hold them up.
+                    _chapters.value = Chapters.read(doc)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -625,6 +644,7 @@ open class PdfViewerViewModel : ViewModel() {
     /** A small picture of a page for the page strip and the page grid. */
     suspend fun loadThumbnail(pageIndex: Int): Bitmap? {
         synchronized(thumbnails) { thumbnails.get(pageIndex) }?.let { return it }
+        untilCalm()
         return withContext(Dispatchers.IO) {
             documentMutex.withLock {
                 synchronized(thumbnails) { thumbnails.get(pageIndex) }?.let { return@withLock it }
@@ -712,7 +732,7 @@ open class PdfViewerViewModel : ViewModel() {
     }
 
     fun addAnnotation(stroke: AnnotationStroke) {
-        if (_annotations.value.size > 500) throw OutOfMemoryError("PDF has too many annotations to process at once")
+        if (_annotations.value.size >= MAX_ANNOTATIONS) return
         _annotations.value = _annotations.value + stroke
         undoStack.add(EditHistoryEntry.Stroke(stroke))
         redoStack.clear()
@@ -828,13 +848,8 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
     val threshold = (eraserNormWidth * 3f).coerceAtLeast(0.01f)
     currentList.removeAll { stroke ->
         if (stroke.pageIndex != pageIndex) return@removeAll false
-        stroke.points.any { sp ->
-            eraserPoints.any { ep ->
-                val dx = sp.x - ep.x
-                val dy = sp.y - ep.y
-                dx * dx + dy * dy < threshold * threshold
-            }
-        }
+        // The whole line counts, not only its ends: an underline has nothing but ends.
+        eraserPoints.any { distanceToLine(it, stroke.points) < threshold }
     }
     _annotations.value = currentList
     _textOverlays.value = _textOverlays.value.filterNot { overlay ->
@@ -995,6 +1010,16 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
         }
     }
 
+    @Volatile
+    private var lastSkim = 0L
+
+    /** Pages fly by under the scroll handle. None is drawn until it rests for a moment. */
+    fun skimming() { lastSkim = android.os.SystemClock.uptimeMillis() }
+
+    private suspend fun untilCalm() {
+        while (android.os.SystemClock.uptimeMillis() - lastSkim < SKIM_PAUSE_MS) kotlinx.coroutines.delay(40)
+    }
+
     suspend fun loadPage(pageIndex: Int): Bitmap? {
         val totalPages = (_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: return null
         if (pageIndex < 0 || pageIndex >= totalPages) return null
@@ -1008,6 +1033,7 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
             bitmapCache.remove(pageIndex)
         }
 
+        untilCalm()
         // Render directly - no inner launch/join, no deadlock
         return try {
             val bitmap = withContext(Dispatchers.IO) {

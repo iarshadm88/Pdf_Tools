@@ -279,6 +279,16 @@ internal fun AnnotateBar(
                 LightboxIconButton(LightboxIcons.Undo, stringResource(R.string.pdf_undo), onUndo, enabled = canUndo)
                 LightboxIconButton(LightboxIcons.Redo, stringResource(R.string.viewer_redo), onRedo, enabled = canRedo)
                 Spacer(Modifier.weight(1f))
+                if (tool in SHAPES) SHAPE_CHOICES.forEach { (shape, icon, name) ->
+                    val label = stringResource(name)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .background(if (shape == tool) Lightbox.colors.ground else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { onTool(shape) }
+                            .semantics { contentDescription = label; selected = shape == tool },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(icon, null, tint = if (shape == tool) Lightbox.colors.accentLine else Lightbox.colors.ink) }
+                }
                 if (width != null) LightboxIconButton(
                     LightboxIcons.LineWidth, stringResource(R.string.pdf_brush_size), { showWidth = !showWidth }
                 )
@@ -293,19 +303,31 @@ internal fun AnnotateBar(
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 TOOLS.forEach { (item, icon, label) ->
-                    AnnotateTool(icon, stringResource(label), item == tool) { onTool(item) }
+                    // One button for all shapes; which one is chosen above it.
+                    val on = item == tool || item == AnnotationTool.RECTANGLE && tool in SHAPES
+                    AnnotateTool(icon, stringResource(label), on) { if (!on) onTool(item) }
                 }
             }
         }
     }
 }
 
+private val SHAPE_CHOICES = listOf(
+    Triple(AnnotationTool.RECTANGLE, LightboxIcons.Rectangle, R.string.viewer_shape_rectangle),
+    Triple(AnnotationTool.CIRCLE, LightboxIcons.Circle, R.string.viewer_shape_circle),
+    Triple(AnnotationTool.ARROW, LightboxIcons.Arrow, R.string.viewer_shape_arrow)
+)
+
 private val TOOLS = listOf(
     Triple(AnnotationTool.NONE, LightboxIcons.Hand, R.string.viewer_tool_move),
     Triple(AnnotationTool.HIGHLIGHTER, LightboxIcons.Highlighter, R.string.viewer_highlight),
+    Triple(AnnotationTool.UNDERLINE, LightboxIcons.Underline, R.string.pdf_underline),
+    Triple(AnnotationTool.STRIKETHROUGH, LightboxIcons.Strikethrough, R.string.viewer_tool_strike),
     Triple(AnnotationTool.MARKER, LightboxIcons.Annotate, R.string.viewer_tool_pen),
     Triple(AnnotationTool.TEXT, LightboxIcons.Text, R.string.viewer_tool_text),
     Triple(AnnotationTool.NOTE, LightboxIcons.Note, R.string.pdf_note),
+    Triple(AnnotationTool.RECTANGLE, LightboxIcons.Shapes, R.string.viewer_tool_shape),
+    Triple(AnnotationTool.STAMP, LightboxIcons.Stamp, R.string.viewer_tool_stamp),
     Triple(AnnotationTool.IMAGE, LightboxIcons.Image, R.string.viewer_tool_picture),
     Triple(AnnotationTool.REDACT, LightboxIcons.Redact, R.string.viewer_tool_redact),
     Triple(AnnotationTool.ERASER, LightboxIcons.Eraser, R.string.pdf_tool_eraser)

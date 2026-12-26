@@ -1,5 +1,8 @@
 package com.yourname.pdftoolkit.ui.viewer
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.yourname.pdftoolkit.ui.screens.AnnotationTool
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -43,7 +46,7 @@ internal fun BoxScope.TextSelectionLayer(
     end: Int,
     onChange: (Int, Int) -> Unit,
     onClear: () -> Unit,
-    onHighlight: (List<PageBox>) -> Unit
+    onMark: (List<PageBox>, AnnotationTool) -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -113,17 +116,22 @@ internal fun BoxScope.TextSelectionLayer(
                 layout(menu.width, menu.height) { menu.place(x, y) }
             }
         ) {
-            Row(Modifier.padding(horizontal = 6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
                 QuietButton(stringResource(R.string.action_copy), {
                     val text = chars.subList(start, end).joinToString("") { it.text }
                     clipboard.setText(AnnotatedString(text.trim()))
                     Toast.makeText(context, R.string.pdf_copied_to_clipboard, Toast.LENGTH_SHORT).show()
                     onClear()
                 })
-                QuietButton(stringResource(R.string.viewer_highlight), {
-                    onHighlight(lines)
-                    onClear()
-                })
+                listOf(
+                    AnnotationTool.HIGHLIGHTER to R.string.viewer_highlight, AnnotationTool.UNDERLINE to R.string.pdf_underline,
+                    AnnotationTool.STRIKETHROUGH to R.string.viewer_tool_strike
+                ).forEach { (tool, name) ->
+                    QuietButton(stringResource(name), {
+                        onMark(lines, tool)
+                        onClear()
+                    })
+                }
             }
         }
     }

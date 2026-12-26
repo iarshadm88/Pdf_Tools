@@ -132,6 +132,37 @@ internal fun InkDialog(color: Color, onColor: (Color) -> Unit, onDismiss: () -> 
     }
 }
 
+/** Which stamp, and how large. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StampDialog(
+    current: String?, initialSize: Float, onConfirm: (String, Color, Float) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit
+) {
+    var chosen by remember { mutableStateOf(STAMPS.firstOrNull { it.first == current } ?: STAMPS.first()) }
+    var size by remember { mutableFloatStateOf(initialSize) }
+    LightboxDialog(
+        stringResource(R.string.viewer_tool_stamp), onDismiss, stringResource(R.string.action_done),
+        { onConfirm(chosen.first, chosen.second, size) }, stringResource(R.string.action_cancel),
+        extraText = onDelete?.let { stringResource(R.string.viewer_remove) }, onExtra = { onDelete?.invoke() }
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            STAMPS.forEach { stamp ->
+                val on = stamp == chosen
+                Box(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                        .border(if (on) 3.dp else 1.dp, if (on) Lightbox.colors.accentLine else Lightbox.colors.outline, RoundedCornerShape(12.dp))
+                        .clickable(role = Role.RadioButton) { chosen = stamp }
+                        .semantics { selected = on }
+                        .heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(stamp.first, style = MaterialTheme.typography.labelLarge, color = stamp.second) }
+            }
+        }
+        Text(stringResource(R.string.viewer_stamp_size), style = MaterialTheme.typography.labelMedium)
+        Slider(size, { size = it }, valueRange = 12f..64f)
+    }
+}
+
 /** Used for notes and for text typed onto the page. [size] is null for notes. */
 @Composable
 internal fun WriteDialog(

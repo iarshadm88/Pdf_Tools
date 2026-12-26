@@ -830,4 +830,25 @@ Saved to: %1$s</string>
     <string name="settings_new_files">New files</string>
     <string name="settings_help">Help</string>
     <string name="settings_size_mb">%1$d MB</string>
+    <string name="viewer_scroller">Scroll through pages</string>
+    <string name="viewer_back_to_page">Back to page %1$d</string>
+    <string name="viewer_go_to">Go to</string>
+    <string name="viewer_chapters">Contents</string>
+    <string name="viewer_tool_strike">Strikethrough</string>
+    <string name="viewer_tool_shape">Shape</string>
+    <string name="viewer_tool_stamp">Stamp</string>
+    <string name="viewer_stamp_size">Size</string>
+    <string name="viewer_shape_rectangle">Rectangle</string>
+    <string name="viewer_shape_circle">Circle</string>
+    <string name="viewer_shape_arrow">Arrow</string>
+    <string name="files_phone">On this phone</string>
+    <plurals name="files_phone_count">
+        <item quantity="one">%1$d PDF</item>
+        <item quantity="other">%1$d PDFs</item>
+    </plurals>
+    <string name="files_phone_none">No PDFs found on this phone</string>
+    <string name="files_phone_title">Find every PDF on this phone</string>
+    <string name="files_phone_text">Android asks you to allow this first. Folix looks for PDFs and lists them here. The list stays on your phone.</string>
+    <string name="files_phone_allow">Allow access</string>
+    <string name="files_phone_no_settings">Open your phone\'s settings and allow Folix to access all files</string>
 </resources>

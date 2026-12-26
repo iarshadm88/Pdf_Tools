@@ -19,6 +19,8 @@ Changes on the `feature/redesign` branch, from December 2026:
   `ui/navigation/PdfRoutes.kt`), with page rotation, page sharing and redaction that removes text
 - new home, files, tools and settings screens; history moved from a drawer into files
 - one result screen for the tools, where the file can be renamed; changed files keep their name
+- long PDFs: scroll handle, contents list, way back after a jump; search for PDFs on the phone
+- underline, strikethrough, shapes and stamps moved from their own screen into the viewer
 - opened documents are kept by `data/OpenDocumentStore.kt`
 - the PDF tool screens accept the PDF that is open in the viewer
 

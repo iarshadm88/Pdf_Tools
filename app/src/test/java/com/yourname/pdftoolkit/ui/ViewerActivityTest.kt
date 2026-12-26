@@ -14,6 +14,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.yourname.pdftoolkit.R
 import org.junit.Assert.*
 import org.junit.Before
@@ -120,6 +122,65 @@ class ViewerActivityTest {
                 assertTrue(second.isLeaving())
                 assertFalse(first.isLeaving())
             }
+        }
+    }
+
+    // Long documents
+
+    /** 1000 pages, with a chapter every 100. */
+    private fun book(): Uri = File(context.filesDir, "Book.pdf").let { file ->
+        PDDocument().use { document ->
+            val outline = PDDocumentOutline()
+            document.documentCatalog.documentOutline = outline
+            repeat(1000) { index ->
+                val page = PDPage()
+                document.addPage(page)
+                if (index % 100 == 0) outline.addLast(PDOutlineItem().apply { title = "Chapter ${index / 100 + 1}"; setDestination(page) })
+            }
+            document.save(file)
+        }
+        Uri.fromFile(file)
+    }
+
+    private fun waitForPage(page: Int, of: Int) = waitFor(context.getString(R.string.viewer_page_of, page, of))
+
+    @Test
+    fun `page 700 of 1000 is a drag, a number or a chapter away, and so is the way back`() {
+        open(book()).use {
+            waitForPage(1, 1000)
+            val back = context.getString(R.string.viewer_back_to_page, 1)
+
+            // The handle, as a screen reader moves it, then as a finger does
+            val handle = compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller))
+            handle.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(700f) }
+            waitForPage(700, 1000)
+            waitFor(back)
+            compose.onNodeWithText(back).performClick()
+            waitForPage(1, 1000)
+            handle.performTouchInput { down(center); moveBy(Offset(0f, 4000f)); up() }
+            waitForPage(1000, 1000)
+            compose.onNodeWithText(back).performClick()
+            waitForPage(1, 1000)
+
+            compose.onNodeWithText(context.getString(R.string.viewer_page_of, 1, 1000)).performClick()
+            waitFor("Chapter 4")
+            compose.onNodeWithText("Chapter 4").performClick()
+            waitForPage(301, 1000)
+
+            compose.onNodeWithText(context.getString(R.string.viewer_page_of, 301, 1000)).performClick()
+            waitFor(context.getString(R.string.viewer_chapters))
+            compose.onNode(hasSetTextAction()).performTextInput("700")
+            compose.onNodeWithText(context.getString(R.string.action_go)).performClick()
+            waitForPage(700, 1000)
+            // Where the search for a place began, not the last stop
+            waitFor(back)
+        }
+    }
+
+    @Test
+    fun `a short PDF has no handle`() {
+        open(pdf("Invoice.pdf")).use {
+            compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).assertDoesNotExist()
         }
     }
 

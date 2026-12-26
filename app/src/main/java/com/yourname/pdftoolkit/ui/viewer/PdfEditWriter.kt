@@ -164,6 +164,28 @@ class PdfEditWriter(
         opaque(cs)
         val left = item.x * geometry.width
         val top = geometry.height - item.y * geometry.height
+        if (item.isStamp) {
+            val letter = item.fontSizePt
+            val width = STAMP_FONT.getStringWidth(item.text) / 1000f * letter + 2 * StampFrame.SIDE * letter
+            val line = StampFrame.LINE * letter
+            cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
+                strokingAlphaConstant = 1f
+                blendMode = BlendMode.NORMAL
+            })
+            cs.setStrokingColor(item.color.red, item.color.green, item.color.blue)
+            cs.setLineWidth(line)
+            cs.setLineJoinStyle(1)
+            cs.addRect(left + line / 2, top - StampFrame.HEIGHT * letter + line / 2, width - line, StampFrame.HEIGHT * letter - line)
+            cs.stroke()
+            cs.setNonStrokingColor(item.color.red, item.color.green, item.color.blue)
+            cs.beginText()
+            cs.setFont(STAMP_FONT, letter)
+            // Capitals are about 0.72 of the letter size, so this centres them in the frame.
+            cs.newLineAtOffset(left + StampFrame.SIDE * letter, top - letter * (StampFrame.HEIGHT + 0.72f) / 2)
+            cs.showText(item.text)
+            cs.endText()
+            return
+        }
         item.text.split("\n").forEachIndexed { row, line ->
             if (line.isBlank()) return@forEachIndexed
             val baseline = top - item.fontSizePt - row * item.fontSizePt * LINE_SPACING
@@ -273,6 +295,20 @@ class PdfEditWriter(
         edits.texts.filter { it.pageIndex == index }.forEach { item ->
             type.color = item.color.toArgb()
             type.textSize = item.fontSizePt * w / geometry.width
+            type.isFakeBoldText = item.isStamp
+            if (item.isStamp) {
+                val letter = type.textSize
+                val left = item.x * w
+                val top = item.y * h
+                val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    color = type.color
+                    strokeWidth = StampFrame.LINE * letter
+                }
+                canvas.drawRect(left, top, left + type.measureText(item.text) + 2 * StampFrame.SIDE * letter, top + StampFrame.HEIGHT * letter, frame)
+                canvas.drawText(item.text, left + StampFrame.SIDE * letter, top + letter * (StampFrame.HEIGHT + 0.72f) / 2, type)
+                return@forEach
+            }
             item.text.split("\n").forEachIndexed { row, line ->
                 canvas.drawText(line, item.x * w, item.y * h + type.textSize * (1f + row * LINE_SPACING), type)
             }
@@ -416,6 +452,7 @@ class PdfEditWriter(
         private const val LINE_SPACING = 1.2f
         private const val NOTE_SIZE = 20f
         private val FONT = PDType1Font.HELVETICA
+        private val STAMP_FONT = PDType1Font.HELVETICA_BOLD
         private val PRIVATE_PAGE_KEYS = listOf(
             "Contents", "Resources", "Annots", "Thumb", "PieceInfo", "Metadata", "B", "AA",
             "StructParents", "Tabs", "Group", "BleedBox", "TrimBox", "ArtBox", "LastModified"

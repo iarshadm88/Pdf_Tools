@@ -2,6 +2,7 @@ package com.yourname.pdftoolkit.ui.viewer
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.yourname.pdftoolkit.ui.screens.AnnotationTool
 import com.yourname.pdftoolkit.ui.screens.getAllTools
 import org.junit.Assert.*
 import org.junit.Test
@@ -146,6 +147,58 @@ class ViewerLogicTest {
         val direct = after.pageToShown(30f, 50f)
         assertEquals(direct.x, turned.x, 1e-5f)
         assertEquals(direct.y, turned.y, 1e-5f)
+    }
+
+    // Lines and shapes
+
+    private val words = "pay now".mapIndexed { i, c -> TextChar("$c", PageBox(0.1f + i * 0.02f, 0.30f, 0.12f + i * 0.02f, 0.32f)) }
+
+    @Test
+    fun `a line drawn along words snaps under or through them`() {
+        val under = lineAlongText(AnnotationTool.UNDERLINE, words, 0.11f, 0.15f, 0.325f, 1.4f)!!
+        assertEquals(0.32f, under.from.y, 0.001f)
+        assertEquals(0.10f, under.from.x, 0.001f)
+        assertEquals(0.16f, under.to.x, 0.001f)
+        val through = lineAlongText(AnnotationTool.STRIKETHROUGH, words, 0.11f, 0.15f, 0.325f, 1.4f)!!
+        assertTrue(through.from.y > 0.30f && through.from.y < 0.32f)
+        assertNull("far from any text", lineAlongText(AnnotationTool.UNDERLINE, words, 0.11f, 0.15f, 0.6f, 1.4f))
+    }
+
+    @Test
+    fun `shapes fill the dragged area`() {
+        val from = Offset(10f, 20f)
+        val to = Offset(110f, 80f)
+        listOf(AnnotationTool.RECTANGLE, AnnotationTool.CIRCLE).forEach { tool ->
+            val points = shapePoints(tool, from, to, 3f)
+            assertEquals(10f, points.minOf { it.x }, 0.01f)
+            assertEquals(110f, points.maxOf { it.x }, 0.01f)
+            assertEquals(20f, points.minOf { it.y }, 0.01f)
+            assertEquals(80f, points.maxOf { it.y }, 0.01f)
+            assertEquals(0f, (points.first() - points.last()).getDistance(), 0.01f)
+        }
+        assertEquals(to, shapePoints(AnnotationTool.ARROW, from, to, 3f)[1])
+    }
+
+    @Test
+    fun `the eraser finds the middle of a line, not only its ends`() {
+        val line = listOf(Offset(0.1f, 0.5f), Offset(0.9f, 0.5f))
+        assertEquals(0.01f, distanceToLine(Offset(0.5f, 0.51f), line), 0.0001f)
+        assertEquals(0.1f, distanceToLine(Offset(1f, 0.5f), line), 0.0001f)
+    }
+
+    @Test
+    fun `the handle covers the first and the last page`() {
+        assertEquals(0f, pageAt(-1f, 1000), 0f)
+        assertEquals(999f, pageAt(2f, 1000), 0f)
+        assertEquals(499.5f, pageAt(0.5f, 1000), 0.01f)
+    }
+
+    @Test
+    fun `the chapter of a page is the last one that started`() {
+        val chapters = listOf(Chapter("One", 2, 0), Chapter("One, part two", 5, 1), Chapter("Two", 9, 0))
+        assertNull(Chapters.at(chapters, 0))
+        assertEquals("One, part two", Chapters.at(chapters, 8)?.title)
+        assertEquals("Two", Chapters.at(chapters, 50)?.title)
     }
 
     // One shared tool list

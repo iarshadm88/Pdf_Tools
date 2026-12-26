@@ -110,6 +110,17 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 
 
+/** The highlighter's yellow is the starting colour, and unreadable as text on white. */
+internal val HighlighterYellow = Color(0xFFFFEE00)
+
+/** These are placed with a tap; the others are drawn. */
+private val TAP_TOOLS = setOf(AnnotationTool.NOTE, AnnotationTool.TEXT, AnnotationTool.IMAGE, AnnotationTool.STAMP)
+
+private fun straightened(stroke: List<Offset>): List<Offset> {
+    val y = stroke.map { it.y }.average().toFloat()
+    return listOf(Offset(stroke.minOf { it.x }, y), Offset(stroke.maxOf { it.x }, y))
+}
+
 private class Place { var at: LayoutCoordinates? = null }
 
 /** A sharper picture of part of a page. The edges are fractions of the page. */
@@ -377,9 +388,12 @@ internal fun PdfPageWithAnnotations(
                     end = selectEndCharIndex,
                     onChange = { start, end -> onSelectionChange(pageIndex, start, end) },
                     onClear = { onSelectionChange(-1, -1, -1) },
-                    onHighlight = { lines ->
+                    onMark = { lines, tool ->
                         val aspect = size.height.toFloat() / size.width
-                        lines.forEach { line ->
+                        val ink = if (selectedColor == HighlighterYellow) LineRed else selectedColor
+                        if (tool in TEXT_LINES) lines.map { lineOn(tool, it, aspect) }.forEach {
+                            viewModel.addAnnotation(AnnotationStroke(pageIndex, tool, ink, listOf(it.from, it.to), it.width))
+                        } else lines.forEach { line ->
                             val middle = (line.top + line.bottom) / 2f
                             viewModel.addAnnotation(
                                 AnnotationStroke(
@@ -413,7 +427,7 @@ internal fun PdfPageWithAnnotations(
                             if (isEditMode && selectedTool != AnnotationTool.NONE) {
                                 Modifier.pointerInput(isEditMode, selectedTool, selectedColor, highlighterWidth, markerWidth, eraserWidth) {
                                     if (!isEditMode || selectedTool == AnnotationTool.NONE) return@pointerInput
-                                    if (selectedTool == AnnotationTool.NOTE || selectedTool == AnnotationTool.TEXT || selectedTool == AnnotationTool.IMAGE) return@pointerInput
+                                    if (selectedTool in TAP_TOOLS) return@pointerInput
 
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -490,6 +504,25 @@ internal fun PdfPageWithAnnotations(
                                                 else -> markerWidth
                                             }
 
+                                            if (selectedTool in TEXT_LINES) {
+                                                val (from, to) = straightened(localStroke)
+                                                val width = size.width.toFloat()
+                                                val height = size.height.toFloat()
+                                                scope.launch {
+                                                    val line = lineAlongText(
+                                                        selectedTool, viewModel.getPageText(pageIndex)?.chars.orEmpty(),
+                                                        from.x / width, to.x / width, from.y / height, height / width
+                                                    ) ?: TextLine(
+                                                        Offset(from.x / width, from.y / height), Offset(to.x / width, to.y / height), 2.5f / 400f
+                                                    )
+                                                    onAddAnnotation(
+                                                        AnnotationStroke(pageIndex, selectedTool, selectedColor, listOf(line.from, line.to), line.width)
+                                                    )
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                                return@awaitEachGesture
+                                            }
+
                                             // For highlighter: snap to a clean horizontal rectangle
                                             val finalPoints = if (selectedTool == AnnotationTool.HIGHLIGHTER && localStroke.size >= 2) {
                                                 val minX = localStroke.minOf { it.x }
@@ -497,6 +530,8 @@ internal fun PdfPageWithAnnotations(
                                                 val avgY = localStroke.map { it.y }.average().toFloat()
                                                 // Create a straight horizontal line at the average Y
                                                 listOf(Offset(minX, avgY), Offset(maxX, avgY))
+                                            } else if (selectedTool in SHAPES) {
+                                                shapePoints(selectedTool, localStroke.first(), localStroke.last(), markerWidth)
                                             } else {
                                                 localStroke.toList()
                                             }
@@ -582,13 +617,16 @@ internal fun PdfPageWithAnnotations(
                             size = Size(w, h)
                         )
                     } else if (currentStroke.isNotEmpty() && selectedTool != AnnotationTool.ERASER &&
-                        selectedTool != AnnotationTool.NOTE && selectedTool != AnnotationTool.TEXT && selectedTool != AnnotationTool.IMAGE
+                        selectedTool !in TAP_TOOLS
                     ) {
+                        val live = when (selectedTool) {
+                            in SHAPES -> shapePoints(selectedTool, currentStroke.first(), currentStroke.last(), markerWidth)
+                            in TEXT_LINES -> straightened(currentStroke)
+                            else -> currentStroke
+                        }
                         val path = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(currentStroke.first().x, currentStroke.first().y)
-                            for (i in 1 until currentStroke.size) {
-                                lineTo(currentStroke[i].x, currentStroke[i].y)
-                            }
+                            moveTo(live.first().x, live.first().y)
+                            for (i in 1 until live.size) lineTo(live[i].x, live[i].y)
                         }
                         val rawStrokeWidth = when (selectedTool) {
                             AnnotationTool.HIGHLIGHTER -> highlighterWidth
@@ -613,7 +651,7 @@ internal fun PdfPageWithAnnotations(
                     }
                 }
             }
-            if (isEditMode && (selectedTool == AnnotationTool.NOTE || selectedTool == AnnotationTool.TEXT || selectedTool == AnnotationTool.IMAGE) && bitmap != null) {
+            if (isEditMode && selectedTool in TAP_TOOLS && bitmap != null) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -625,7 +663,7 @@ internal fun PdfPageWithAnnotations(
                                         val ny = (offset.y / size.height).coerceIn(0f, 1f)
                                         when (selectedTool) {
                                             AnnotationTool.NOTE -> onAddNoteTap(nx, ny)
-                                            AnnotationTool.TEXT -> onAddTextTap(nx, ny)
+                                            AnnotationTool.TEXT, AnnotationTool.STAMP -> onAddTextTap(nx, ny)
                                             AnnotationTool.IMAGE -> onAddImageTap(nx, ny)
                                             else -> {}
                                         }
@@ -663,6 +701,21 @@ internal fun PdfPageWithAnnotations(
             }
             if (pageTextOverlays.isNotEmpty() && size.width > 0 && size.height > 0) {
                 pageTextOverlays.forEach { txt ->
+                    if (txt.isStamp) {
+                        val letter = txt.fontSizePt * size.width / (pageSize?.width ?: 595f)
+                        with(LocalDensity.current) {
+                            Text(
+                                txt.text, color = txt.color, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                fontSize = letter.toSp(), lineHeight = letter.toSp(), maxLines = 1, softWrap = false,
+                                modifier = Modifier
+                                    .offset { IntOffset((txt.x * size.width).roundToInt(), (txt.y * size.height).roundToInt()) }
+                                    .border((letter * StampFrame.LINE).toDp(), txt.color, RoundedCornerShape((letter * 0.2f).toDp()))
+                                    .clickable(enabled = isEditMode) { onEditTextOverlay(txt) }
+                                    .padding(horizontal = (letter * StampFrame.SIDE).toDp(), vertical = (letter * StampFrame.TOP).toDp())
+                            )
+                        }
+                        return@forEach
+                    }
                     Text(
                         text = txt.text,
                         color = txt.color,
