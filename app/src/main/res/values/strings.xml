@@ -870,7 +870,7 @@ Saved to: %1$s</string>
     <string name="scan_colours">Colours</string>
     <string name="scan_colour">Colour</string>
     <string name="scan_grey">Grey</string>
-    <string name="scan_bw">Black and white</string>
+    <string name="scan_bw">B&amp;W</string>
     <string name="scan_bw_auto">Choose what is black by itself</string>
     <string name="scan_contrast">More contrast</string>
     <string name="scan_contrast_hint">For photos. Pages from Google\'s scanner are clean already.</string>

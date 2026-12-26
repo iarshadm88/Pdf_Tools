@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Google's libraries bring along a sender of usage statistics, and the internet permission for it.
+    Folix works with people's documents and has no business online, so both stay out. Without the
+    first, the libraries find nowhere to send to and drop what they would have sent. The scanner and
+    the text recognition work on the phone and do not need either.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <application>
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
+    </application>
+</manifest>

@@ -103,6 +103,12 @@ class ScanDraftTest {
     }
 
     @Test
+    fun `Folix cannot go online`() {
+        val asked = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions
+        assertFalse(android.Manifest.permission.INTERNET in asked.orEmpty())
+    }
+
+    @Test
     fun `a scan is named after its day`() {
         assertEquals("Scan 26 Dec 2026", ScanToPdfViewModel.defaultName(GregorianCalendar(2026, 11, 26).time))
     }

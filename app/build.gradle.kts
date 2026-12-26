@@ -104,7 +104,8 @@ android {
             // Uses ML Kit for OCR (proprietary but smaller)
             buildConfigField("boolean", "HAS_OCR", "true")
             buildConfigField("boolean", "USE_MLKIT_OCR", "true")
-            buildConfigField("boolean", "HAS_NETWORK_URL_TO_PDF", "true")
+            // No internet: see src/playstore/AndroidManifest.xml
+            buildConfigField("boolean", "HAS_NETWORK_URL_TO_PDF", "false")
             buildConfigField("boolean", "HAS_MLKIT_SCANNER", "true")
         }
         

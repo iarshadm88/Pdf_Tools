@@ -51,6 +51,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OpenDocumentStore
@@ -525,7 +526,7 @@ private fun ScanPages(
                         .clickable(role = Role.Button) { onSelect(page) }
                         .semantics { contentDescription = label; selected = on },
                     Alignment.Center
-                ) { AsyncImage(page.file, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit) }
+                ) { AsyncImage(ImageRequest.Builder(LocalContext.current).data(page.file).allowHardware(false).build(), null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit) }
                 Text("${index + 1}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
             }
         }
@@ -581,17 +582,17 @@ private fun SaveScan(
     val progress = state.progress
     if (progress != null) {
         OperationProgress(progress / 100f, stringResource(if (state.readingText) R.string.scan_reading else R.string.scan_saving), Modifier.padding(vertical = 24.dp))
-        return@Column
+    } else {
+        FileNameField(state.name, onName)
+        SwitchRow(stringResource(R.string.scan_searchable), stringResource(R.string.scan_searchable_hint), state.settings.searchable) {
+            onSettings(state.settings.copy(searchable = it))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (hasScanner) QuietButton(stringResource(R.string.scan_own_camera), onCamera)
+            QuietButton(stringResource(R.string.scan_from_photos), onGallery)
+        }
+        MainButton(stringResource(R.string.scan_save), onSave)
     }
-    FileNameField(state.name, onName)
-    SwitchRow(stringResource(R.string.scan_searchable), stringResource(R.string.scan_searchable_hint), state.settings.searchable) {
-        onSettings(state.settings.copy(searchable = it))
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (hasScanner) QuietButton(stringResource(R.string.scan_own_camera), onCamera)
-        QuietButton(stringResource(R.string.scan_from_photos), onGallery)
-    }
-    MainButton(stringResource(R.string.scan_save), onSave)
 }
 
 @Composable
