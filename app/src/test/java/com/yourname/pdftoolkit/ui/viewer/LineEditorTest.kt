@@ -221,6 +221,20 @@ class LineEditorTest {
     }
 
     @Test
+    fun `a font nobody knows gets letters of its own kind and weight`() {
+        PDDocument().use { document ->
+            val faces = Face.list(BundledFaces.of(context)("index.tsv"))
+            val chosen = TextFaces(document, BundledFaces.of(context))
+            // Times is a serif of ordinary weight, whatever its widths happen to resemble.
+            val known = mapOf("a" to 0.5f, "b" to 0.556f, "c" to 0.444f, "d" to 0.556f, "e" to 0.444f)
+            val plain = chosen.choose(PDType1Font.TIMES_ROMAN, known)
+            assertEquals(Face.Kind.SERIF, plain.kind)
+            assertEquals(400, plain.weight)
+            assertTrue(faces.size > 300)
+        }
+    }
+
+    @Test
     fun `text in a font that is only named comes in one font after a change`() {
         val after = change(paragraph(PDType1Font.HELVETICA_BOLD, "Flood plain"), "plain", "risk")
         PDDocument.load(after).use { document ->

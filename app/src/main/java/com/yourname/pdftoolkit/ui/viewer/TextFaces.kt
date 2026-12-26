@@ -78,7 +78,9 @@ internal class TextFaces(private val document: PDDocument, private val open: (St
             // The widths decide, and what the PDF says about its font tips the scale.
             if (off > 0.004f) {
                 if (!nameless && face.kind != kind) off += 0.2f
-                if (weight != null) off += abs(face.weight - weight) / 100f * 0.012f
+                // Text that is called neither bold nor light is neither.
+                if (!nameless) off += abs(face.weight - (weight ?: 400)) / 100f * 0.04f
+                if ("slab" !in name && face.names.any { it in SLABS }) off += 0.05f
             }
             if (face.slanted != slanted) off += if (nameless) 0.001f else 0.05f
             if (known.size < 4 && !face.broad) off += 0.02f
@@ -123,6 +125,9 @@ internal class TextFaces(private val document: PDDocument, private val open: (St
     fun finish(used: Collection<PDFont>) = used.distinct().filter { it in loaded.values && it.willBeSubset() }.forEach { it.subset() }
 
     private companion object {
+        /** Serifs like blocks. They stand out next to any other kind. */
+        val SLABS = setOf("robotoslab", "bitter")
+
         /** In this order, as "ExtraBold" is also "Bold". */
         val WEIGHTS = listOf(
             listOf("extrabold", "ultrabold") to 800, listOf("semibold", "semibd", "demibold", "demi") to 600, listOf("black", "heavy") to 900,
