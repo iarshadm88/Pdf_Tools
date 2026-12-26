@@ -5,19 +5,26 @@
 package com.yourname.pdftoolkit.ui.navigation
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +48,7 @@ import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.ui.design.FloatingSurface
 import com.yourname.pdftoolkit.ui.design.LightboxIcons
 import com.yourname.pdftoolkit.ui.design.LightboxMotion
+import com.yourname.pdftoolkit.ui.design.LightboxSheet
 import com.yourname.pdftoolkit.ui.screens.*
 import com.yourname.pdftoolkit.ui.theme.Lightbox
 import com.yourname.pdftoolkit.ui.viewer.ViewerTools
@@ -160,6 +168,8 @@ fun AppNavigation(
         restoreState = true
     }
 
+    var adding by rememberSaveable { mutableStateOf(false) }
+
     Box(modifier.fillMaxSize().background(Lightbox.colors.ground)) {
         NavHost(
             navController = navController,
@@ -254,13 +264,52 @@ fun AppNavigation(
         AnimatedVisibility(
             route in MAIN_ROUTES, Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(LightboxMotion.QUICK)), exit = fadeOut(tween(LightboxMotion.QUICK))
-        ) { MainBar(route, ::showTab, pick) }
+        ) { MainBar(route, ::showTab, { adding = true }, pick) }
+
+        BackHandler(adding) { adding = false }
+        AddSheet(adding, { adding = false }) { toolId ->
+            adding = false
+            useTool(getAllTools().first { it.id == toolId })
+        }
     }
 }
 
-/** Home, Files, Tools, and the one thing people open the app for: a PDF. */
+/** The ways to a PDF: one that exists, or a new one. By the tool that does it. */
+private val WAYS_IN = listOf(
+    Triple("view_pdf", LightboxIcons.Folder, R.string.home_open),
+    Triple("scan_to_pdf", LightboxIcons.Scan, R.string.add_scan),
+    Triple("image_to_pdf", LightboxIcons.Image, R.string.add_photos),
+    Triple("doc_to_pdf", LightboxIcons.Word, R.string.add_word),
+    Triple("merge", LightboxIcons.Merge, R.string.add_merge)
+)
+
+/** What the plus button offers. */
 @Composable
-private fun MainBar(route: String?, onTab: (String) -> Unit, onOpen: () -> Unit) {
+private fun BoxScope.AddSheet(visible: Boolean, onDismiss: () -> Unit, onTool: (String) -> Unit) =
+    LightboxSheet(visible, stringResource(R.string.add_title), onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
+            WAYS_IN.forEach { (tool, icon, name) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button) { onTool(tool) }
+                        .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(48.dp).background(Lightbox.colors.ground, CircleShape), Alignment.Center) {
+                        Icon(icon, null, tint = Lightbox.colors.ink)
+                    }
+                    Text(
+                        stringResource(name), style = MaterialTheme.typography.titleMedium, color = Lightbox.colors.ink,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+            }
+        }
+    }
+
+/** Home, Files, Tools, and the button that brings in a PDF. Holding it goes straight to opening one. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MainBar(route: String?, onTab: (String) -> Unit, onAdd: () -> Unit, onOpen: () -> Unit) {
     Row(
         Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp).widthIn(max = 520.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
@@ -288,10 +337,12 @@ private fun MainBar(route: String?, onTab: (String) -> Unit, onOpen: () -> Unit)
                 }
             }
         }
-        val label = stringResource(R.string.home_open)
+        val label = stringResource(R.string.add_title)
         Box(
             Modifier.size(64.dp).shadow(6.dp, CircleShape).background(Lightbox.colors.accent, CircleShape).clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label },
+                .combinedClickable(
+                    role = Role.Button, onLongClickLabel = stringResource(R.string.home_open), onLongClick = onOpen, onClick = onAdd
+                ).semantics { contentDescription = label },
             contentAlignment = Alignment.Center
         ) { Icon(LightboxIcons.Plus, null, tint = Color.White) }
     }

@@ -299,9 +299,10 @@ class ScreenshotTest {
         val draft = com.yourname.pdftoolkit.ui.scan.ScanDraft(context)
         fun open() = ActivityScenario.launch(MainActivity::class.java).also {
             waitFor(R.string.nav_tab_tools)
-            tap(R.string.nav_tab_tools)
+            compose.onNodeWithContentDescription(context.getString(R.string.add_title)).performClick()
             compose.waitForIdle()
-            tap(R.string.tool_scan_to_pdf)
+            it.shoot("$theme-h0-add")
+            tap(R.string.add_scan)
             compose.waitForIdle()
         }
         // Reading the text needs a real phone, so the walk switches it off.
