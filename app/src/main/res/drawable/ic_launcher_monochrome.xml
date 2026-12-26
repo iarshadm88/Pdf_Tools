@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Folix mark. Same shapes as docs/Folix-icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.04114" android:scaleY="0.04114"
+        android:translateX="23.968" android:translateY="36.722">
+        <path android:fillColor="#FFFFFF" android:pathData="M98,420 A312,312 0 0 1 410,108 C500,108 580,150 640,217 L706,294 L622,393 L545,305 C510,262 462,240 410,240 A180,180 0 0 0 410,600 L410,732 A312,312 0 0 1 98,420 Z" />
+        <group android:pivotX="730" android:pivotY="420" android:rotation="180">
+            <path android:fillColor="#FFFFFF" android:pathData="M98,420 A312,312 0 0 1 410,108 C500,108 580,150 640,217 L706,294 L622,393 L545,305 C510,262 462,240 410,240 A180,180 0 0 0 410,600 L410,732 A312,312 0 0 1 98,420 Z" />
+        </group>
+        <path android:fillColor="#FFFFFF" android:pathData="M195,640 A312,312 0 0 0 410,732 C500,732 590,690 650,622 L905,320 C925,296 950,272 980,254 C1070,192 1170,174 1265,200 A312,312 0 0 0 1050,108 C960,108 870,150 810,218 L555,520 C535,544 510,568 480,586 C390,650 290,666 195,640 Z" />
+    </group>
+</vector>

@@ -263,10 +263,10 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     TextButton(
-                        onClick = { folderInput = "PDF Toolkit" },
+                        onClick = { folderInput = "Folix" },
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text("Reset to default (PDF Toolkit)")
+                        Text("Reset to default (Folix)")
                     }
                 }
             },
@@ -647,7 +647,7 @@ private fun sendFeatureRequest(context: Context, featureText: String) {
             type = "message/rfc822"
             setPackage("com.google.android.gm") // Gmail package
             putExtra(Intent.EXTRA_EMAIL, arrayOf(DEVELOPER_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "[Feature Request] PDF Toolkit")
+            putExtra(Intent.EXTRA_SUBJECT, "[Feature Request] Folix")
             putExtra(Intent.EXTRA_TEXT, emailBody)
         }
         
@@ -690,7 +690,7 @@ private fun sendBugReport(context: Context) {
             type = "message/rfc822"
             setPackage("com.google.android.gm") // Gmail package
             putExtra(Intent.EXTRA_EMAIL, arrayOf(DEVELOPER_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "[Bug Report] PDF Toolkit")
+            putExtra(Intent.EXTRA_SUBJECT, "[Bug Report] Folix")
             putExtra(Intent.EXTRA_TEXT, deviceInfo)
         }
         

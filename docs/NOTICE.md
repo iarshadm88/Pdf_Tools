@@ -13,6 +13,7 @@ This is a modified version of PDF Toolkit by its original contributors
 (https://github.com/Karna14314/Pdf_Tools), used under the Apache License 2.0.
 Changes on the `feature/redesign` branch, from December 2026:
 
+- the app is called Folix here and has a new icon (`docs/Folix-icon.svg`)
 - a new design: palette, type, icons and shared components (`ui/theme`, `ui/design`)
 - a new viewer in its own activity (`ui/viewer`, `ui/ViewerActivity.kt`,
   `ui/navigation/PdfRoutes.kt`), with page rotation, page sharing and redaction that removes text

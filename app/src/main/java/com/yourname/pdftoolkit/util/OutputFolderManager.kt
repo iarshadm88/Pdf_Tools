@@ -16,11 +16,11 @@ import java.io.OutputStream
 
 /**
  * Manages the app's default output folder for saved PDFs and conversions.
- * Creates a "PDF Toolkit" folder in the device's Documents directory.
+ * Creates a "Folix" folder in the device's Documents directory.
  */
 object OutputFolderManager {
     
-    private const val DEFAULT_APP_FOLDER_NAME = "PDF Toolkit"
+    private const val DEFAULT_APP_FOLDER_NAME = "Folix"
     private const val KEY_CUSTOM_SUBFOLDER = "custom_export_subfolder"
 
     fun getExportSubfolderName(context: Context): String {
@@ -184,7 +184,7 @@ object OutputFolderManager {
     
     /**
      * Publish an already-rendered file (e.g. from cache) into the public
-     * Documents/PDF Toolkit folder via MediaStore.
+     * Documents/Folix folder via MediaStore.
      * Works under scoped storage (Android 10+) with no storage permission.
      * Returns the MediaStore content URI and final display name, or null.
      */

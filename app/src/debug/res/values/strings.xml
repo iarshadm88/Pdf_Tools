@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name_test" translatable="false">PDF Toolkit Test</string>
-    <color name="ic_launcher_test_background">#1B3FE0</color>
+    <string name="app_name_test" translatable="false">Folix Test</string>
 </resources>

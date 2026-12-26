@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.util
 
 import android.content.Context
@@ -45,7 +46,7 @@ object FileOpener {
                 flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
             }
             
-            // Create chooser - include our own app so user can view in PDF Toolkit
+            // Create chooser - include our own app so user can view in Folix
             val chooser = Intent.createChooser(intent, "Open PDF with...")
             chooser.flags = Intent.FLAG_ACTIVITY_NEW_TASK
             

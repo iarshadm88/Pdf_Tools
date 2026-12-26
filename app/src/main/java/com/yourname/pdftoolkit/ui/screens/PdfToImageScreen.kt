@@ -174,7 +174,7 @@ fun PdfToImageScreen(
             result.fold(
                 onSuccess = { _ ->
                     resultSuccess = true
-                    resultMessage = "Successfully saved $savedCount images to your gallery (Pictures/PDF Toolkit)"
+                    resultMessage = "Successfully saved $savedCount images to your gallery (Pictures/Folix)"
                     
                     // Record in history with isImageOutput = true
                     HistoryManager.recordSuccess(
@@ -394,7 +394,7 @@ fun PdfToImageScreen(
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = "Images will be saved to your device's gallery (Pictures/PDF Toolkit folder).",
+                                        text = "Images will be saved to your device's gallery (Pictures/Folix folder).",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
                                     )
@@ -559,7 +559,7 @@ private suspend fun saveBitmapToGallery(
             val contentValues = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "$fileName.$extension")
                 put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/PDF Toolkit")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Folix")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             
@@ -582,7 +582,7 @@ private suspend fun saveBitmapToGallery(
             // Legacy storage
             @Suppress("DEPRECATION")
             val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val appDir = File(picturesDir, "PDF Toolkit")
+            val appDir = File(picturesDir, "Folix")
             if (!appDir.exists()) appDir.mkdirs()
             
             val file = File(appDir, "$fileName.$extension")

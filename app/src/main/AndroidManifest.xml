@@ -75,7 +75,7 @@
         <!--
             Documents opened from, or shared by, other apps.
             Its own task (taskAffinity and documentLaunchMode) is what makes Back return to that
-            app: PDF Toolkit's home is never below it, and a second document gets a second task.
+            app: the app's home is never below it, and a second document gets a second task.
             Do not add a launchMode: it would switch documentLaunchMode off.
         -->
         <activity

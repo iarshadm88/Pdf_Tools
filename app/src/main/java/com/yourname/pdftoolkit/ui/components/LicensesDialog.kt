@@ -146,7 +146,7 @@ private fun IntroSection() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "PDF Toolkit is built with open source software",
+                text = "Folix is built with open source software",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -288,13 +288,13 @@ private fun AboutSection() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "About PDF Toolkit",
+                text = "About Folix",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onTertiaryContainer
             )
             Text(
-                text = "PDF Toolkit is also open source and available under the Apache License 2.0.",
+                text = "Folix is a modified version of PDF Toolkit by Karna14314 and contributors, used under the Apache License 2.0. The link leads to the original.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer
             )

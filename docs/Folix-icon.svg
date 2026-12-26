@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048" role="img" aria-label="Folix">
+<title>Folix</title>
+<defs>
+<linearGradient id="left" gradientUnits="userSpaceOnUse" x1="690" y1="300" x2="120" y2="640"><stop offset="0" stop-color="#8E8AF7"/><stop offset="0.35" stop-color="#7F62EE"/><stop offset="0.7" stop-color="#9340F0"/><stop offset="1" stop-color="#A833F5"/></linearGradient>
+<linearGradient id="left-shade" gradientUnits="userSpaceOnUse" x1="660" y1="360" x2="330" y2="160"><stop offset="0" stop-color="#6650EE"/><stop offset="0.55" stop-color="#7450EE" stop-opacity="0.9"/><stop offset="1" stop-color="#8048EC" stop-opacity="0"/></linearGradient>
+<linearGradient id="left-fold" gradientUnits="userSpaceOnUse" x1="300" y1="190" x2="300" y2="645"><stop offset="0" stop-color="#4E1ECB"/><stop offset="0.25" stop-color="#6A2BD6"/><stop offset="0.52" stop-color="#9C48F4"/><stop offset="0.78" stop-color="#6D26D4"/><stop offset="1" stop-color="#5419C4"/></linearGradient>
+<linearGradient id="right" gradientUnits="userSpaceOnUse" x1="690" y1="300" x2="120" y2="640"><stop offset="0" stop-color="#6052EA"/><stop offset="0.35" stop-color="#5F70EE"/><stop offset="0.7" stop-color="#52A0F3"/><stop offset="1" stop-color="#58B6F9"/></linearGradient>
+<linearGradient id="right-light" gradientUnits="userSpaceOnUse" x1="660" y1="360" x2="330" y2="160"><stop offset="0" stop-color="#7478F2"/><stop offset="0.55" stop-color="#6484F1" stop-opacity="0.9"/><stop offset="1" stop-color="#5794F2" stop-opacity="0"/></linearGradient>
+<linearGradient id="right-fold" gradientUnits="userSpaceOnUse" x1="300" y1="190" x2="300" y2="645"><stop offset="0" stop-color="#2F50D2"/><stop offset="0.25" stop-color="#3A6FE0"/><stop offset="0.52" stop-color="#58B0F7"/><stop offset="0.78" stop-color="#3D78E2"/><stop offset="1" stop-color="#3053D3"/></linearGradient>
+<linearGradient id="over" gradientUnits="userSpaceOnUse" x1="230" y1="700" x2="1230" y2="140"><stop offset="0" stop-color="#A82EF5"/><stop offset="0.25" stop-color="#9638F0"/><stop offset="0.46" stop-color="#7A4BEC"/><stop offset="0.56" stop-color="#5F68EC"/><stop offset="0.72" stop-color="#4F92F1"/><stop offset="1" stop-color="#57B4F8"/></linearGradient>
+<linearGradient id="over-light" gradientUnits="userSpaceOnUse" x1="330" y1="670" x2="1080" y2="140"><stop offset="0" stop-color="#A53CF4" stop-opacity="0"/><stop offset="0.22" stop-color="#A25CF4"/><stop offset="0.5" stop-color="#9A92F6"/><stop offset="0.72" stop-color="#72A6F6"/><stop offset="1" stop-color="#58B2F8" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="2048" height="2048" rx="460" fill="#09051C"/>
+<g transform="translate(1024 1024) scale(1.1990) translate(-730 -420)">
+<path fill="url(#left)" d="M98,420 A312,312 0 0 1 410,108 C500,108 580,150 640,217 L706,294 L622,393 L545,305 C510,262 462,240 410,240 A180,180 0 0 0 410,600 L410,732 A312,312 0 0 1 98,420 Z"/>
+<path fill="url(#left-shade)" d="M300,152 C420,132 505,168 567,232 L664,343 L622,393 L545,305 C526,282 503,264 480,254 C420,212 360,190 300,186 Z"/>
+<path fill="url(#left-fold)" d="M195,200 C290,172 390,192 480,254 A180,180 0 1 0 480,586 C390,650 290,666 195,640 C160,500 160,340 195,200 Z"/>
+<path fill="url(#right)" transform="rotate(180 730 420)" d="M98,420 A312,312 0 0 1 410,108 C500,108 580,150 640,217 L706,294 L622,393 L545,305 C510,262 462,240 410,240 A180,180 0 0 0 410,600 L410,732 A312,312 0 0 1 98,420 Z"/>
+<path fill="url(#right-light)" transform="rotate(180 730 420)" d="M300,152 C420,132 505,168 567,232 L664,343 L622,393 L545,305 C526,282 503,264 480,254 C420,212 360,190 300,186 Z"/>
+<path fill="url(#right-fold)" transform="rotate(180 730 420)" d="M195,200 C290,172 390,192 480,254 A180,180 0 1 0 480,586 C390,650 290,666 195,640 C160,500 160,340 195,200 Z"/>
+<path fill="url(#over)" d="M195,640 A312,312 0 0 0 410,732 C500,732 590,690 650,622 L905,320 C925,296 950,272 980,254 C1070,192 1170,174 1265,200 A312,312 0 0 0 1050,108 C960,108 870,150 810,218 L555,520 C535,544 510,568 480,586 C390,650 290,666 195,640 Z"/>
+<path fill="url(#over-light)" d="M300,650 C420,678 520,650 607,562 L857,269 C915,200 990,160 1100,152 L1050,108 C960,108 870,150 810,218 L555,520 C535,544 510,568 480,586 C420,626 360,648 300,650 Z"/>
+</g>
+</svg>

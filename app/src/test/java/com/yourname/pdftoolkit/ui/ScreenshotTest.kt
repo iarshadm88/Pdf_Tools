@@ -102,6 +102,19 @@ class ScreenshotTest {
         }
     }
 
+    /** The launcher icon, uncropped: phones show the middle two thirds. */
+    @Test
+    fun icon() {
+        val icon = context.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+        val bitmap = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
+        listOf(icon.background, icon.foreground).forEach {
+            it.setBounds(0, 0, 432, 432)
+            it.draw(Canvas(bitmap))
+        }
+        File(folder!!).mkdirs()
+        File(folder, "icon.small").outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    }
+
     private fun tap(text: Int) = compose.onAllNodesWithText(context.getString(text)).onLast().performClick()
 
     private fun waitFor(text: Int) = compose.waitUntil(20_000) {

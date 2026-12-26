@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui
 
 import android.content.Intent
@@ -24,10 +25,10 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
 
 /**
- * Shows a document that another app opened with, or shared to, PDF Toolkit.
+ * Shows a document that another app opened with, or shared to, Folix.
  *
  * It lives in its own task, apart from [MainActivity]: each document gets one, and finishing
- * it uncovers the app the person came from. PDF Toolkit's home is never underneath, whether
+ * it uncovers the app the person came from. Folix's home is never underneath, whether
  * or not it was already open. See the manifest for the launch settings this depends on.
  */
 class ViewerActivity : AppCompatActivity() {
