@@ -1,5 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
@@ -322,14 +324,7 @@ fun OcrScreen(
     
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.ocr_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
-                }
-            )
+            ToolTopBar(stringResource(R.string.ocr_title), onNavigateBack)
         }
     ) { paddingValues ->
         Column(
@@ -834,7 +829,7 @@ fun OcrScreen(
                     when (state.mode) {
                         OcrMode.EXTRACT_TEXT -> viewModel.extractText(context)
                         OcrMode.MAKE_SEARCHABLE -> {
-                            val fileName = "searchable_${System.currentTimeMillis()}.pdf"
+                            val fileName = FileManager.generateOutputFileName("Searchable")
                             saveDocumentLauncher.safeLaunch(fileName, context)
                         }
                     }

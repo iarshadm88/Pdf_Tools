@@ -145,7 +145,7 @@ fun ExtractScreen(
             
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val fileName = FileManager.generateOutputFileName("extracted")
+                    val fileName = FileManager.keepName(selectedFile?.name, "part")
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -188,7 +188,7 @@ fun ExtractScreen(
                     operationType = OperationType.EXTRACT,
                     inputFileName = originalFile.name,
                     outputFileUri = result.third,
-                    outputFileName = "extracted_${originalFile.name}",
+                    outputFileName = originalFile.name,
                     details = "Extracted ${pagesList.size} pages"
                 )
             } else if (!resultSuccess) {
@@ -390,7 +390,7 @@ fun ExtractScreen(
                             text = "Extract ${selectedPages.size} Pages",
                             onClick = {
                                 if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("extracted")
+                                    val fileName = FileManager.keepName(selectedFile?.name, "part")
                                     savePdfLauncher.safeLaunch(fileName, context)
                                 } else {
                                     extractWithDefaultLocation()
@@ -416,10 +416,7 @@ fun ExtractScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = "Open PDF"
+            resultUri = resultUri
         )
     }
 }

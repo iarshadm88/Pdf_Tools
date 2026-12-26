@@ -253,7 +253,7 @@ fun SplitScreen(
                 // Handle single output modes (EXTRACT_RANGE, SPECIFIC_PAGES)
                 val result = withContext(Dispatchers.IO) {
                     try {
-                        val fileName = FileManager.generateOutputFileName("split")
+                        val fileName = FileManager.keepName(selectedFile?.name, "part")
                         val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                         
                         if (outputResult != null) {
@@ -308,7 +308,7 @@ fun SplitScreen(
                         inputFileName = originalFile.name,
                         outputFileUri = result.third.firstOrNull(),
                         outputFileUris = result.third,
-                        outputFileName = "split_${originalFile.name}",
+                        outputFileName = originalFile.name,
                         details = "Extracted pages from PDF"
                     )
                 } else if (!resultSuccess) {
@@ -611,7 +611,7 @@ fun SplitScreen(
                             text = "Split ($pageInfo)",
                             onClick = {
                                 if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("split")
+                                    val fileName = FileManager.keepName(selectedFile?.name, "part")
                                     savePdfLauncher.safeLaunch(fileName, context)
                                 } else {
                                     splitWithDefaultLocation()
@@ -637,21 +637,8 @@ fun SplitScreen(
                 showResult = false
                 resultUris = emptyList()
             },
-            onAction = resultUris.firstOrNull()?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf),
-            currentFileName = resultUris.firstOrNull()?.lastPathSegment,
-            onRename = if (!useCustomLocation && resultUris.size == 1) {
-                { newName ->
-                    resultUris.firstOrNull()?.let { uri ->
-                        OutputFolderManager.renameOutputUri(context, uri, newName)?.let { renamed ->
-                            resultUris = listOf(renamed.contentUri)
-                            resultMessage = resultMessage.replace(uri.lastPathSegment ?: "", renamed.fileName)
-                        }
-                    }
-                }
-            } else null
+            resultUri = resultUris.firstOrNull(),
+            canRename = resultUris.size == 1
         )
     }
     

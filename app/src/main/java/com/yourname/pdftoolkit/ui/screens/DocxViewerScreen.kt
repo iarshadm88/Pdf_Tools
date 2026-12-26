@@ -1,5 +1,7 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.components.SurfaceDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -618,7 +620,7 @@ fun DocxViewerScreen(
     }
 
     if (showExportDoneDialog) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showExportDoneDialog = false },
             icon = {
                 Icon(
@@ -649,7 +651,7 @@ fun DocxViewerScreen(
     }
 
     if (isExporting || isPrinting) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = {},
             confirmButton = {},
             title = {

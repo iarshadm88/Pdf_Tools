@@ -1,5 +1,16 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import com.yourname.pdftoolkit.ui.design.Segments
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yourname.pdftoolkit.ui.components.SurfaceDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -102,7 +113,6 @@ fun SettingsScreen(
     var showFeatureRequestDialog by remember { mutableStateOf(false) }
     var showImageFormatDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-    var showThemeDialog by remember { mutableStateOf(false) }
     var showLanguageScreen by remember { mutableStateOf(false) }
     var showExportFolderDialog by remember { mutableStateOf(false) }
     var showCacheLimitDialog by remember { mutableStateOf(false) }
@@ -134,320 +144,96 @@ fun SettingsScreen(
         return
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            Icons.Default.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
-    ) { paddingValues ->
+    Column(
+        Modifier.fillMaxSize().background(Lightbox.colors.ground), horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ToolTopBar(stringResource(R.string.settings_title), onNavigateBack)
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(vertical = 8.dp)
+            Modifier.widthIn(max = 640.dp).fillMaxSize(),
+            contentPadding = WindowInsets.navigationBars.asPaddingValues().let {
+                PaddingValues(start = 16.dp, end = 16.dp, bottom = it.calculateBottomPadding() + 24.dp)
+            }
         ) {
-            // Quality Settings Section
             item {
-                SettingsSectionHeader(title = stringResource(R.string.settings_section_quality))
+                SettingsSectionHeader(stringResource(R.string.settings_look))
+                Segments(
+                    listOf(
+                        ThemeMode.SYSTEM to stringResource(R.string.settings_auto),
+                        ThemeMode.LIGHT to stringResource(R.string.settings_light),
+                        ThemeMode.DARK to stringResource(R.string.settings_dark),
+                        ThemeMode.AMOLED to stringResource(R.string.settings_black)
+                    ),
+                    currentTheme, { scope.launch { ThemeManager.setThemeMode(context, it) } }
+                )
+                Spacer(Modifier.height(8.dp))
+                SettingsCard {
+                    SettingsRow(
+                        stringResource(R.string.settings_section_language),
+                        LanguageManager.getLanguageDisplayName(currentLanguage)
+                    ) { showLanguageScreen = true }
+                }
             }
-            
-            // Default Compression Quality
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.HighQuality,
-                                contentDescription = stringResource(R.string.cd_compression_quality),
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_compression_quality),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${compressionQuality}% - ${getQualityDescription(compressionQuality)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Slider(
-                        value = compressionQuality.toFloat(),
-                        onValueChange = { 
-                            compressionQuality = it.toInt()
-                        },
-                        onValueChangeFinished = {
-                            SettingsPreferences.setCompressionQuality(context, compressionQuality)
-                        },
-                        valueRange = 30f..100f,
-                        steps = 6,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-                    
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                SettingsSectionHeader(stringResource(R.string.settings_new_files))
+                SettingsCard {
+                    SettingsRow(stringResource(R.string.settings_save_in), "Documents/$exportSubfolder") { showExportFolderDialog = true }
+                    SettingsRow(stringResource(R.string.settings_image_format), defaultImageFormat.displayName) { showImageFormatDialog = true }
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        Text(stringResource(R.string.settings_compression_quality), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = stringResource(R.string.compress_smaller_file),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            "${compressionQuality}%, ${getQualityDescription(compressionQuality)}",
+                            style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
                         )
-                        Text(
-                            text = stringResource(R.string.compress_better_quality),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Slider(
+                            value = compressionQuality.toFloat(),
+                            onValueChange = { compressionQuality = it.toInt() },
+                            onValueChangeFinished = { SettingsPreferences.setCompressionQuality(context, compressionQuality) },
+                            valueRange = 30f..100f,
+                            steps = 6,
+                            colors = SliderDefaults.colors(inactiveTrackColor = Lightbox.colors.outline.copy(alpha = 0.3f))
                         )
-                    }
-                }
-            }
-            
-            // Default Image Format
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_image_format),
-                    subtitle = defaultImageFormat.displayName,
-                    icon = Icons.Default.Image,
-                    onClick = { showImageFormatDialog = true }
-                )
-            }
-            
-            // Appearance Section
-            item {
-                SettingsSectionHeader(title = stringResource(R.string.settings_section_appearance))
-            }
-            
-            // Theme Mode
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_theme_mode),
-                    subtitle = currentTheme.displayName,
-                    icon = Icons.Default.Palette,
-                    onClick = { showThemeDialog = true }
-                )
-            }
-            
-            // Language Section
-            item {
-                SettingsSectionHeader(title = stringResource(R.string.settings_section_language))
-            }
-            
-            // Language Selector
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_select_language),
-                    subtitle = LanguageManager.getLanguageDisplayName(currentLanguage),
-                    icon = Icons.Default.Language,
-                    onClick = { showLanguageScreen = true }
-                )
-            }
-            
-            // Storage Section
-            item {
-                SettingsSectionHeader(title = stringResource(R.string.settings_section_storage))
-            }
-
-            item {
-                SettingsItem(
-                    title = "Default Export Folder",
-                    subtitle = "Documents/$exportSubfolder",
-                    icon = Icons.Default.FolderOpen,
-                    onClick = { showExportFolderDialog = true }
-                )
-            }
-
-            item {
-                SettingsItem(
-                    title = "Cache Size Limit",
-                    subtitle = "${cacheLimitMb} MB",
-                    icon = Icons.Default.DataUsage,
-                    onClick = { showCacheLimitDialog = true }
-                )
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_cache_size),
-                    subtitle = cacheSize,
-                    icon = Icons.Default.Storage,
-                    onClick = { showClearCacheDialog = true }
-                ) {
-                    if (isClearing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        TextButton(onClick = { showClearCacheDialog = true }) {
-                            Text(stringResource(R.string.action_clear))
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.compress_smaller_file), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+                            Text(stringResource(R.string.compress_better_quality), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
                         }
                     }
                 }
             }
-            
-            // Support Section
             item {
-                SettingsSectionHeader(title = stringResource(R.string.settings_section_support))
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_request_feature),
-                    subtitle = stringResource(R.string.settings_request_feature_subtitle),
-                    icon = Icons.Default.Lightbulb,
-                    onClick = { showFeatureRequestDialog = true }
-                )
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_report_bug),
-                    subtitle = stringResource(R.string.settings_report_bug_subtitle),
-                    icon = Icons.Default.BugReport,
-                    onClick = {
-                        sendBugReport(context)
+                SettingsSectionHeader(stringResource(R.string.settings_section_storage))
+                SettingsCard {
+                    SettingsRow(stringResource(R.string.settings_cache_size), cacheSize, action = stringResource(R.string.action_clear), busy = isClearing) {
+                        showClearCacheDialog = true
                     }
-                )
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_rate_app),
-                    subtitle = stringResource(R.string.settings_rate_app_subtitle),
-                    icon = Icons.Default.Star,
-                    onClick = {
-                        openPlayStore(context)
-                    }
-                )
-            }
-            
-            // About Section
-            item {
-                SettingsSectionHeader(title = stringResource(R.string.settings_section_about))
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_version),
-                    subtitle = "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    icon = Icons.Default.Info,
-                    onClick = { showAboutDialog = true }
-                )
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_privacy_policy),
-                    subtitle = stringResource(R.string.settings_privacy_policy_subtitle),
-                    icon = Icons.Default.PrivacyTip,
-                    onClick = {
-                        openPrivacyPolicy(context)
-                    }
-                )
-            }
-            
-            item {
-                SettingsItem(
-                    title = stringResource(R.string.settings_licenses),
-                    subtitle = stringResource(R.string.settings_licenses_subtitle),
-                    icon = Icons.Default.Description,
-                    onClick = {
-                        showLicensesDialog = true
-                    }
-                )
-            }
-            
-            // App Info Footer
-            item {
-                Spacer(modifier = Modifier.height(32.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.PictureAsPdf,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .size(32.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.settings_app_name),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_made_with_love),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.settings_copyright),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    SettingsRow(
+                        stringResource(R.string.settings_keep_at_most), stringResource(R.string.settings_size_mb, cacheLimitMb.toInt())
+                    ) { showCacheLimitDialog = true }
                 }
             }
-            
-            // Bottom spacing for navigation
             item {
-                Spacer(modifier = Modifier.height(80.dp))
+                SettingsSectionHeader(stringResource(R.string.settings_help))
+                SettingsCard {
+                    SettingsRow(stringResource(R.string.settings_request_feature)) { showFeatureRequestDialog = true }
+                    SettingsRow(stringResource(R.string.settings_report_bug)) { sendBugReport(context) }
+                    SettingsRow(stringResource(R.string.settings_rate_app)) { openPlayStore(context) }
+                }
+            }
+            item {
+                SettingsSectionHeader(stringResource(R.string.settings_section_about))
+                SettingsCard {
+                    SettingsRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) { showAboutDialog = true }
+                    SettingsRow(stringResource(R.string.settings_privacy_policy)) { openPrivacyPolicy(context) }
+                    SettingsRow(stringResource(R.string.settings_licenses)) { showLicensesDialog = true }
+                }
+                Text(
+                    stringResource(R.string.settings_made_with_love) + "\n" + stringResource(R.string.settings_copyright),
+                    style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 28.dp)
+                )
             }
         }
     }
-    
+
     // Licenses Dialog
     if (showLicensesDialog) {
         LicensesDialog(
@@ -455,69 +241,10 @@ fun SettingsScreen(
         )
     }
     
-    // Theme Selection Dialog
-    if (showThemeDialog) {
-        AlertDialog(
-            onDismissRequest = { showThemeDialog = false },
-            icon = { Icon(Icons.Default.Palette, contentDescription = null) },
-            title = { Text(stringResource(R.string.settings_theme_mode)) },
-            text = {
-                Column {
-                    ThemeMode.entries.forEach { theme ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch {
-                                        ThemeManager.setThemeMode(context, theme)
-                                    }
-                                    showThemeDialog = false
-                                }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = currentTheme == theme,
-                                onClick = {
-                                    scope.launch {
-                                        ThemeManager.setThemeMode(context, theme)
-                                    }
-                                    showThemeDialog = false
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = theme.displayName,
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                                Text(
-                                    text = when (theme) {
-                                        ThemeMode.LIGHT -> "Always use light theme"
-                                        ThemeMode.DARK -> "Always use dark theme"
-                                        ThemeMode.AMOLED -> "Pure black theme for OLED screens"
-                                        ThemeMode.SYSTEM -> "Follow system settings"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemeDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-    
     // Default Export Folder Dialog
     if (showExportFolderDialog) {
         var folderInput by remember(showExportFolderDialog) { mutableStateOf(exportSubfolder) }
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showExportFolderDialog = false },
             icon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
             title = { Text("Default Export Folder") },
@@ -565,7 +292,7 @@ fun SettingsScreen(
     // Cache Size Limit Dialog
     if (showCacheLimitDialog) {
         val options = listOf(50L, 100L, 250L, 500L)
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showCacheLimitDialog = false },
             icon = { Icon(Icons.Default.DataUsage, contentDescription = null) },
             title = { Text("Cache Size Limit") },
@@ -606,7 +333,7 @@ fun SettingsScreen(
 
     // Image Format Selection Dialog
     if (showImageFormatDialog) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showImageFormatDialog = false },
             icon = { Icon(Icons.Default.Image, contentDescription = null) },
             title = { Text(stringResource(R.string.settings_image_format)) },
@@ -666,7 +393,7 @@ fun SettingsScreen(
     
     // Clear Cache Dialog
     if (showClearCacheDialog) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showClearCacheDialog = false },
             icon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
             title = { Text(stringResource(R.string.settings_clear_cache)) },
@@ -701,7 +428,7 @@ fun SettingsScreen(
     
     // About Dialog
     if (showAboutDialog) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showAboutDialog = false },
             icon = { Icon(Icons.Default.Info, contentDescription = null) },
             title = { Text(stringResource(R.string.settings_about_title)) },
@@ -780,78 +507,36 @@ private fun getQualityDescription(quality: Int): String {
 }
 
 @Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+private fun SettingsSectionHeader(title: String) = Text(
+    title, style = MaterialTheme.typography.titleSmall, color = Lightbox.colors.ink,
+    modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp).semantics { heading() }
+)
+
+@Composable
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(
+    LocalContentColor provides Lightbox.colors.ink
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Lightbox.colors.surface).padding(vertical = 6.dp),
+        content = content
     )
 }
 
 @Composable
-private fun SettingsItem(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    trailing: @Composable (() -> Unit)? = null
+private fun SettingsRow(title: String, value: String? = null, action: String? = null, busy: Boolean = false, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            
-            if (trailing != null) {
-                trailing()
-            } else {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+    if (value != null) Text(
+        value, style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted, textAlign = TextAlign.End,
+        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)
+    )
+    when {
+        busy -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        action != null -> Text(action, style = MaterialTheme.typography.labelLarge)
+        else -> Icon(LightboxIcons.Next, null, Modifier.size(20.dp), tint = Lightbox.colors.muted)
     }
 }
 
@@ -865,7 +550,7 @@ private fun FeatureRequestDialog(
     var category by remember { mutableStateOf("Feature") }
     var showCategoryMenu by remember { mutableStateOf(false) }
     
-    AlertDialog(
+    SurfaceDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Lightbulb, contentDescription = null) },
         title = { Text(stringResource(R.string.feature_request_title)) },

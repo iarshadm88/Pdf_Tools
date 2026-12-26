@@ -149,7 +149,7 @@ fun UnlockScreen(
                 try {
                     val file = selectedFile!!
                     val baseName = file.name.removeSuffix(".pdf")
-                    val fileName = "${baseName}_unlocked.pdf"
+                    val fileName = "${baseName}.pdf"
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -439,7 +439,7 @@ fun UnlockScreen(
                             onClick = {
                                 if (useCustomLocation) {
                                     val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                    saveFileLauncher.safeLaunch("${baseName}_unlocked.pdf", context)
+                                    saveFileLauncher.safeLaunch("${baseName}.pdf", context)
                                 } else {
                                     unlockWithDefaultLocation()
                                 }
@@ -464,10 +464,7 @@ fun UnlockScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = "Open PDF"
+            resultUri = resultUri
         )
     }
 }

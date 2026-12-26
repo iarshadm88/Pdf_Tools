@@ -26,6 +26,16 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import android.app.Activity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.rememberNavController
+import com.yourname.pdftoolkit.ui.navigation.Screen
+import com.yourname.pdftoolkit.ui.navigation.pdfToolScreens
+import com.yourname.pdftoolkit.ui.navigation.toolRoute
+import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /** Pictures of the real screens, for looking at. Runs only when SCREENSHOTS names a folder. */
@@ -73,12 +83,12 @@ class ScreenshotTest {
         Uri.fromFile(file)
     }
 
-    private fun ActivityScenario<ViewerActivity>.shoot(name: String) {
+    private fun <A : Activity> ActivityScenario<A>.shoot(name: String, dialog: Boolean = false) {
         compose.waitForIdle()
         Thread.sleep(400)
         compose.waitForIdle()
         onActivity { activity ->
-            val view = activity.window.decorView
+            val view = if (dialog) ShadowDialog.getLatestDialog().window!!.decorView else activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             File(folder!!).mkdirs()
@@ -124,6 +134,53 @@ class ScreenshotTest {
             app.shoot("$theme-6-tools")
             tap(R.string.tool_compress_pdf)
             app.shoot("$theme-7-compress")
+            try {
+                tap(R.string.tool_compress_pdf)
+                waitFor(R.string.result_save_to)
+                Thread.sleep(1500)
+                app.shoot("$theme-8-result", dialog = true)
+            } catch (e: Throwable) {
+                println("No result picture: $e")
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { app ->
+            fun back() {
+                app.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                compose.waitForIdle()
+            }
+            waitFor(R.string.home_keep_reading)
+            Thread.sleep(1500)
+            app.shoot("$theme-a-home")
+            tap(R.string.nav_tab_files)
+            app.shoot("$theme-b-files")
+            tap(R.string.history_title)
+            app.shoot("$theme-c-history")
+            tap(R.string.nav_tab_tools)
+            app.shoot("$theme-d-tools")
+            compose.onAllNodesWithContentDescription(context.getString(R.string.settings_title)).onLast().performClick()
+            app.shoot("$theme-e-settings")
+            back()
+            tap(R.string.tool_merge_pdf)
+            app.shoot("$theme-f-merge")
+        }
+        if (theme == "light") for ((id, screen) in listOf(
+            "split" to Screen.Split, "sign" to Screen.SignPdf, "watermark" to Screen.Watermark, "organize" to Screen.Organize,
+            "reorder" to Screen.Reorder, "ocr" to Screen.Ocr, "lock" to Screen.Security, "crop" to Screen.CropPdf,
+            "rotate" to Screen.Rotate, "extract" to Screen.Extract, "images" to Screen.PdfToImage, "numbers" to Screen.PageNumber
+        )) {
+            ActivityScenario.launch(MainActivity::class.java).use { app ->
+                app.onActivity { activity ->
+                    activity.setContent {
+                        val navController = rememberNavController()
+                        PDFToolkitTheme {
+                            NavHost(navController, toolRoute(screen) + "?uri={uri}") { pdfToolScreens(navController) }
+                        }
+                        LaunchedEffect(Unit) { navController.navigate(toolRoute(screen, pdf())) }
+                    }
+                }
+                Thread.sleep(700)
+                app.shoot("tool-$id")
+            }
         }
     }
 

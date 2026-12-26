@@ -195,7 +195,7 @@ fun RotateScreen(
 
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val fileName = FileManager.generateOutputFileName("rotated")
+                    val fileName = FileManager.keepName(selectedFile?.name)
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
 
                     if (outputResult != null) {
@@ -247,7 +247,7 @@ fun RotateScreen(
                     operationType = OperationType.ROTATE,
                     inputFileName = originalFile.name,
                     outputFileUri = result.third,
-                    outputFileName = "rotated_${originalFile.name}",
+                    outputFileName = originalFile.name,
                     details = "Rotated ${pageRotations.size} pages"
                 )
             } else if (!resultSuccess) {
@@ -556,7 +556,7 @@ fun RotateScreen(
                             text = buttonText,
                             onClick = {
                                 if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("rotated")
+                                    val fileName = FileManager.keepName(selectedFile?.name)
                                     savePdfLauncher.safeLaunch(fileName, context)
                                 } else {
                                     rotateWithDefaultLocation()
@@ -582,10 +582,7 @@ fun RotateScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf)
+            resultUri = resultUri
         )
     }
 }

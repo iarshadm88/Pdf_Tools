@@ -106,7 +106,7 @@ class PrintImpositionViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, exportProgressMessage = "Generating imposed PDF sheets...", errorMessage = null) }
             try {
-                val outName = "Imposed_${state.fileName.ifBlank { "document.pdf" }}"
+                val outName = state.fileName.ifBlank { "document.pdf" }
                 val finalName = if (outName.endsWith(".pdf")) outName else "$outName.pdf"
 
                 val tempOut = File(context.cacheDir, "imposed_temp_${System.currentTimeMillis()}.pdf")

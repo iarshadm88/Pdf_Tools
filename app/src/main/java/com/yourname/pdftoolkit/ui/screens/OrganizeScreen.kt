@@ -70,7 +70,7 @@ fun OrganizeScreen(
                 progress = 0f
                 val baseName = file.name.removeSuffix(".pdf")
                 val outputResult = withContext(Dispatchers.IO) {
-                    OutputFolderManager.createOutputStream(context, "${baseName}_inserted.pdf")
+                    OutputFolderManager.createOutputStream(context, "${baseName}.pdf")
                 }
                 if (outputResult != null) {
                     val res = organizer.insertExternalPdf(
@@ -193,7 +193,7 @@ fun OrganizeScreen(
                 try {
                     val file = selectedFile!!
                     val baseName = file.name.removeSuffix(".pdf")
-                    val suffix = if (isRemoveMode) "_edited" else "_extracted"
+                    val suffix = if (isRemoveMode) "" else " (part)"
                     val fileName = "${baseName}${suffix}.pdf"
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
@@ -346,7 +346,7 @@ fun OrganizeScreen(
                                         progress = 0f
                                         val baseName = file.name.removeSuffix(".pdf")
                                         val outputResult = withContext(Dispatchers.IO) {
-                                            OutputFolderManager.createOutputStream(context, "${baseName}_blank.pdf")
+                                            OutputFolderManager.createOutputStream(context, "${baseName}.pdf")
                                         }
                                         if (outputResult != null) {
                                             val res = organizer.insertBlankPage(
@@ -521,7 +521,7 @@ fun OrganizeScreen(
                             onClick = {
                                 if (useCustomLocation) {
                                     val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                    val suffix = if (isRemoveMode) "_edited" else "_extracted"
+                                    val suffix = if (isRemoveMode) "" else " (part)"
                                     saveFileLauncher.safeLaunch("${baseName}${suffix}.pdf", context)
                                 } else {
                                     organizeWithDefaultLocation()
@@ -547,10 +547,7 @@ fun OrganizeScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf)
+            resultUri = resultUri
         )
     }
 }

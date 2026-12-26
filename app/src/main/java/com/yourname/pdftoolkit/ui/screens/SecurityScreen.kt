@@ -142,7 +142,7 @@ fun SecurityScreen(
                 try {
                     val file = selectedFile!!
                     val baseName = file.name.removeSuffix(".pdf")
-                    val fileName = "${baseName}_protected.pdf"
+                    val fileName = "${baseName}.pdf"
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -423,7 +423,7 @@ fun SecurityScreen(
                             onClick = {
                                 if (useCustomLocation) {
                                     val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                    savePdfLauncher.safeLaunch("${baseName}_protected.pdf", context)
+                                    savePdfLauncher.safeLaunch("${baseName}.pdf", context)
                                 } else {
                                     protectWithDefaultLocation()
                                 }
@@ -448,10 +448,7 @@ fun SecurityScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf)
+            resultUri = resultUri
         )
     }
 }

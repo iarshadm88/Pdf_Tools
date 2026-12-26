@@ -1,4 +1,9 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.ui.components.SurfaceDialog
+import com.yourname.pdftoolkit.ui.components.ActionButton
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -535,14 +540,7 @@ fun ScanToPdfScreen(
     } else {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.tool_scan_to_pdf)) },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                        }
-                    }
-                )
+                ToolTopBar(stringResource(R.string.tool_scan_to_pdf), onNavigateBack)
             }
         ) { paddingValues ->
             Column(
@@ -1012,7 +1010,7 @@ fun ScanToPdfScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                saveCopyLauncher.safeLaunch("scanned_${System.currentTimeMillis()}.pdf", context)
+                                saveCopyLauncher.safeLaunch(FileManager.generateOutputFileName("Scan"), context)
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -1049,18 +1047,14 @@ fun ScanToPdfScreen(
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 // Create PDF Button
-                Button(
-                    onClick = {
-                        val fileName = "scanned_${System.currentTimeMillis()}.pdf"
+                ActionButton(
+                text = stringResource(R.string.scan_create_pdf),
+                onClick = {
+                        val fileName = FileManager.generateOutputFileName("Scan")
                         saveDocumentLauncher.safeLaunch(fileName, context)
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = state.selectedImages.isNotEmpty() && !state.isProcessing
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.scan_create_pdf))
-                }
+                enabled = state.selectedImages.isNotEmpty() && !state.isProcessing
+            )
                 
                 // Reset Button
                 if (state.isComplete) {
@@ -1117,7 +1111,7 @@ private fun PerspectiveCropDialog(
     var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var isApplying by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    SurfaceDialog(
         onDismissRequest = { if (!isApplying) onDismiss() },
         title = { Text("Perspective Crop (4 Corners)") },
         text = {

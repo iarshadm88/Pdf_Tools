@@ -239,6 +239,18 @@ object HistoryManager {
         return getHistory(context).take(limit)
     }
     
+    /** Keeps entries pointing at an output that got a new name. */
+    suspend fun outputRenamed(context: Context, oldUri: String, newUri: String, newName: String) = withContext(Dispatchers.IO) {
+        saveHistory(context, getHistory(context).map { entry ->
+            if (entry.outputFileUri != oldUri && oldUri !in entry.outputFileUris) entry
+            else entry.copy(
+                outputFileUri = if (entry.outputFileUri == oldUri) newUri else entry.outputFileUri,
+                outputFileUris = entry.outputFileUris.map { if (it == oldUri) newUri else it },
+                outputFileName = newName
+            )
+        })
+    }
+
     private fun saveHistory(context: Context, history: List<HistoryEntry>) {
         val jsonArray = JSONArray()
         history.forEach { entry ->

@@ -28,8 +28,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.OperationType
 import com.yourname.pdftoolkit.ui.design.*
 import com.yourname.pdftoolkit.ui.screens.ToolItem
 import com.yourname.pdftoolkit.ui.screens.getAllTools
@@ -46,6 +49,12 @@ internal object ViewerTools {
         R.string.viewer_group_sign to listOf("sign", "fill_forms", "watermark", "page_numbers", "flatten"),
         R.string.viewer_group_protect to listOf("lock", "unlock", "metadata", "repair")
     )
+
+    /** Every tool, for the Tools screen: the ones above, and those that start from something else. */
+    val allGroups: List<Pair<Int, List<String>>> = listOf(
+        R.string.tools_group_read to listOf("view_pdf"),
+        R.string.tools_group_make to listOf("scan_to_pdf", "image_to_pdf", "doc_to_pdf", "html_to_pdf")
+    ) + groups + (R.string.tools_group_pictures to listOf("image_compress", "image_resize", "image_convert", "image_metadata"))
 
     /** These read the PDF or make something else from it, so there is nothing to warn about. */
     val readOnly = setOf("pdf_to_image", "extract_text", "print_studio")
@@ -75,8 +84,50 @@ internal object ViewerTools {
         "unlock" -> LightboxIcons.Unlock
         "metadata" -> LightboxIcons.Info
         "repair" -> LightboxIcons.Repair
+        "view_pdf" -> LightboxIcons.Pages
+        "scan_to_pdf" -> LightboxIcons.Scan
+        "image_to_pdf" -> LightboxIcons.Image
+        "doc_to_pdf" -> LightboxIcons.Word
+        "html_to_pdf" -> LightboxIcons.Web
+        "image_compress" -> LightboxIcons.Compress
+        "image_resize" -> LightboxIcons.Resize
+        "image_convert" -> LightboxIcons.Swap
+        "image_metadata" -> LightboxIcons.Hide
         else -> LightboxIcons.Tools
     }
+
+    fun icon(type: OperationType): ImageVector = icon(
+        when (type) {
+            OperationType.MERGE -> "merge"
+            OperationType.SPLIT -> "split"
+            OperationType.COMPRESS -> "compress"
+            OperationType.CONVERT -> "image_to_pdf"
+            OperationType.PDF_TO_IMAGE -> "pdf_to_image"
+            OperationType.EXTRACT -> "extract"
+            OperationType.ROTATE -> "rotate"
+            OperationType.ADD_PASSWORD -> "lock"
+            OperationType.REMOVE_PASSWORD -> "unlock"
+            OperationType.UNLOCK -> "unlock"
+            OperationType.METADATA -> "metadata"
+            OperationType.PAGE_NUMBER -> "page_numbers"
+            OperationType.ORGANIZE -> "delete_pages"
+            OperationType.REORDER -> "reorder"
+            OperationType.REPAIR -> "repair"
+            OperationType.HTML_TO_PDF -> "html_to_pdf"
+            OperationType.EXTRACT_TEXT -> "extract_text"
+            OperationType.WATERMARK -> "watermark"
+            OperationType.FLATTEN -> "flatten"
+            OperationType.SIGN -> "sign"
+            OperationType.FILL_FORMS -> "fill_forms"
+            OperationType.SCAN_TO_PDF -> "scan_to_pdf"
+            OperationType.OCR -> "ocr"
+            OperationType.IMAGE_TOOLS -> "image_convert"
+            OperationType.OPEN_PDF -> "view_pdf"
+            OperationType.VIEW_DOC -> "doc_to_pdf"
+            OperationType.DOC_TO_PDF -> "doc_to_pdf"
+            else -> ""
+        }
+    )
 
     private const val PREFS = "recent_tools"
     private const val KEY = "ids"
@@ -97,19 +148,42 @@ internal fun BoxScope.ViewerToolsSheet(visible: Boolean, title: String, onDismis
         visible, stringResource(R.string.nav_tab_tools), onDismiss,
         subtitle = stringResource(R.string.viewer_tools_for, title), fullHeight = true, maxWidth = 760.dp
     ) {
+        ToolCatalogue(ViewerTools.groups, Modifier.weight(1f), onTool = onTool)
+    }
+}
+
+/**
+ * Tools to search, keep as favourites and open. The viewer's sheet and the Tools screen both
+ * show this, so they always agree.
+ */
+@Composable
+internal fun ToolCatalogue(
+    groups: List<Pair<Int, List<String>>>,
+    modifier: Modifier = Modifier,
+    showDescriptions: Boolean = false,
+    fieldColor: Color = Lightbox.colors.ground,
+    circleColor: Color = Lightbox.colors.ground,
+    bottomSpace: Dp = 24.dp,
+    besideSearch: @Composable () -> Unit = {},
+    onTool: (ToolItem) -> Unit
+) {
+    Column(modifier) {
         val context = LocalContext.current
         val tools = remember { ViewerTools.byId() }
-        val offered = remember { ViewerTools.groups.flatMap { it.second } }
+        val offered = remember(groups) { groups.flatMap { it.second } }
         var favourites by remember { mutableStateOf(loadFavoriteToolIds(context)) }
         val recent = remember { ViewerTools.recent(context).filter { it in offered } }
         var query by remember { mutableStateOf("") }
         var editing by remember { mutableStateOf(false) }
 
-        SearchField(query, { query = it })
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SearchField(query, { query = it }, stringResource(R.string.viewer_find_tool), Modifier.weight(1f), fieldColor)
+            besideSearch()
+        }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(152.dp),
+            columns = GridCells.Adaptive(if (showDescriptions) 300.dp else 152.dp),
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp)
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = bottomSpace)
         ) {
             val search = query.trim()
             if (search.isNotEmpty()) {
@@ -123,7 +197,7 @@ internal fun BoxScope.ViewerToolsSheet(visible: Boolean, title: String, onDismis
                         style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(6.dp, 24.dp)
                     )
                 }
-                items(found, key = { it.id }) { ToolRow(it, null) { onTool(it) } }
+                items(found, key = { it.id }) { ToolRow(it, null, showDescriptions) { onTool(it) } }
             } else {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
@@ -135,14 +209,14 @@ internal fun BoxScope.ViewerToolsSheet(visible: Boolean, title: String, onDismis
                         if (chosen.isEmpty()) Text(
                             stringResource(R.string.viewer_no_favourites), color = Lightbox.colors.muted,
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 6.dp)
-                        ) else FavouriteRow(chosen, onTool)
+                        ) else FavouriteRow(chosen, circleColor, onTool)
                     }
                 }
                 if (recent.isNotEmpty() && !editing) {
-                    group("recent", R.string.viewer_group_recent, recent.mapNotNull { tools[it] }, null, onTool)
+                    group("recent", R.string.viewer_group_recent, recent.mapNotNull { tools[it] }, null, showDescriptions, onTool)
                 }
-                ViewerTools.groups.forEach { (name, ids) ->
-                    group("$name", name, ids.mapNotNull { tools[it] }, if (editing) favourites else null) { tool ->
+                groups.forEach { (name, ids) ->
+                    group("$name", name, ids.mapNotNull { tools[it] }, if (editing) favourites else null, showDescriptions) { tool ->
                         if (editing) {
                             favourites = if (tool.id in favourites) favourites - tool.id else favourites + tool.id
                             saveFavoriteToolIds(context, favourites)
@@ -155,13 +229,14 @@ internal fun BoxScope.ViewerToolsSheet(visible: Boolean, title: String, onDismis
 }
 
 private fun LazyGridScope.group(
-    key: String, title: Int, tools: List<ToolItem>, favourites: Set<String>?, onTool: (ToolItem) -> Unit
+    key: String, title: Int, tools: List<ToolItem>, favourites: Set<String>?, showDescriptions: Boolean,
+    onTool: (ToolItem) -> Unit
 ) {
     item(key = "title-$key", span = { GridItemSpan(maxLineSpan) }) {
         GroupTitle(stringResource(title), Modifier.padding(top = 16.dp))
     }
     items(tools, key = { "$key-${it.id}" }) { tool ->
-        ToolRow(tool, favourites?.let { tool.id in it }) { onTool(tool) }
+        ToolRow(tool, favourites?.let { tool.id in it }, showDescriptions) { onTool(tool) }
     }
 }
 
@@ -173,7 +248,7 @@ private fun GroupTitle(text: String, modifier: Modifier = Modifier) = Text(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FavouriteRow(tools: List<ToolItem>, onTool: (ToolItem) -> Unit) {
+private fun FavouriteRow(tools: List<ToolItem>, circle: Color, onTool: (ToolItem) -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         tools.forEach { tool ->
             Column(
@@ -181,7 +256,7 @@ private fun FavouriteRow(tools: List<ToolItem>, onTool: (ToolItem) -> Unit) {
                     .clickable(role = Role.Button) { onTool(tool) }.padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(Modifier.size(60.dp).background(Lightbox.colors.ground, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(60.dp).background(circle, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(ViewerTools.icon(tool.id), null)
                 }
                 Text(
@@ -195,7 +270,7 @@ private fun FavouriteRow(tools: List<ToolItem>, onTool: (ToolItem) -> Unit) {
 
 /** [favourite] is null outside editing, when a tap opens the tool. */
 @Composable
-private fun ToolRow(tool: ToolItem, favourite: Boolean?, onClick: () -> Unit) {
+private fun ToolRow(tool: ToolItem, favourite: Boolean?, showDescription: Boolean, onClick: () -> Unit) {
     val press = if (favourite == null) Modifier.clickable(role = Role.Button, onClick = onClick)
     else Modifier.toggleable(favourite, role = Role.Checkbox) { onClick() }
     Row(
@@ -203,34 +278,15 @@ private fun ToolRow(tool: ToolItem, favourite: Boolean?, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(ViewerTools.icon(tool.id), null)
-        Text(
-            tool.getTitle(), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-        )
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(tool.getTitle(), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (showDescription) Text(
+                tool.getDescription(), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted
+            )
+        }
         if (favourite != null) Icon(
             if (favourite) LightboxIcons.Check else LightboxIcons.Star, null,
             tint = if (favourite) Lightbox.colors.accentLine else Lightbox.colors.muted
         )
-    }
-}
-
-@Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit) {
-    val label = stringResource(R.string.viewer_find_tool)
-    Row(
-        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()
-            .background(Lightbox.colors.ground, CircleShape).heightIn(min = 52.dp).padding(start = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(LightboxIcons.Search, null, tint = Lightbox.colors.muted)
-        Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            if (query.isEmpty()) Text(label, style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted)
-            BasicTextField(
-                query, onQuery, singleLine = true, cursorBrush = SolidColor(Lightbox.colors.accentLine),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Lightbox.colors.ink),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
-            )
-        }
-        if (query.isNotEmpty()) LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_clear), { onQuery("") })
     }
 }

@@ -46,8 +46,8 @@ internal fun BoxScope.ViewerShareSheet(
     pageVersions: Map<Int, Int>,
     loadThumbnail: suspend (Int) -> Bitmap?,
     onDismiss: () -> Unit,
-    onShareFile: () -> Unit,
-    onSharePages: (List<Int>) -> Unit
+    onShareFile: (name: String) -> Unit,
+    onSharePages: (pages: List<Int>, name: String) -> Unit
 ) {
     LightboxSheet(visible, stringResource(R.string.action_share), onDismiss) {
         var choice by rememberSaveable(preselected.isEmpty()) {
@@ -55,11 +55,17 @@ internal fun BoxScope.ViewerShareSheet(
         }
         var input by rememberSaveable(preselected) { mutableStateOf(PageRanges.format(preselected.map { it + 1 })) }
         val parsed = remember(input, pageCount) { PageRanges.parse(input, pageCount) }
+        // Null until the person types a name; until then it follows what is chosen.
+        var typedName by rememberSaveable(title) { mutableStateOf<String?>(null) }
         val pages = when (choice) {
             ShareChoice.FILE -> null
             ShareChoice.PAGE -> listOf(page)
             ShareChoice.PAGES -> (parsed as? PageRanges.Result.Pages)?.pages.orEmpty()
         }
+        val suggested = if (pages.isNullOrEmpty()) title else sharedPagesName(
+            title, pages, stringResource(R.string.viewer_name_page), stringResource(R.string.viewer_name_pages)
+        ).removeSuffix(".pdf")
+        val name = typedName ?: suggested
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             ChoiceRow(
                 stringResource(R.string.viewer_share_whole), choice == ShareChoice.FILE, { choice = ShareChoice.FILE },
@@ -133,21 +139,14 @@ internal fun BoxScope.ViewerShareSheet(
                     }
                 }
             }
-            if (!pages.isNullOrEmpty()) Text(
-                stringResource(
-                    R.string.viewer_share_name_hint,
-                    sharedPagesName(title, pages, stringResource(R.string.viewer_name_page), stringResource(R.string.viewer_name_pages))
-                ),
-                style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
-            ) else Spacer(Modifier.height(12.dp))
+            FileNameField(name, { typedName = it }, Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 14.dp))
         }
         MainButton(
             when {
                 pages == null -> stringResource(R.string.viewer_share_file_button)
                 else -> pluralStringResource(R.plurals.viewer_share_pages_button, pages.size, pages.size)
             },
-            { if (pages == null) onShareFile() else onSharePages(pages) },
+            { "${name.trim().ifEmpty { suggested }}.pdf".let { if (pages == null) onShareFile(it) else onSharePages(pages, it) } },
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             enabled = pages == null || pages.isNotEmpty()
         )

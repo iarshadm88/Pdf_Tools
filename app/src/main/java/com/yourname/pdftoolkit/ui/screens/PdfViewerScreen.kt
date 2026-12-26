@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yourname.pdftoolkit.ui.components.ResultDialog
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.data.OpenDocumentStore
@@ -262,7 +263,7 @@ fun PdfViewerScreen(
     }
     fun saveCopy(thenLeave: Boolean = false) = afterWarnings(changes = true, drops = true) {
         leaveAfterSaving = thenLeave
-        saveLauncher.safeLaunch("$title ${context.getString(R.string.viewer_suffix_edited)}.pdf", context)
+        saveLauncher.safeLaunch("$title.pdf", context)
     }
     LaunchedEffect(saveState) {
         when (val state = saveState) {
@@ -282,17 +283,17 @@ fun PdfViewerScreen(
         }
     }
 
-    fun shareFile() {
+    fun shareFile(name: String) {
         fun share() = withCurrentPdf { file ->
             panel = Panel.NONE
-            output.share(output.shareable(file, "$title.pdf"), title)
+            output.share(output.shareable(file, name), name)
         }
         when {
             // Untouched: the other person gets the very same file, password and signature included.
             viewModel.isUntouched() -> scope.launch {
                 panel = Panel.NONE
                 try {
-                    output.share(output.shareable(document.file, "$title.pdf"), title)
+                    output.share(output.shareable(document.file, name), name)
                 } catch (e: java.io.IOException) {
                     failed(e)
                 }
@@ -301,11 +302,8 @@ fun PdfViewerScreen(
         }
     }
 
-    fun sharePages(pages: List<Int>) = afterWarnings(changes = true, drops = true) {
+    fun sharePages(pages: List<Int>, name: String) = afterWarnings(changes = true, drops = true) {
         withCurrentPdf { file ->
-            val name = sharedPagesName(
-                title, pages, context.getString(R.string.viewer_name_page), context.getString(R.string.viewer_name_pages)
-            )
             val uri = output.shareablePages(file, pages, name) { busyProgress = it }
             panel = Panel.NONE
             output.share(uri, name)
@@ -706,14 +704,13 @@ fun PdfViewerScreen(
             },
             stringResource(R.string.action_cancel), danger = true
         ) { Explanation(stringResource(R.string.viewer_delete_explanation)) }
-        is Dialog.Saved -> LightboxDialog(
-            stringResource(R.string.viewer_saved_title), close,
-            stringResource(R.string.action_open), { close(); output.openWith(open.result.uri) },
-            stringResource(R.string.action_share), { close(); output.share(open.result.uri, open.result.name) }
-        ) {
-            Explanation(open.result.name)
-            Explanation(androidx.compose.ui.res.pluralStringResource(R.plurals.viewer_page_count, open.result.pages, open.result.pages))
-        }
+        is Dialog.Saved -> ResultDialog(
+            isSuccess = true,
+            title = stringResource(R.string.viewer_saved_title),
+            message = androidx.compose.ui.res.pluralStringResource(R.plurals.viewer_page_count, open.result.pages, open.result.pages),
+            onDismiss = close,
+            resultUri = open.result.uri
+        )
     }
 }
 

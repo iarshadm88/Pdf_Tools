@@ -99,7 +99,7 @@ fun InvertPdfScreen(
                             context = context,
                             operationType = OperationType.CONVERT,
                             inputFileName = input.name,
-                            outputFileName = "inverted_${input.name}",
+                            outputFileName = input.name,
                             outputFileUri = outputUri,
                             details = "Inverted $pages pages"
                         )
@@ -121,7 +121,7 @@ fun InvertPdfScreen(
             isProcessing = true
             progress = 0f
             val outputResult = withContext(Dispatchers.IO) {
-                val fileName = FileManager.generateOutputFileName("inverted")
+                val fileName = FileManager.keepName(selectedFile?.name)
                 OutputFolderManager.createOutputStream(context, fileName)
             }
             if (outputResult == null) {
@@ -235,7 +235,7 @@ fun InvertPdfScreen(
                         text = "Invert Colors",
                         onClick = {
                             if (useCustomLocation) {
-                                saveLauncher.safeLaunch(FileManager.generateOutputFileName("inverted"), context)
+                                saveLauncher.safeLaunch(FileManager.keepName(selectedFile?.name), context)
                             } else {
                                 invertToDefaultFolder()
                             }
@@ -264,21 +264,7 @@ fun InvertPdfScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf),
-            currentFileName = resultUri?.lastPathSegment,
-            onRename = if (!useCustomLocation) {
-                { newName ->
-                    resultUri?.let { uri ->
-                        OutputFolderManager.renameOutputUri(context, uri, newName)?.let { renamed ->
-                            resultUri = renamed.contentUri
-                            resultMessage = resultMessage.replace(uri.lastPathSegment ?: "", renamed.fileName)
-                        }
-                    }
-                }
-            } else null
+            resultUri = resultUri
         )
     }
 }

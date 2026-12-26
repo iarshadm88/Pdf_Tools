@@ -1,5 +1,9 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.ui.components.ActionButton
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
@@ -145,7 +149,7 @@ class WatermarkViewModel : ViewModel() {
                     operationType = OperationType.WATERMARK,
                     inputFileName = sourceName,
                     outputFileUri = outputUri,
-                    outputFileName = "watermarked_$sourceName",
+                    outputFileName = sourceName,
                     details = if (currentState.isTextWatermark) "Text: ${currentState.watermarkText}" else "Image watermark"
                 )
             } else {
@@ -258,14 +262,7 @@ fun WatermarkScreen(
     
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.tool_add_watermark)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
-                }
-            )
+            ToolTopBar(stringResource(R.string.tool_add_watermark), onNavigateBack)
         }
     ) { paddingValues ->
         Column(
@@ -512,48 +509,15 @@ fun WatermarkScreen(
                 }
             }
             
-            // Success State
-            AnimatedVisibility(visible = state.isComplete && !state.isProcessing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Watermark Added!",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "${state.pagesProcessed} pages processed",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        state.resultUri?.let { uri ->
-                            FilledTonalButton(
-                                onClick = { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-                            ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_open))
-                            }
-                        }
-                    }
-                }
-            }
-            
+            var resultSeen by remember(state.resultUri, state.isProcessing) { mutableStateOf(false) }
+            if (state.isComplete && !state.isProcessing && !resultSeen) ResultDialog(
+                isSuccess = true,
+                title = stringResource(R.string.result_watermarked),
+                message = stringResource(R.string.result_pages_done, state.pagesProcessed),
+                onDismiss = { resultSeen = true },
+                resultUri = state.resultUri
+            )
+
             // Error State
             state.error?.let { error ->
                 Card(
@@ -580,21 +544,17 @@ fun WatermarkScreen(
             Spacer(modifier = Modifier.height(16.dp))
             
             // Add Watermark Button
-            Button(
+            ActionButton(
+                text = stringResource(R.string.tool_add_watermark),
                 onClick = {
-                    val fileName = "watermarked_${System.currentTimeMillis()}.pdf"
+                    val fileName = FileManager.keepName(state.sourceName)
                     saveDocumentLauncher.safeLaunch(fileName, context)
                 },
-                modifier = Modifier.fillMaxWidth(),
                 enabled = state.sourceUri != null && 
                          (state.isTextWatermark && state.watermarkText.isNotBlank() || 
                           !state.isTextWatermark && state.watermarkImageUri != null) &&
                          !state.isProcessing
-            ) {
-                Icon(Icons.Default.WaterDrop, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.tool_add_watermark))
-            }
+            )
             
             // Reset Button
             if (state.isComplete) {

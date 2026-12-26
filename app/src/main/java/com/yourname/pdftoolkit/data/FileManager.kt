@@ -231,7 +231,17 @@ object FileManager {
      * Generate a unique output file name.
      */
     fun generateOutputFileName(prefix: String, extension: String = "pdf"): String {
-        val timestamp = System.currentTimeMillis()
-        return "${prefix}_$timestamp.$extension"
+        val now = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
+        return "$prefix $now.$extension"
+    }
+
+    /**
+     * What a changed file is called: the same as the one it came from. It is saved in another
+     * folder, so the original stays. [note] is for a part of a file, or several joined.
+     */
+    fun keepName(source: String?, note: String = ""): String {
+        val title = source.orEmpty().trim().replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")
+        if (title.isEmpty()) return generateOutputFileName("PDF")
+        return (if (note.isEmpty()) title else "$title ($note)") + ".pdf"
     }
 }

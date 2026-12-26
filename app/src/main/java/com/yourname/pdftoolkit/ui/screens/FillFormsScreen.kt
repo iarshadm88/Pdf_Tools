@@ -1,5 +1,9 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.ui.components.ActionButton
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
@@ -208,14 +212,7 @@ fun FillFormsScreen(
     
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.tool_fill_forms)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
-                }
-            )
+            ToolTopBar(stringResource(R.string.tool_fill_forms), onNavigateBack)
         }
     ) { paddingValues ->
         Column(
@@ -457,48 +454,15 @@ fun FillFormsScreen(
                 }
             }
             
-            // Success State
-            AnimatedVisibility(visible = state.isComplete && !state.isProcessing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.fill_form_filled),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                stringResource(R.string.fill_fields_updated, state.fieldsUpdated),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        state.resultUri?.let { uri ->
-                            FilledTonalButton(
-                                onClick = { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-                            ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_open))
-                            }
-                        }
-                    }
-                }
-            }
-            
+            var resultSeen by remember(state.resultUri, state.isProcessing) { mutableStateOf(false) }
+            if (state.isComplete && !state.isProcessing && !resultSeen) ResultDialog(
+                isSuccess = true,
+                title = stringResource(R.string.fill_form_filled),
+                message = stringResource(R.string.fill_fields_updated, state.fieldsUpdated),
+                onDismiss = { resultSeen = true },
+                resultUri = state.resultUri
+            )
+
             // Error State
             state.error?.let { error ->
                 Card(
@@ -523,18 +487,14 @@ fun FillFormsScreen(
             }
             
             // Fill Button
-            Button(
+            ActionButton(
+                text = stringResource(R.string.fill_save_filled),
                 onClick = {
-                    val fileName = "filled_${System.currentTimeMillis()}.pdf"
+                    val fileName = FileManager.keepName(state.sourceName)
                     saveDocumentLauncher.safeLaunch(fileName, context)
                 },
-                modifier = Modifier.fillMaxWidth(),
                 enabled = state.hasForm && !state.isProcessing && !state.isAnalyzing
-            ) {
-                Icon(Icons.Default.Edit, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.fill_save_filled))
-            }
+            )
             
             // Reset Button
             if (state.isComplete) {

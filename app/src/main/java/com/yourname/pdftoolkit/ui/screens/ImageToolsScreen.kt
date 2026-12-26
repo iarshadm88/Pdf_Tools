@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 import com.yourname.pdftoolkit.util.safeLaunch
 
@@ -823,7 +824,7 @@ fun ImageToolsScreen(
     
     // Result dialog
     if (showResult) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showResult = false },
             icon = {
                 Icon(

@@ -5,40 +5,46 @@
 package com.yourname.pdftoolkit.ui.navigation
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.yourname.pdftoolkit.R
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.navArgument
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.yourname.pdftoolkit.ui.components.HistorySidebar
+import androidx.navigation.navArgument
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.ui.design.FloatingSurface
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.LightboxMotion
 import com.yourname.pdftoolkit.ui.screens.*
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import com.yourname.pdftoolkit.ui.viewer.ViewerTools
+import com.yourname.pdftoolkit.util.safeLaunch
 
 internal fun safeNavigate(
     navController: NavHostController,
@@ -105,157 +111,62 @@ internal fun navigateToDocViewer(
     safeNavigate(navController, Screen.DocViewer.createRoute(encodedUri, encodedName))
 }
 
-/**
- * Main navigation component with Bottom Navigation (2 tabs: Tools, Files)
- * and Settings accessible via top bar icon.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+private val MAIN_ROUTES = listOf(Screen.Start.route, Screen.Files.route, Screen.Tools.route)
+private val OPENABLE = arrayOf(
+    "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword"
+)
+
+/** Room at the end of a main screen, so nothing stays hidden behind the floating bar. */
+private val BAR_SPACE = 112.dp
+
+/** The app's own side: home, files, tools and settings, with the bar that floats over them. */
 @Composable
 fun AppNavigation(
     navController: NavHostController,
     modifier: Modifier = Modifier,
-    startDestination: String = Screen.Tools.route
+    startDestination: String = Screen.Start.route
 ) {
-    // Track current route
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
-    
-    // Bottom bar is shown only on main tabs
-    val showBottomBar = currentRoute in listOf(
-        Screen.Tools.route,
-        Screen.Files.route
-    )
-    
-    // Top bar is shown only on main tabs
-    val showTopBar = currentRoute in listOf(
-        Screen.Tools.route,
-        Screen.Files.route
-    )
-    
-    // History sidebar state
-    var isHistorySidebarOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val open: (Uri, String?) -> Unit = { uri, name -> navigateToPdfViewer(navController, uri, name) }
 
-    // Snackbar for URI errors
-    val snackbarHostState = remember { SnackbarHostState() }
-    
-
-    Box(modifier = modifier.fillMaxSize()) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        // Each screen handles system bar insets itself (its own TopAppBar / Scaffold, or the
-        // top and bottom bars below on the main tabs). Applying them here too doubled the gap
-        // above every tool screen's title.
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            if (showTopBar) {
-                TopAppBar(
-                    navigationIcon = {
-                        IconButton(onClick = { isHistorySidebarOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = stringResource(R.string.nav_open_history)
-                            )
-                        }
-                    },
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // App Icon
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(6.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = when (currentRoute) {
-                                    Screen.Tools.route -> stringResource(R.string.app_name)
-                                    Screen.Files.route -> stringResource(R.string.nav_tab_files)
-                                    else -> stringResource(R.string.app_name)
-                                },
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                safeNavigate(navController, Screen.Settings.route)
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = stringResource(R.string.settings_title)
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
-            }
-        },
-        bottomBar = {
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-            ) {
-                BottomNavigationBar(
-                    navController = navController,
-                    currentRoute = currentRoute
-                )
-            }
+    // The viewer copies the document in at once, so this access is only needed for a moment.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) open(uri, OpenDocumentStore.queryName(context, uri))
+    }
+    val pick: () -> Unit = { picker.safeLaunch(OPENABLE, context) }
+    val settings: () -> Unit = { safeNavigate(navController, Screen.Settings.route) }
+    val useTool: (ToolItem) -> Unit = { tool ->
+        if (tool.id == "view_pdf") pick()
+        else {
+            ViewerTools.remember(context, tool.id)
+            safeNavigate(
+                navController,
+                if (tool.screen == Screen.ImageTools) Screen.getRouteForToolId(tool.id) else tool.screen.route
+            )
         }
-    ) { paddingValues ->
+    }
+    fun showTab(target: String) = safeNavigate(navController, target) {
+        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    Box(modifier.fillMaxSize().background(Lightbox.colors.ground)) {
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+            modifier = Modifier.fillMaxSize(),
+            enterTransition = { fadeIn(tween(LightboxMotion.QUICK)) },
+            exitTransition = { fadeOut(tween(LightboxMotion.QUICK)) }
         ) {
-            // Main Tabs
-            composable(Screen.Tools.route) {
-                ToolsScreen(
-                    onNavigateToScreen = { screen ->
-                        safeNavigate(navController, screen.route)
-                    },
-                    onNavigateToRoute = { route ->
-                        safeNavigate(navController, route)
-                    },
-                    onOpenPdfViewer = { uri, name ->
-                        navigateToPdfViewer(navController, uri, name)
-                    }
-                )
+            composable(Screen.Start.route) {
+                HomeScreen(open, pick, { showTab(Screen.Files.route) }, settings, useTool, BAR_SPACE)
             }
-            
-            composable(Screen.Files.route) {
-                FilesScreen(
-                    onOpenPdfViewer = { uri, name ->
-                        navigateToPdfViewer(navController, uri, name)
-                    },
-                    onOpenDocViewer = { uri, name ->
-                        navigateToDocViewer(navController, uri, name)
-                    }
-                )
-            }
-            
-            composable(Screen.Settings.route) {
-                SettingsScreen(
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
+            composable(Screen.Files.route) { FilesScreen(open, settings, BAR_SPACE) }
+            composable(Screen.Tools.route) { ToolsScreen(useTool, settings, BAR_SPACE) }
+            composable(Screen.Settings.route) { SettingsScreen(onNavigateBack = { navController.popBackStack() }) }
             // The viewer and every tool that works on an open PDF
             pdfViewer(navController)
             pdfToolScreens(navController)
@@ -332,73 +243,49 @@ fun AppNavigation(
             }
 
         }
+
+        AnimatedVisibility(
+            route in MAIN_ROUTES, Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(tween(LightboxMotion.QUICK)), exit = fadeOut(tween(LightboxMotion.QUICK))
+        ) { MainBar(route, ::showTab, pick) }
     }
-    
-    // History Sidebar overlay
-    HistorySidebar(
-        isOpen = isHistorySidebarOpen,
-        onClose = { isHistorySidebarOpen = false },
-        onOpenFile = { uri ->
-            isHistorySidebarOpen = false
-            // Navigate to PDF viewer with the file
-            navigateToPdfViewer(navController, uri, null)
-        }
-    )
-    } // End Box
 }
 
-/**
- * Bottom Navigation Bar with 2 tabs (Tools, Files).
- */
+/** Home, Files, Tools, and the one thing people open the app for: a PDF. */
 @Composable
-private fun BottomNavigationBar(
-    navController: NavHostController,
-    currentRoute: String?
-) {
-    NavigationBar {
-        BottomNavTab.entries.forEach { tab ->
-            val selected = when (tab) {
-                BottomNavTab.TOOLS -> currentRoute == Screen.Tools.route
-                BottomNavTab.FILES -> currentRoute == Screen.Files.route
-            }
-            
-            val tabTitle = getTabTitle(tab)
-            
-            NavigationBarItem(
-                icon = { 
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tabTitle
-                    )
-                },
-                label = { Text(tabTitle) },
-                selected = selected,
-                onClick = {
-                    val targetRoute = when (tab) {
-                        BottomNavTab.TOOLS -> Screen.Tools.route
-                        BottomNavTab.FILES -> Screen.Files.route
-                    }
-                    
-                    safeNavigate(navController, targetRoute) {
-                        // Pop up to start destination to avoid building up a stack
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        // Avoid multiple copies of the same destination
-                        launchSingleTop = true
-                        // Restore state when reselecting a previously selected item
-                        restoreState = true
+private fun MainBar(route: String?, onTab: (String) -> Unit, onOpen: () -> Unit) {
+    Row(
+        Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp).widthIn(max = 520.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        FloatingSurface(Modifier.weight(1f)) {
+            Row(Modifier.padding(6.dp)) {
+                listOf(
+                    Screen.Start.route to R.string.nav_tab_home,
+                    Screen.Files.route to R.string.nav_tab_files,
+                    Screen.Tools.route to R.string.nav_tab_tools
+                ).forEach { (target, name) ->
+                    val on = route == target
+                    Box(
+                        Modifier.weight(1f).clip(CircleShape)
+                            .background(if (on) Lightbox.colors.ink else Color.Transparent)
+                            .selectable(selected = on, role = Role.Tab) { if (!on) onTab(target) }
+                            .heightIn(min = 52.dp).padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            stringResource(name), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                            color = if (on) Lightbox.colors.ground else Lightbox.colors.ink
+                        )
                     }
                 }
-            )
+            }
         }
-    }
-}
-
-@Composable
-private fun getTabTitle(tab: BottomNavTab): String {
-    return when (tab) {
-        BottomNavTab.TOOLS -> stringResource(R.string.nav_tab_tools)
-        BottomNavTab.FILES -> stringResource(R.string.nav_tab_files)
+        val label = stringResource(R.string.home_open)
+        Box(
+            Modifier.size(64.dp).shadow(6.dp, CircleShape).background(Lightbox.colors.accent, CircleShape).clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label },
+            contentAlignment = Alignment.Center
+        ) { Icon(LightboxIcons.Plus, null, tint = Color.White) }
     }
 }

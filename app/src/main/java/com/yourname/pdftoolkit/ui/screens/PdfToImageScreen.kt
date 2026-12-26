@@ -466,7 +466,7 @@ fun PdfToImageScreen(
     
     // Result dialog with Open Gallery option (for single output)
     if (showResult) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { showResult = false },
             icon = {
                 Icon(

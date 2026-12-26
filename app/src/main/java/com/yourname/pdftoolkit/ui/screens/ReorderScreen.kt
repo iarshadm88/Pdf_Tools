@@ -163,7 +163,7 @@ fun ReorderScreen(
                                 operationType = OperationType.REORDER,
                                 inputFileName = file.name,
                                 outputFileUri = saveUri,
-                                outputFileName = "reordered_${file.name}",
+                                outputFileName = file.name,
                                 details = "Reordered ${organizeResult.resultPageCount} pages"
                             )
                             
@@ -203,7 +203,7 @@ fun ReorderScreen(
             val result = withContext(Dispatchers.IO) {
                 try {
                     val baseName = file.name.removeSuffix(".pdf")
-                    val fileName = "${baseName}_reordered.pdf"
+                    val fileName = "${baseName}.pdf"
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -250,7 +250,7 @@ fun ReorderScreen(
                     operationType = OperationType.REORDER,
                     inputFileName = file.name,
                     outputFileUri = result.third,
-                    outputFileName = "reordered_${file.name}",
+                    outputFileName = file.name,
                     details = "Reordered ${pages.size} pages"
                 )
                 selectedFile = null
@@ -521,7 +521,7 @@ fun ReorderScreen(
                             onClick = {
                                 if (useCustomLocation) {
                                     val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                    saveFileLauncher.safeLaunch("${baseName}_reordered.pdf", context)
+                                    saveFileLauncher.safeLaunch("${baseName}.pdf", context)
                                 } else {
                                     reorderWithDefaultLocation()
                                 }
@@ -546,10 +546,7 @@ fun ReorderScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = "Open PDF"
+            resultUri = resultUri
         )
     }
 }

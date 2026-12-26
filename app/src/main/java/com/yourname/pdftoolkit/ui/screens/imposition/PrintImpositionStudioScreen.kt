@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens.imposition
 
+import com.yourname.pdftoolkit.ui.components.SurfaceDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -660,7 +661,7 @@ fun PrintImpositionStudioScreen(
 
     // Error Alert Dialog
     if (uiState.errorMessage != null) {
-        AlertDialog(
+        SurfaceDialog(
             onDismissRequest = { viewModel.clearExportResult() },
             title = { Text("Export Issue", fontWeight = FontWeight.Bold) },
             text = { Text(uiState.errorMessage ?: "An unexpected error occurred.") },
@@ -679,18 +680,7 @@ fun PrintImpositionStudioScreen(
             title = "Export Complete!",
             message = "Imposed PDF successfully saved to Documents/PDF Toolkit:\n${uiState.exportedName ?: uiState.exportedFile?.name}",
             onDismiss = { viewModel.clearExportResult() },
-            onAction = {
-                val uri = uiState.exportedUri
-                if (uri != null) {
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/pdf")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Open Imposed PDF"))
-                }
-                viewModel.clearExportResult()
-            },
-            actionText = "Open"
+            resultUri = uiState.exportedUri
         )
     }
 }

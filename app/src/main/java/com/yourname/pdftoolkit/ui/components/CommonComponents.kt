@@ -1,383 +1,144 @@
+/*
+ * Modified from the original PDF Toolkit (Apache License 2.0): the parts every tool screen
+ * shares, redrawn in the Lightbox design.
+ */
 package com.yourname.pdftoolkit.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Error
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import com.yourname.pdftoolkit.R
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.theme.Lightbox
 
-/**
- * Reusable top app bar for tool screens.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The top of a tool screen: back, and what the tool does. */
 @Composable
-fun ToolTopBar(
-    title: String,
-    onNavigateBack: () -> Unit
-) {
-    TopAppBar(
-        title = {
-            Text(
-                text = title,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        navigationIcon = {
-            IconButton(onClick = onNavigateBack) {
-                Icon(
-                    imageVector = Icons.Default.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back)
-                )
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface
+fun ToolTopBar(title: String, onNavigateBack: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Lightbox.colors.ground)
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LightboxIconButton(LightboxIcons.Back, stringResource(R.string.action_back), onNavigateBack)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = Lightbox.colors.ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }
         )
-    )
+    }
 }
 
-/**
- * Action button used at the bottom of tool screens.
- */
+/** The one main action of a tool. While it works, it says so and cannot be pressed twice. */
 @Composable
 fun ActionButton(
     text: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
     isLoading: Boolean = false,
-    icon: ImageVector? = null,
+    @Suppress("UNUSED_PARAMETER") icon: ImageVector? = null,
     modifier: Modifier = Modifier
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled && !isLoading,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp),
-        shape = MaterialTheme.shapes.medium
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-                strokeWidth = 2.dp
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(
-            text = if (isLoading) stringResource(R.string.action_processing) else text,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
+) = MainButton(
+    if (isLoading) stringResource(R.string.action_processing) else text,
+    onClick, modifier, enabled = enabled && !isLoading
+)
+
+/** Progress of longer work. */
+@Composable
+fun OperationProgress(progress: Float, message: String, modifier: Modifier = Modifier) {
+    val shown by animateFloatAsState(progress.coerceIn(0f, 1f), tween(300), label = "progress")
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(message, style = MaterialTheme.typography.titleSmall, color = Lightbox.colors.ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        LinearProgressIndicator(
+            progress = shown,
+            color = Lightbox.colors.accentLine,
+            trackColor = Lightbox.colors.outline.copy(alpha = 0.25f),
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
         )
+        Spacer(Modifier.height(8.dp))
+        Text("${(shown * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted)
     }
 }
 
-/**
- * Progress indicator for long-running operations.
- */
+/** A blank sheet of paper that says what goes here. */
 @Composable
-fun OperationProgress(
-    progress: Float,
-    message: String,
-    modifier: Modifier = Modifier
-) {
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = tween(durationMillis = 300),
-        label = "progress"
-    )
-    
+fun EmptyState(icon: ImageVector, title: String, subtitle: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        LinearProgressIndicator(
-            progress = animatedProgress,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp),
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "${(animatedProgress * 100).toInt()}%",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
-        )
+        Paper(Modifier.size(132.dp, 176.dp)) {
+            Icon(icon, contentDescription = null, tint = PaperMuted, modifier = Modifier.align(Alignment.Center).size(40.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = Lightbox.colors.ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted, textAlign = TextAlign.Center)
     }
 }
 
-/**
- * Empty state placeholder when no files are selected.
- */
+/** A chosen file, with a way to take it out again. */
 @Composable
-fun EmptyState(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
+fun FileItemCard(fileName: String, fileSize: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
             .fillMaxWidth()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .background(Lightbox.colors.surface, RoundedCornerShape(22.dp))
+            .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(64.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-/**
- * Result dialog shown after operation completion.
- */
-@Composable
-fun ResultDialog(
-    isSuccess: Boolean,
-    title: String,
-    message: String,
-    onDismiss: () -> Unit,
-    onAction: (() -> Unit)? = null,
-    actionText: String = "Open",
-    currentFileName: String? = null,
-    onRename: ((String) -> Unit)? = null
-) {
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var renameText by remember(currentFileName) {
-        mutableStateOf(currentFileName?.removeSuffix(".pdf") ?: "")
-    }
-
-    if (showRenameDialog && onRename != null) {
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = { Text("Rename Output File") },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    label = { Text("File name") },
-                    suffix = { Text(".pdf") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (renameText.isNotBlank()) {
-                            onRename(renameText.trim())
-                        }
-                        showRenameDialog = false
-                    },
-                    enabled = renameText.isNotBlank()
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Error,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = if (isSuccess) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    }
-                )
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-                
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                
-                Spacer(modifier = Modifier.height(24.dp))
-
-                if (isSuccess && onRename != null) {
-                    TextButton(
-                        onClick = { showRenameDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rename File")
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.action_close))
-                    }
-                    
-                    if (onAction != null && isSuccess) {
-                        Button(
-                            onClick = onAction,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(text = actionText)
-                        }
-                    }
-                }
-            }
+        Column(Modifier.weight(1f)) {
+            Text(
+                fileName, style = MaterialTheme.typography.titleSmall, color = Lightbox.colors.ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(fileSize, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
         }
+        LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_remove), onRemove)
     }
 }
 
-/**
- * File item card showing selected file information.
- */
+/** Material's dialog on our own surface, for screens that build their dialogs from parts. It shows no icon. */
 @Composable
-fun FileItemCard(
-    fileName: String,
-    fileSize: String,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Text(
-                        text = stringResource(R.string.label_pdf),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
-            
-            Spacer(modifier = Modifier.width(12.dp))
-            
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = fileName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                Text(
-                    text = fileSize,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            
-            IconButton(onClick = onRemove) {
-                Icon(
-                    imageVector = Icons.Default.Clear,
-                    contentDescription = stringResource(R.string.action_remove),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
+fun SurfaceDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: @Composable (() -> Unit)? = null,
+    @Suppress("UNUSED_PARAMETER") icon: @Composable (() -> Unit)? = null,
+    title: @Composable (() -> Unit)? = null,
+    text: @Composable (() -> Unit)? = null
+) = AlertDialog(
+    onDismissRequest = onDismissRequest,
+    confirmButton = confirmButton,
+    modifier = modifier,
+    dismissButton = dismissButton,
+    title = title,
+    text = text,
+    shape = RoundedCornerShape(30.dp),
+    containerColor = Lightbox.colors.surface,
+    titleContentColor = Lightbox.colors.ink,
+    textContentColor = Lightbox.colors.ink,
+    tonalElevation = 0.dp
+)

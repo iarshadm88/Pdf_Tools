@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -290,4 +292,83 @@ fun LightboxDialog(
             }
         }
     )
+}
+
+/** A secondary action: white, with an icon. */
+@Composable
+fun PillButton(icon: ImageVector, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(Lightbox.colors.surface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Lightbox.colors.ink)
+        Text(text, style = MaterialTheme.typography.titleSmall, color = Lightbox.colors.ink)
+    }
+}
+
+/** The name of a PDF, without the part people should not touch. */
+@Composable
+fun FileNameField(name: String, onName: (String) -> Unit, modifier: Modifier = Modifier) = OutlinedTextField(
+    value = name,
+    onValueChange = { onName(it.replace("\n", "")) },
+    label = { Text(stringResource(R.string.file_name)) },
+    suffix = { Text(".pdf", color = Lightbox.colors.muted) },
+    singleLine = true,
+    textStyle = MaterialTheme.typography.titleSmall,
+    shape = RoundedCornerShape(16.dp),
+    modifier = modifier.fillMaxWidth()
+)
+
+/** One choice out of a few, side by side. */
+@Composable
+fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().background(Lightbox.colors.surface, CircleShape).padding(4.dp)) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(if (on) Lightbox.colors.ink else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (on) Lightbox.colors.surface else Lightbox.colors.ink
+                )
+            }
+        }
+    }
+}
+
+/** A search box. */
+@Composable
+fun SearchField(
+    query: String, onQuery: (String) -> Unit, label: String, modifier: Modifier = Modifier,
+    color: Color = Lightbox.colors.surface
+) {
+    Row(
+        modifier.fillMaxWidth().background(color, CircleShape).heightIn(min = 52.dp).padding(start = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(LightboxIcons.Search, null, tint = Lightbox.colors.muted)
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (query.isEmpty()) Text(label, style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted, maxLines = 1)
+            BasicTextField(
+                query, onQuery, singleLine = true, cursorBrush = SolidColor(Lightbox.colors.accentLine),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Lightbox.colors.ink),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
+            )
+        }
+        if (query.isNotEmpty()) LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_clear), { onQuery("") })
+    }
 }

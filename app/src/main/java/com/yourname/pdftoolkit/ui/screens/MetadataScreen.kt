@@ -173,7 +173,7 @@ fun MetadataScreen(
             val result = withContext(Dispatchers.IO) {
                 try {
                     val file = selectedFile!!
-                    val fileName = FileManager.generateOutputFileName("updated")
+                    val fileName = FileManager.keepName(selectedFile?.name)
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -233,7 +233,7 @@ fun MetadataScreen(
             val result = withContext(Dispatchers.IO) {
                 try {
                     val file = selectedFile!!
-                    val fileName = FileManager.generateOutputFileName("stripped")
+                    val fileName = FileManager.keepName(selectedFile?.name)
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -672,7 +672,7 @@ fun MetadataScreen(
                                 text = stringResource(R.string.action_save_changes),
                                 onClick = {
                                     if (useCustomLocation) {
-                                        val fileName = FileManager.generateOutputFileName("updated")
+                                        val fileName = FileManager.keepName(selectedFile?.name)
                                         savePdfLauncher.safeLaunch(fileName, context)
                                     } else {
                                         saveWithDefaultLocation()
@@ -707,10 +707,7 @@ fun MetadataScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf)
+            resultUri = resultUri
         )
     }
 }

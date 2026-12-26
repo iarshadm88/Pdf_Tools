@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.navigation
 
 import androidx.compose.material.icons.Icons
@@ -5,23 +6,12 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
- * Bottom navigation tabs - 2 tabs only (Settings is in top bar).
- */
-enum class BottomNavTab(
-    val route: String,
-    val title: String,
-    val icon: ImageVector
-) {
-    TOOLS("tools", "Tools", Icons.Default.Build),
-    FILES("files", "Files", Icons.Default.Folder)
-}
-
-/**
  * Sealed class representing all navigation destinations in the app.
  * Each screen has a unique route string for navigation.
  */
 sealed class Screen(val route: String) {
     // Main tabs
+    object Start : Screen("home")
     object Tools : Screen("tools")
     object Files : Screen("files")
     object Settings : Screen("settings")

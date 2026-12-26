@@ -124,7 +124,7 @@ fun CropPdfScreen(
             isProcessing = true
             progress = 0f
             val baseName = file.name.removeSuffix(".pdf")
-            val outName = "${baseName}_cropped.pdf"
+            val outName = "${baseName}.pdf"
             val outputResult = withContext(Dispatchers.IO) {
                 OutputFolderManager.createOutputStream(context, outName)
             }
@@ -263,7 +263,7 @@ fun CropPdfScreen(
                         onClick = {
                             if (useCustomLocation) {
                                 val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                saveLauncher.safeLaunch("${baseName}_cropped.pdf", context)
+                                saveLauncher.safeLaunch("${baseName}.pdf", context)
                             } else {
                                 cropToDefaultLocation()
                             }
@@ -281,13 +281,7 @@ fun CropPdfScreen(
             title = if (resultSuccess) "PDF Cropped" else "Crop Failed",
             message = resultMessage,
             onDismiss = { showResult = false },
-            onAction = if (resultSuccess && resultUri != null) {
-                {
-                    showResult = false
-                    scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, resultUri!!) }
-                }
-            } else null,
-            actionText = stringResource(R.string.action_open_pdf)
+            resultUri = resultUri
         )
     }
 }

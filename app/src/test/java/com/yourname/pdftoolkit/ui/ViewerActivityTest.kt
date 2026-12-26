@@ -177,6 +177,18 @@ class ViewerActivityTest {
         }
     }
 
+    @Test
+    fun `sharing shows the file's own name and lets it be changed`() {
+        open(pdf("Invoice.pdf")).use {
+            compose.onNodeWithText(context.getString(R.string.action_share)).performClick()
+            waitFor(context.getString(R.string.file_name))
+            compose.onAllNodes(hasSetTextAction() and hasText("Invoice")).onFirst().performTextReplacement("March rent")
+            compose.onNodeWithText(context.getString(R.string.viewer_share_file_button)).performClick()
+            val shared = File(context.cacheDir, "shared_pages")
+            compose.waitUntil(20_000) { shared.walkTopDown().any { file -> file.name == "March rent.pdf" } }
+        }
+    }
+
     // The launch settings that put the sending app, not our home, underneath
 
     @Test

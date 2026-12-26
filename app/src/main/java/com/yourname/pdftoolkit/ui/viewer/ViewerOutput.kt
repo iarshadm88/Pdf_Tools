@@ -26,6 +26,14 @@ internal class ViewerOutput(private val context: Context) {
         OpenDocumentStore.uriFor(context, copy)
     }
 
+    suspend fun shareable(source: Uri, name: String): Uri = withContext(Dispatchers.IO) {
+        val copy = OpenDocumentStore.newSharedFile(context, name)
+        checkNotNull(context.contentResolver.openInputStream(source)) { "Not readable" }.use { input ->
+            copy.outputStream().use { input.copyTo(it) }
+        }
+        OpenDocumentStore.uriFor(context, copy)
+    }
+
     /** Pages count from 1. */
     suspend fun shareablePages(file: File, pages: List<Int>, name: String, onProgress: (Float) -> Unit): Uri {
         val target = OpenDocumentStore.newSharedFile(context, name)

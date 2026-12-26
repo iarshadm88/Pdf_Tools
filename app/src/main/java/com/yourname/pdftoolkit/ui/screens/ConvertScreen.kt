@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 import com.yourname.pdftoolkit.util.safeLaunch
 
@@ -208,7 +209,7 @@ fun ConvertScreen(
             
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val fileName = FileManager.generateOutputFileName("images")
+                    val fileName = FileManager.generateOutputFileName("Pictures")
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -639,7 +640,7 @@ fun ConvertScreen(
                             text = "Convert to PDF",
                             onClick = {
                                 if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("images")
+                                    val fileName = FileManager.generateOutputFileName("Pictures")
                                     savePdfLauncher.safeLaunch(fileName, context)
                                 } else {
                                     convertWithDefaultLocation()
@@ -664,21 +665,7 @@ fun ConvertScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf),
-            currentFileName = resultUri?.lastPathSegment,
-            onRename = if (!useCustomLocation) {
-                { newName ->
-                    resultUri?.let { uri ->
-                        OutputFolderManager.renameOutputUri(context, uri, newName)?.let { renamed ->
-                            resultUri = renamed.contentUri
-                            resultMessage = resultMessage.replace(uri.lastPathSegment ?: "", renamed.fileName)
-                        }
-                    }
-                }
-            } else null
+            resultUri = resultUri
         )
     }
 }

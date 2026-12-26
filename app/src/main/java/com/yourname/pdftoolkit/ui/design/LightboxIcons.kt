@@ -67,6 +67,16 @@ object LightboxIcons {
     val Note = icon("Note", "M4,4h16v11l-5,5H4zM20,15h-5v5")
     val Redact = icon("Redact", "M4,5h16M4,19h10", filled = "M4,9h16v6H4z")
     val Hand = icon("Hand", "M12,3v18M3,12h18M9.5,5.5L12,3l2.5,2.5M9.5,18.5L12,21l2.5,-2.5M5.5,9.5L3,12l2.5,2.5M18.5,9.5L21,12l-2.5,2.5")
+    val Folder = icon("Folder", "M3,5h6.5l2,2.5H21V19.5H3z")
+    val Plus = icon("Plus", "M12,4v16M4,12h16")
+    val Settings = icon("Settings", "M3,7h9M17.5,7H21M3,17h3.5M12,17h9" + dot(14.8f, 7f, 2.7f) + dot(9.2f, 17f, 2.7f))
+    val Scan = icon("Scan", "M4,8.5V4h4.5M15.5,4H20v4.5M20,15.5V20h-4.5M8.5,20H4v-4.5M7.5,12h9")
+    val Word = icon("Word", "M5,2.5h9.5L19,7v14.5H5zM14,2.5V7.5h5M8.5,12h7M8.5,16h7")
+    val Web = icon("Web", dot(12f, 12f, 9f) + "M3,12h18M12,3c-5,5.5 -5,12.5 0,18c5,-5.5 5,-12.5 0,-18")
+    val Resize = icon("Resize", "M3.5,3.5h17v17h-17zM8,16l8,-8M11,8h5v5M8,11v5h5")
+    val Swap = icon("Swap", "M4,8h15M15.5,4.5L19,8l-3.5,3.5M20,16H5M8.5,12.5L5,16l3.5,3.5")
+    val Hide = icon("Hide", "M3,12c5,-7 13,-7 18,0c-5,7 -13,7 -18,0zM5,4L19,20")
+    val ListRows = icon("ListRows", "M4,5.5h16M4,12h16M4,18.5h16", mirrored = true)
     val Undo = RotateLeft
     val Redo = RotateRight
     val LineWidth = icon("LineWidth", "M4,6h16", filled = "M4,10h16v3H4zM4,16h16v5H4z")

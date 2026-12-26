@@ -1,0 +1,128 @@
+package com.yourname.pdftoolkit.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.TestFiles
+import com.yourname.pdftoolkit.data.HistoryManager
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.OperationType
+import com.yourname.pdftoolkit.data.SafUriManager
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** The app's own side: home, files and tools, and where back goes from each. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w400dp-h900dp")
+class MainActivityTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun setUp() {
+        TestFiles.resetFileProvider()
+        PDFBoxResourceLoader.init(context)
+    }
+
+    private fun text(id: Int) = context.getString(id)
+
+    private fun waitFor(text: String) = compose.waitUntil(20_000) {
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun addRecent(name: String) = runBlocking {
+        val file = File(context.filesDir, name)
+        PDDocument().use { it.addPage(PDPage()); it.save(file) }
+        val stored = OpenDocumentStore.import(context, Uri.fromFile(file), name)!!
+        SafUriManager.addRecentFile(context, stored.uri, customName = name)
+    }
+
+    private fun ActivityScenario<MainActivity>.back() {
+        onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private fun ActivityScenario<MainActivity>.isLeaving(): Boolean {
+        if (state == Lifecycle.State.DESTROYED) return true
+        var finishing = false
+        onActivity { finishing = it.isFinishing }
+        return finishing
+    }
+
+    @Test
+    fun `an empty home invites to open a PDF`() {
+        ActivityScenario.launch(MainActivity::class.java).use { waitFor(text(R.string.home_welcome)) }
+    }
+
+    @Test
+    fun `a PDF opened from home returns to home, and home leaves the app`() {
+        addRecent("Lease.pdf")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Lease")
+            compose.onNodeWithText("Lease").performClick()
+            waitFor(text(R.string.viewer_annotate))
+            it.back()
+            waitFor(text(R.string.home_keep_reading))
+            assertFalse(it.isLeaving())
+            it.back()
+            assertTrue(it.isLeaving())
+        }
+    }
+
+    @Test
+    fun `back from files goes to home first`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor(text(R.string.home_welcome))
+            compose.onNodeWithText(text(R.string.nav_tab_files)).performClick()
+            waitFor(text(R.string.files_empty))
+            it.back()
+            waitFor(text(R.string.home_welcome))
+            assertFalse(it.isLeaving())
+        }
+    }
+
+    @Test
+    fun `history is in files, and a renamed output is still found`() {
+        runBlocking {
+            HistoryManager.recordSuccess(context, OperationType.COMPRESS, "Lease.pdf", Uri.parse("content://x/Lease.pdf"), outputFileName = "Lease.pdf")
+            HistoryManager.outputRenamed(context, "content://x/Lease.pdf", "content://x/Flat.pdf", "Flat.pdf")
+            assertEquals("content://x/Flat.pdf", HistoryManager.getHistory(context).single().outputFileUri)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor(text(R.string.home_welcome))
+            compose.onNodeWithText(text(R.string.nav_tab_files)).performClick()
+            compose.onNodeWithText(text(R.string.history_title)).performClick()
+            waitFor("Flat")
+        }
+    }
+
+    @Test
+    fun `a tool opened from the tools screen returns there`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor(text(R.string.home_welcome))
+            compose.onNodeWithText(text(R.string.nav_tab_tools)).performClick()
+            waitFor(text(R.string.tool_split_pdf))
+            compose.onAllNodesWithText(text(R.string.tool_split_pdf)).onFirst().performClick()
+            compose.waitForIdle()
+            it.back()
+            waitFor(text(R.string.viewer_find_tool).let { _ -> text(R.string.tools_group_make) })
+        }
+    }
+}

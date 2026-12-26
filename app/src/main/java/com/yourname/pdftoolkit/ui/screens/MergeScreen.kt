@@ -129,7 +129,7 @@ fun MergeScreen(
 
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val fileName = FileManager.generateOutputFileName("merged")
+                    val fileName = FileManager.keepName(selectedFiles.firstOrNull()?.name, "joined")
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
 
                     if (outputResult != null) {
@@ -409,7 +409,7 @@ fun MergeScreen(
                             text = stringResource(R.string.merge_n_files, selectedFiles.size),
                             onClick = {
                                 if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("merged")
+                                    val fileName = FileManager.keepName(selectedFiles.firstOrNull()?.name, "joined")
                                     savePdfLauncher.safeLaunch(fileName, context)
                                 } else {
                                     mergeWithDefaultLocation()
@@ -434,21 +434,7 @@ fun MergeScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf),
-            currentFileName = resultUri?.lastPathSegment,
-            onRename = if (!useCustomLocation) {
-                { newName ->
-                    resultUri?.let { uri ->
-                        OutputFolderManager.renameOutputUri(context, uri, newName)?.let { renamed ->
-                            resultUri = renamed.contentUri
-                            resultMessage = resultMessage.replace(uri.lastPathSegment ?: "", renamed.fileName)
-                        }
-                    }
-                }
-            } else null
+            resultUri = resultUri
         )
     }
 }

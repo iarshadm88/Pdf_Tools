@@ -1,5 +1,9 @@
 package com.yourname.pdftoolkit.ui.components
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
+import com.yourname.pdftoolkit.R
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,29 +34,21 @@ fun SaveLocationSelector(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = useCustomLocation,
-                onCheckedChange = onUseCustomLocationChange
-            )
-            Text(
-                text = "Choose custom save location",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        if (!useCustomLocation) {
-            Text(
-                text = "Default: ${OutputFolderManager.getOutputFolderPath(context)}",
+    Row(
+        modifier.fillMaxWidth()
+            .toggleable(useCustomLocation, role = Role.Switch, onValueChange = onUseCustomLocationChange)
+            .heightIn(min = 56.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.save_choose_place), style = MaterialTheme.typography.titleSmall)
+            if (!useCustomLocation) Text(
+                stringResource(R.string.save_goes_to, OutputFolderManager.getOutputFolderPath(context)),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 48.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Switch(useCustomLocation, null, Modifier.padding(start = 12.dp))
     }
 }
 

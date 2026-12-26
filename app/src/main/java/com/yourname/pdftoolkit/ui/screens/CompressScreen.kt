@@ -238,7 +238,7 @@ fun CompressScreen(
             
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val fileName = FileManager.generateOutputFileName("compressed")
+                    val fileName = FileManager.keepName(selectedFile?.name)
                     val outputResult = OutputFolderManager.createOutputStream(context, fileName)
                     
                     if (outputResult != null) {
@@ -329,7 +329,7 @@ fun CompressScreen(
                     operationType = OperationType.COMPRESS,
                     inputFileName = originalFile.name,
                     outputFileUri = successUri,
-                    outputFileName = "compressed_${originalFile.name}",
+                    outputFileName = originalFile.name,
                     details = if (isTargetMode) {
                         "Compressed from ${originalFile.formattedSize} (target size)"
                     } else {
@@ -708,7 +708,7 @@ fun CompressScreen(
                             text = "Compress PDF",
                             onClick = {
                                 if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("compressed")
+                                    val fileName = FileManager.keepName(selectedFile?.name)
                                     savePdfLauncher.safeLaunch(fileName, context)
                                 } else {
                                     compressWithDefaultLocation()
@@ -734,21 +734,7 @@ fun CompressScreen(
                 showResult = false
                 resultUri = null
             },
-            onAction = resultUri?.let { uri ->
-                { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-            },
-            actionText = stringResource(R.string.action_open_pdf),
-            currentFileName = resultUri?.lastPathSegment,
-            onRename = if (!useCustomLocation) {
-                { newName ->
-                    resultUri?.let { uri ->
-                        OutputFolderManager.renameOutputUri(context, uri, newName)?.let { renamed ->
-                            resultUri = renamed.contentUri
-                            resultMessage = resultMessage.replace(uri.lastPathSegment ?: "", renamed.fileName)
-                        }
-                    }
-                }
-            } else null
+            resultUri = resultUri
         )
     }
 }
@@ -769,11 +755,15 @@ private fun copyToViewerCache(context: android.content.Context, uri: Uri): Uri? 
         val oneDayAgo = System.currentTimeMillis() - (24 * 60 * 60 * 1000)
         cacheDir.listFiles()?.forEach { file ->
             if (file.lastModified() < oneDayAgo) {
-                file.delete()
+                file.deleteRecursively()
             }
         }
         
-        val cachedFile = java.io.File(cacheDir, "view_${System.currentTimeMillis()}.pdf")
+        val cachedFile = java.io.File(java.io.File(cacheDir, "${System.currentTimeMillis()}").apply { mkdirs() },
+            com.yourname.pdftoolkit.data.OpenDocumentStore.safeFileName(
+                com.yourname.pdftoolkit.data.OpenDocumentStore.queryName(context, uri) ?: "document.pdf"
+            )
+        )
         
         context.contentResolver.openInputStream(uri)?.use { input ->
             cachedFile.outputStream().use { output ->

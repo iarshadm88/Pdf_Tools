@@ -1,5 +1,9 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.ui.components.ActionButton
+import com.yourname.pdftoolkit.ui.components.ToolTopBar
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
@@ -177,14 +181,7 @@ fun FlattenScreen(
     
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.tool_flatten_pdf)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
-                }
-            )
+            ToolTopBar(stringResource(R.string.tool_flatten_pdf), onNavigateBack)
         }
     ) { paddingValues ->
         Column(
@@ -430,60 +427,15 @@ fun FlattenScreen(
                 }
             }
             
-            // Success State
-            AnimatedVisibility(visible = state.isComplete && !state.isProcessing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "PDF Flattened!",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            val anyAction = state.annotationsFlattened > 0 || state.formsFlattened > 0 || state.rasterizeContent
-                            if (anyAction) {
-                                val parts = mutableListOf<String>()
-                                if (state.annotationsFlattened > 0) parts.add("${state.annotationsFlattened} annotations")
-                                if (state.formsFlattened > 0) parts.add("${state.formsFlattened} form fields")
-                                if (state.rasterizeContent) parts.add("pages converted to images")
-                                Text(
-                                    parts.joinToString(", "),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            } else {
-                                Text(
-                                    "No interactive form fields or annotations found — this PDF was already flat",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                        state.resultUri?.let { uri ->
-                            FilledTonalButton(
-                                onClick = { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-                            ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_open))
-                            }
-                        }
-                    }
-                }
-            }
-            
+            var resultSeen by remember(state.resultUri, state.isProcessing) { mutableStateOf(false) }
+            if (state.isComplete && !state.isProcessing && !resultSeen) ResultDialog(
+                isSuccess = true,
+                title = stringResource(R.string.result_flattened),
+                message = if (state.annotationsFlattened > 0 || state.formsFlattened > 0 || state.rasterizeContent) "" else stringResource(R.string.result_already_flat),
+                onDismiss = { resultSeen = true },
+                resultUri = state.resultUri
+            )
+
             // Error State
             state.error?.let { error ->
                 Card(
@@ -510,18 +462,14 @@ fun FlattenScreen(
             Spacer(modifier = Modifier.height(16.dp))
             
             // Flatten Button
-            Button(
+            ActionButton(
+                text = stringResource(R.string.tool_flatten_pdf),
                 onClick = {
-                    val fileName = "flattened_${System.currentTimeMillis()}.pdf"
+                    val fileName = FileManager.keepName(state.sourceName)
                     saveDocumentLauncher.safeLaunch(fileName, context)
                 },
-                modifier = Modifier.fillMaxWidth(),
                 enabled = state.sourceUri != null && !state.isProcessing
-            ) {
-                Icon(Icons.Default.Layers, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.tool_flatten_pdf))
-            }
+            )
             
             // Reset Button
             if (state.isComplete) {

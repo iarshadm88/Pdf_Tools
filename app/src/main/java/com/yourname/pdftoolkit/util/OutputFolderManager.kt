@@ -250,7 +250,7 @@ object OutputFolderManager {
                 false
             }
             if (!exists) return candidate
-            candidate = "${base}_$counter.$ext"
+            candidate = "$base ($counter).$ext"
             counter++
         }
         return "${base}_${System.currentTimeMillis()}.$ext"
@@ -398,7 +398,7 @@ object OutputFolderManager {
         var counter = 1
         
         while (File(folder, fileName).exists()) {
-            fileName = "${baseName}_$counter.$extension"
+            fileName = "$baseName ($counter).$extension"
             counter++
         }
         
