@@ -119,7 +119,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
             }
             if (tab == FilesTab.RECENT) itemsIndexed(files, key = { _, file -> file.uriString }) { index, file ->
                 FileRow(
-                    if (file.isWord) LightboxIcons.Word else LightboxIcons.Text, file.title,
+                    if (file.isWord) LightboxIcons.Word else LightboxIcons.Document, file.title,
                     "${FileManager.formatFileSize(file.size)}, ${ago(file.lastAccessed)}", rowShape(index, files.size),
                     onClick = {
                         scope.launch { SafUriManager.updateLastAccessed(context, file.uriString) }
@@ -236,5 +236,7 @@ private fun MenuItem(text: Int, icon: ImageVector, onClick: () -> Unit) = Dropdo
     { Text(stringResource(text), style = MaterialTheme.typography.bodyLarge) }, onClick, trailingIcon = { Icon(icon, null) }
 )
 
-private fun ago(time: Long): String =
-    DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+@Composable
+private fun ago(time: Long): String = if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) {
+    stringResource(R.string.files_just_now)
+} else DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()

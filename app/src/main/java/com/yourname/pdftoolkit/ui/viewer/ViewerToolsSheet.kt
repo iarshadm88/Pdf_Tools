@@ -84,7 +84,7 @@ internal object ViewerTools {
         "unlock" -> LightboxIcons.Unlock
         "metadata" -> LightboxIcons.Info
         "repair" -> LightboxIcons.Repair
-        "view_pdf" -> LightboxIcons.Pages
+        "view_pdf" -> LightboxIcons.Document
         "scan_to_pdf" -> LightboxIcons.Scan
         "image_to_pdf" -> LightboxIcons.Image
         "doc_to_pdf" -> LightboxIcons.Word

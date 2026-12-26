@@ -539,7 +539,7 @@ fun DocxViewerScreen(
                             )
                             if (isPrintLayout && webPageCount > 0) {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
                                     shape = RoundedCornerShape(16.dp),
                                     tonalElevation = 4.dp,
                                     modifier = Modifier

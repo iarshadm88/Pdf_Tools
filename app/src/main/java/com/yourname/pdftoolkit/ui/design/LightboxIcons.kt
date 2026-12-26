@@ -67,6 +67,7 @@ object LightboxIcons {
     val Note = icon("Note", "M4,4h16v11l-5,5H4zM20,15h-5v5")
     val Redact = icon("Redact", "M4,5h16M4,19h10", filled = "M4,9h16v6H4z")
     val Hand = icon("Hand", "M12,3v18M3,12h18M9.5,5.5L12,3l2.5,2.5M9.5,18.5L12,21l2.5,-2.5M5.5,9.5L3,12l2.5,2.5M18.5,9.5L21,12l-2.5,2.5")
+    val Document = icon("Document", "M5,2.5h9.5L19,7v14.5H5zM14,2.5V7.5h5")
     val Folder = icon("Folder", "M3,5h6.5l2,2.5H21V19.5H3z")
     val Plus = icon("Plus", "M12,4v16M4,12h16")
     val Settings = icon("Settings", "M3,7h9M17.5,7H21M3,17h3.5M12,17h9" + dot(14.8f, 7f, 2.7f) + dot(9.2f, 17f, 2.7f))

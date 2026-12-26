@@ -365,7 +365,7 @@ fun MetadataScreen(
                                     Card(
                                         modifier = Modifier.fillMaxWidth(),
                                         colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                                         ),
                                         border = androidx.compose.foundation.BorderStroke(
                                             width = 1.dp,
@@ -442,7 +442,7 @@ fun MetadataScreen(
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
                                     )
                                 ) {
                                     Column(
@@ -511,7 +511,7 @@ fun MetadataScreen(
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
                                     )
                                 ) {
                                     Column(

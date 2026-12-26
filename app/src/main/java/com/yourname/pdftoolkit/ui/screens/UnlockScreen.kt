@@ -265,7 +265,7 @@ fun UnlockScreen(
                                     containerColor = when (isEncrypted) {
                                         true -> MaterialTheme.colorScheme.errorContainer
                                         false -> MaterialTheme.colorScheme.tertiaryContainer
-                                        null -> MaterialTheme.colorScheme.surfaceVariant
+                                        null -> MaterialTheme.colorScheme.primaryContainer
                                     }
                                 )
                             ) {

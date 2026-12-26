@@ -462,7 +462,7 @@ fun ConvertScreen(
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer
                                 )
                             ) {
                                 Column(
@@ -525,7 +525,7 @@ fun ConvertScreen(
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer
                                 )
                             ) {
                                 Column(
@@ -707,7 +707,7 @@ private fun ImagePreviewCard(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
+                MaterialTheme.colorScheme.primaryContainer
             }
         )
     ) {
@@ -730,7 +730,7 @@ private fun ImagePreviewCard(
                 color = if (hasChanged) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
                 }
             ) {
                 Text(

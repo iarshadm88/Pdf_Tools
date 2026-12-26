@@ -4,6 +4,7 @@
  */
 package com.yourname.pdftoolkit.ui.theme
 
+import androidx.compose.ui.graphics.compositeOver
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -60,7 +61,8 @@ private fun LightboxColors.toMaterial(): ColorScheme {
         onBackground = ink,
         surface = ground,
         onSurface = ink,
-        surfaceVariant = surface,
+        // Slider and switch tracks, and filled fields: they must show on a white card.
+        surfaceVariant = outline.copy(alpha = 0.28f).compositeOver(surface),
         onSurfaceVariant = muted,
         surfaceTint = ground,
         inverseSurface = ink,

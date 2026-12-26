@@ -260,7 +260,7 @@ fun RepairScreen(
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
                                     )
                                 ) {
                                     Row(
@@ -286,7 +286,7 @@ fun RepairScreen(
                                         containerColor = when {
                                             diagnostic.startsWith("✓") -> MaterialTheme.colorScheme.primaryContainer
                                             diagnostic.startsWith("✗") -> MaterialTheme.colorScheme.errorContainer
-                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                            else -> MaterialTheme.colorScheme.primaryContainer
                                         }
                                     )
                                 ) {

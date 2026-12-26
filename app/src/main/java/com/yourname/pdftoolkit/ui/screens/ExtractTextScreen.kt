@@ -191,7 +191,7 @@ fun ExtractTextScreen(
                                     containerColor = when (hasExtractableText) {
                                         true -> MaterialTheme.colorScheme.primaryContainer
                                         false -> MaterialTheme.colorScheme.errorContainer
-                                        null -> MaterialTheme.colorScheme.surfaceVariant
+                                        null -> MaterialTheme.colorScheme.primaryContainer
                                     }
                                 )
                             ) {
@@ -254,7 +254,7 @@ fun ExtractTextScreen(
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
                                     )
                                 ) {
                                     Text(
@@ -280,7 +280,7 @@ fun ExtractTextScreen(
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer
                                 )
                             ) {
                                 Row(

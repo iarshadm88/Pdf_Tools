@@ -178,7 +178,7 @@ fun PrintImpositionStudioScreen(
                     .fillMaxWidth()
                     .clickable { isModeMenuExpanded = true },
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
                 border = CardDefaults.outlinedCardBorder()
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -327,7 +327,7 @@ fun PrintImpositionStudioScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
                 border = CardDefaults.outlinedCardBorder()
             ) {
                 Column(
@@ -402,7 +402,7 @@ fun PrintImpositionStudioScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically

@@ -813,6 +813,7 @@ Saved to: %1$s</string>
     <string name="files_empty">Nothing here yet</string>
     <string name="files_empty_text">Files you open show up here.</string>
     <string name="files_no_match">No file has that name</string>
+    <string name="files_just_now">just now</string>
     <string name="files_failed">Did not work: %1$s</string>
     <string name="tools_group_make">Make a PDF</string>
     <string name="tools_group_pictures">Pictures</string>

@@ -88,6 +88,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cd app/build/reports/screenshots 2>/dev/null || exit 0
+          cat notes.txt 2>/dev/null || true
           for f in *.small; do echo "SHOT ${f%.small}.jpg $(base64 -w0 "$f")"; done; rm -f *.small
 
       - name: Lint

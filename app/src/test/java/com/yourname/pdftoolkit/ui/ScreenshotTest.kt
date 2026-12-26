@@ -36,6 +36,8 @@ import com.yourname.pdftoolkit.ui.navigation.pdfToolScreens
 import com.yourname.pdftoolkit.ui.navigation.toolRoute
 import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
 import org.robolectric.shadows.ShadowDialog
+import com.yourname.pdftoolkit.data.OpenDocumentStore
+import kotlinx.coroutines.runBlocking
 import java.io.File
 
 /** Pictures of the real screens, for looking at. Runs only when SCREENSHOTS names a folder. */
@@ -136,11 +138,11 @@ class ScreenshotTest {
             app.shoot("$theme-7-compress")
             try {
                 tap(R.string.tool_compress_pdf)
-                waitFor(R.string.result_save_to)
+                compose.waitUntil(20_000) { ShadowDialog.getLatestDialog()?.isShowing == true }
                 Thread.sleep(1500)
                 app.shoot("$theme-8-result", dialog = true)
             } catch (e: Throwable) {
-                println("No result picture: $e")
+                File(folder!!, "notes.txt").appendText("$e\n")
             }
         }
         ActivityScenario.launch(MainActivity::class.java).use { app ->
@@ -163,6 +165,7 @@ class ScreenshotTest {
             tap(R.string.tool_merge_pdf)
             app.shoot("$theme-f-merge")
         }
+        val stored = runBlocking { OpenDocumentStore.import(context, pdf(), "Riverside survey.pdf")!!.uri }
         if (theme == "light") for ((id, screen) in listOf(
             "split" to Screen.Split, "sign" to Screen.SignPdf, "watermark" to Screen.Watermark, "organize" to Screen.Organize,
             "reorder" to Screen.Reorder, "ocr" to Screen.Ocr, "lock" to Screen.Security, "crop" to Screen.CropPdf,
@@ -175,7 +178,7 @@ class ScreenshotTest {
                         PDFToolkitTheme {
                             NavHost(navController, toolRoute(screen) + "?uri={uri}") { pdfToolScreens(navController) }
                         }
-                        LaunchedEffect(Unit) { navController.navigate(toolRoute(screen, pdf())) }
+                        LaunchedEffect(Unit) { navController.navigate(toolRoute(screen, stored)) }
                     }
                 }
                 Thread.sleep(700)
