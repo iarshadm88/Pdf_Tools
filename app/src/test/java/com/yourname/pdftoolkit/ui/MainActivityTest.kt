@@ -24,6 +24,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import androidx.activity.compose.setContent
+import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
+import com.yourname.pdftoolkit.util.OutputFolderManager
 import java.io.File
 
 /** The app's own side: home, files and tools, and where back goes from each. */
@@ -124,5 +128,26 @@ class MainActivityTest {
             it.back()
             waitFor(text(R.string.viewer_find_tool).let { _ -> text(R.string.tools_group_make) })
         }
+    }
+
+    @Test
+    fun `renaming a result renames the saved file and its history`() {
+        val made = OutputFolderManager.createOutputStream(context, "Lease.pdf")!!
+        made.outputStream.use { out -> PDDocument().use { it.addPage(PDPage()); it.save(out) } }
+        val uri = made.outputFile.contentUri
+        runBlocking { HistoryManager.recordSuccess(context, OperationType.COMPRESS, "Lease.pdf", uri, outputFileName = "Lease.pdf") }
+        var closed = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            it.onActivity { activity ->
+                activity.setContent { PDFToolkitTheme { ResultDialog(true, "Done", "", { closed = true }, uri) } }
+            }
+            waitFor("Lease")
+            compose.onNode(hasSetTextAction()).performTextReplacement("Flat 4")
+            compose.onNodeWithContentDescription(text(R.string.action_close)).performClick()
+            compose.waitUntil(20_000) { closed }
+        }
+        assertFalse(made.outputFile.file.exists())
+        assertTrue(File(made.outputFile.file.parentFile, "Flat 4.pdf").length() > 0)
+        assertEquals("Flat 4.pdf", runBlocking { HistoryManager.getHistory(context).single().outputFileName })
     }
 }

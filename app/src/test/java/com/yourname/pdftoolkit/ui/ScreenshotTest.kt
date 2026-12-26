@@ -38,6 +38,8 @@ import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
 import org.robolectric.shadows.ShadowDialog
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import kotlinx.coroutines.runBlocking
+import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.util.OutputFolderManager
 import java.io.File
 
 /** Pictures of the real screens, for looking at. Runs only when SCREENSHOTS names a folder. */
@@ -143,6 +145,7 @@ class ScreenshotTest {
                 app.shoot("$theme-8-result", dialog = true)
             } catch (e: Throwable) {
                 File(folder!!, "notes.txt").appendText("$e\n")
+                app.shoot("$theme-8-stuck")
             }
         }
         ActivityScenario.launch(MainActivity::class.java).use { app ->
@@ -164,6 +167,20 @@ class ScreenshotTest {
             back()
             tap(R.string.tool_merge_pdf)
             app.shoot("$theme-f-merge")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { app ->
+            val made = OutputFolderManager.createOutputStream(context, "Riverside survey.pdf")!!
+            made.outputStream.use { out -> context.contentResolver.openInputStream(pdf())!!.use { it.copyTo(out) } }
+            app.onActivity {
+                it.setContent {
+                    PDFToolkitTheme {
+                        ResultDialog(true, "Compression Complete", "Before: 3.8 MB\nAfter: 1.9 MB\n\nSaved to: x", {}, made.outputFile.contentUri)
+                    }
+                }
+            }
+            waitFor(R.string.result_save_to)
+            Thread.sleep(1500)
+            app.shoot("$theme-g-result", dialog = true)
         }
         val stored = runBlocking { OpenDocumentStore.import(context, pdf(), "Riverside survey.pdf")!!.uri }
         if (theme == "light") for ((id, screen) in listOf(
