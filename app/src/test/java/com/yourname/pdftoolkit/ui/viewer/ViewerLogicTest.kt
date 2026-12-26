@@ -1,6 +1,7 @@
 package com.yourname.pdftoolkit.ui.viewer
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import com.yourname.pdftoolkit.ui.screens.getAllTools
 import org.junit.Assert.*
 import org.junit.Test
@@ -35,6 +36,38 @@ class ViewerLogicTest {
             nextBackStep(ViewerLayers(hasUnsavedChanges = true, isAnnotating = true))
         )
         assertEquals(ViewerBackStep.WAIT, nextBackStep(ViewerLayers(isSaving = true, isPanelOpen = true)))
+    }
+
+    // Zoom
+
+    @Test
+    fun `whatever is under the fingers stays under them`() {
+        val zoom = ViewerZoom().apply { viewport = IntSize(1000, 2000) }
+        // The point of the page list at (700, 1500), seen through zoom and scrolling
+        var scrolled = 0f
+        fun onScreen() = Offset(
+            500f + (700f - 500f) * zoom.scale + zoom.offset.x, (1500f - scrolled) * zoom.scale + zoom.offset.y
+        )
+        var finger = onScreen()
+        for ((scale, move) in listOf(1.4f to Offset(5f, -30f), 2.6f to Offset(-20f, 40f), 4f to Offset(0f, 300f), 3f to Offset(10f, -900f))) {
+            val to = finger + move
+            zoom.zoomTo(scale, finger, to) { scrolled += it }
+            finger = to
+            assertEquals(finger.x, onScreen().x, 0.5f)
+            assertEquals(finger.y, onScreen().y, 0.5f)
+        }
+    }
+
+    @Test
+    fun `zoom stops at its limits and never shows past the sides`() {
+        val zoom = ViewerZoom().apply { viewport = IntSize(1000, 2000) }
+        zoom.zoomTo(50f, Offset(0f, 0f))
+        assertEquals(ViewerZoom.MAX, zoom.scale, 0f)
+        zoom.pan(Offset(99999f, 99999f), null)
+        assertEquals(Offset(2000f, 0f), zoom.offset)
+        zoom.zoomTo(0.2f, Offset(900f, 1900f))
+        assertEquals(1f, zoom.scale, 0f)
+        assertEquals(0f, zoom.offset.getDistance(), 0.01f)
     }
 
     // Page ranges

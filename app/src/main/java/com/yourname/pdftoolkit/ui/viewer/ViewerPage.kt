@@ -139,7 +139,7 @@ internal fun PdfPageWithAnnotations(
     onNavigateToPage: (Int) -> Unit,
     version: Int,
     onPageTap: () -> Unit,
-    onPageDoubleTap: (Float) -> Unit
+    onPageDoubleTap: () -> Unit
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val haptic = LocalHapticFeedback.current
@@ -209,7 +209,7 @@ internal fun PdfPageWithAnnotations(
                     if ((!isEditMode || selectedTool == AnnotationTool.NONE) && safeBitmap != null) {
                         Modifier.pointerInput(pageIndex, safeBitmap, size, selectPageIndex) {
                             detectTapGestures(
-                                onDoubleTap = { onPageDoubleTap(if (size.width > 0) it.x / size.width else 0.5f) },
+                                onDoubleTap = { onPageDoubleTap() },
                                 onTap = { tapOffset ->
                                     if (selectPageIndex != -1) {
                                         onSelectionChange(-1, -1, -1)

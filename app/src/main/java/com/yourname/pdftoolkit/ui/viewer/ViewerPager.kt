@@ -105,16 +105,11 @@ import androidx.compose.ui.platform.testTag
 @Composable
 internal fun ViewerPager(
     totalPages: Int,
-    currentPage: Int,
     readingMode: PdfReadingMode,
     pagerState: PagerState,
     loadPage: suspend (Int) -> Bitmap?,
     onReleasePage: (Int) -> Unit,
-    scale: Float,
-    onScaleChange: (Float) -> Unit,
-    offsetX: Float,
-    offsetY: Float,
-    onOffsetChange: (Float, Float) -> Unit,
+    zoom: ViewerZoom,
     listState: LazyListState,
     onNavigateToPage: (Int) -> Unit,
     isEditMode: Boolean,
@@ -128,7 +123,6 @@ internal fun ViewerPager(
     onDrawingPageIndexChange: (Int) -> Unit,
     // Search params
     searchState: SearchState,
-    onViewportSizeChange: (IntSize) -> Unit,
     
     // New parameters
     highlighterWidth: Float,
@@ -148,112 +142,36 @@ internal fun ViewerPager(
     viewModel: PdfViewerViewModel,
     pageVersions: Map<Int, Int>,
     contentPadding: PaddingValues,
-    onTap: () -> Unit,
-    onDoubleTap: (Float) -> Unit
+    onTap: () -> Unit
 ) {
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var pageSize by remember { mutableStateOf(IntSize.Zero) }
-
-    // Use rememberUpdatedState to get latest values inside pointerInput without restarting
-    val currentScale by rememberUpdatedState(scale)
-    val currentOffsetX by rememberUpdatedState(offsetX)
-    val currentOffsetY by rememberUpdatedState(offsetY)
-    val currentReadingMode by rememberUpdatedState(readingMode)
-    val currentOnScaleChange by rememberUpdatedState(onScaleChange)
-    val currentOnOffsetChange by rememberUpdatedState(onOffsetChange)
-    val currentContainerSize by rememberUpdatedState(containerSize)
+    val scope = rememberCoroutineScope()
+    val zoomed by remember(zoom) { derivedStateOf { zoom.scale > 1f } }
+    val scroll: ((Float) -> Unit)? = remember(readingMode, listState) {
+        if (readingMode == PdfReadingMode.VERTICAL) { by -> listState.dispatchRawDelta(by) } else null
+    }
 
     // Wrapper box to clip the scaled content so it doesn't bleed outside container bounds
     Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged {
-                containerSize = it
-                onViewportSizeChange(it)
-            }
+            .onSizeChanged { zoom.viewport = it }
             .then(
                 if (isEditMode && selectedTool != AnnotationTool.NONE) {
                     Modifier // No gesture handling when drawing
                 } else {
-                    // Issue 2 Fix: Custom gesture handler using awaitEachGesture
-                    // Key is Unit so it never restarts. Use rememberUpdatedState for all state access.
-                    Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-
-                            do {
-                                val event = awaitPointerEvent()
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-
-                                val newScale = (currentScale * zoomChange).coerceIn(1f, 5f)
-
-                                val containerWidth = currentContainerSize.width.toFloat()
-                                val scaledContentWidth = containerWidth * newScale
-                                val maxOffsetX = ((scaledContentWidth - containerWidth) / 2f).coerceAtLeast(0f)
-
-                                currentOnScaleChange(newScale)
-
-                                if (newScale > 1f) {
-                                    val newOffsetX = (currentOffsetX + panChange.x)
-                                        .coerceIn(-maxOffsetX, maxOffsetX)
-                                    if (currentReadingMode == PdfReadingMode.VERTICAL) {
-                                        val containerHeight = currentContainerSize.height.toFloat()
-                                        val minOffsetY = -(containerHeight * (newScale - 1f)).coerceAtLeast(0f)
-                                        var newOffsetY = currentOffsetY
-                                        if (panChange.y != 0f) {
-                                            val desiredDelta = -panChange.y / newScale
-                                            val consumed = listState.dispatchRawDelta(desiredDelta)
-                                            val unconsumed = desiredDelta - consumed
-                                            if (kotlin.math.abs(unconsumed) > 0.01f) {
-                                                // Compensate remaining edge pan 1:1 in screen space (e.g. 1-page PDFs)
-                                                newOffsetY = (newOffsetY - unconsumed * newScale)
-                                                    .coerceIn(minOffsetY, 0f)
-                                            }
-                                        }
-                                        currentOnOffsetChange(newOffsetX, newOffsetY)
-                                    } else {
-                                        val containerHeight = currentContainerSize.height.toFloat()
-                                        val minOffsetY = -(containerHeight * (newScale - 1f)).coerceAtLeast(0f)
-                                        val newOffsetY = (currentOffsetY + panChange.y)
-                                            .coerceIn(minOffsetY, 0f)
-                                        currentOnOffsetChange(newOffsetX, newOffsetY)
-                                    }
-                                } else {
-                                    currentOnOffsetChange(0f, 0f)
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
+                    Modifier.pointerInput(zoom, scroll) { zoom.detectGestures(this, scope, scroll) }
                 }
             )
     ) {
-        val density = LocalDensity.current
-        val extraBottomPaddingDp = remember(scale, containerSize.height) {
-            // Guard: non-finite/huge padding overflows Constraints measurement.
-            if (scale.isFinite() && scale > 1f && containerSize.height > 0) {
-                with(density) {
-                    val px = containerSize.height.toFloat() * ((scale - 1f) / scale)
-                    if (px.isFinite() && px >= 0f) {
-                        px.toDp().coerceAtMost(4000.dp)
-                    } else {
-                        0.dp
-                    }
-                }
-            } else {
-                0.dp
-            }
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offsetX
-                    translationY = offsetY
+                    scaleX = zoom.scale
+                    scaleY = zoom.scale
+                    translationX = zoom.offset.x
+                    translationY = zoom.offset.y
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) // Top-center anchor
                 }
         ) {
@@ -288,11 +206,6 @@ internal fun ViewerPager(
                         onAddAnnotation = onAddAnnotation,
                         pageMatches = pageMatches,
                         currentMatchIndexOnPage = currentMatchIndexOnPage,
-                        onPageSizeChanged = { size ->
-                            if (index == currentPage - 1 && size.width > 0 && size.height > 0) {
-                                pageSize = size
-                            }
-                        },
                         onRelease = onReleasePage,
                         highlighterWidth = highlighterWidth,
                         markerWidth = markerWidth,
@@ -313,7 +226,7 @@ internal fun ViewerPager(
                         onNavigateToPage = onNavigateToPage,
                         version = pageVersions[index] ?: 0,
                         onPageTap = onTap,
-                        onPageDoubleTap = onDoubleTap
+                        onPageDoubleTap = { zoom.toggle(scope, zoom.lastTouch, scroll) }
                     )
                 }
             }
@@ -322,13 +235,13 @@ internal fun ViewerPager(
                 PdfReadingMode.VERTICAL -> {
                     LazyColumn(
                         state = listState,
-                        // Keep vertical scrolling owned by LazyColumn so zoomed pages never pan into blank viewport space.
-                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && scale <= 1f,
+                        // ViewerZoom moves the list while zoomed in.
+                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && !zoomed,
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         contentPadding = PaddingValues(
                             top = contentPadding.calculateTopPadding(),
-                            bottom = contentPadding.calculateBottomPadding() + extraBottomPaddingDp
+                            bottom = contentPadding.calculateBottomPadding()
                         )
                     ) {
                         items(
@@ -342,7 +255,7 @@ internal fun ViewerPager(
                 PdfReadingMode.HORIZONTAL -> {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && scale <= 1f,
+                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && !zoomed,
                         modifier = Modifier.fillMaxSize(),
                         key = { it }
                     ) { index ->
@@ -357,7 +270,7 @@ internal fun ViewerPager(
                 PdfReadingMode.DUAL -> {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && scale <= 1f,
+                        userScrollEnabled = (!isEditMode || selectedTool == AnnotationTool.NONE) && !zoomed,
                         modifier = Modifier.fillMaxSize(),
                         key = { it }
                     ) { spreadIndex ->

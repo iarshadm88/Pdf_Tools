@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
@@ -119,6 +120,60 @@ class ViewerActivityTest {
                 assertTrue(second.isLeaving())
                 assertFalse(first.isLeaving())
             }
+        }
+    }
+
+    // Zoom
+
+    /** Where page 1 is drawn; the thumbnails carry the same name but are smaller. */
+    private fun firstPageCorner() = compose
+        .onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, 1), useUnmergedTree = true)
+        .fetchSemanticsNodes().maxByOrNull { it.size.width }!!.positionInRoot
+
+    private fun openRendered() = open(pdf("Zoom.pdf")).also {
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, 1), useUnmergedTree = true)
+                .fetchSemanticsNodes().any { node -> node.size.width > 250 }
+        }
+    }
+
+    private fun assertZoomedAround(focus: Offset, before: Offset, after: Offset) {
+        val zoom = (focus.x - after.x) / (focus.x - before.x)
+        assertTrue("zoomed in $zoom times", zoom > 1.5f)
+        assertEquals("the spot under the fingers moved", focus.y + (before.y - focus.y) * zoom, after.y, 3f)
+    }
+
+    @Test
+    fun `pinching zooms in on the spot between the fingers`() {
+        openRendered().use {
+            val before = firstPageCorner()
+            var focus = Offset.Zero
+            compose.onNodeWithTag("PdfViewer").performTouchInput {
+                focus = Offset(width * 0.5f, height * 0.6f)
+                val near = Offset(0f, 40f)
+                pinch(focus - near, focus - near * 2.5f, focus + near, focus + near * 2.5f, 400)
+            }
+            compose.waitForIdle()
+            assertZoomedAround(focus, before, firstPageCorner())
+        }
+    }
+
+    @Test
+    fun `double tap zooms in on the spot that was tapped, and back out`() {
+        openRendered().use {
+            val before = firstPageCorner()
+            var focus = Offset.Zero
+            fun doubleTap() = compose.onNodeWithTag("PdfViewer").performTouchInput {
+                focus = Offset(width * 0.5f, height * 0.5f)
+                doubleClick(focus)
+            }
+            doubleTap()
+            compose.waitForIdle()
+            assertZoomedAround(focus, before, firstPageCorner())
+            doubleTap()
+            compose.waitForIdle()
+            assertEquals(before.x, firstPageCorner().x, 1f)
+            assertEquals(before.y, firstPageCorner().y, 3f)
         }
     }
 

@@ -151,15 +151,7 @@ fun PdfViewerScreen(
 
     // region Position on the page
 
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
-    fun resetZoom() {
-        scale = 1f
-        offsetX = 0f
-        offsetY = 0f
-    }
+    val zoom = remember { ViewerZoom() }
 
     val pageCount = (uiState as? PdfViewerUiState.Loaded)?.totalPages ?: 0
     val listState = rememberLazyListState()
@@ -169,7 +161,7 @@ fun PdfViewerScreen(
     val page by remember(readingMode, pageCount) {
         derivedStateOf {
             when (readingMode) {
-                PdfReadingMode.VERTICAL -> visiblePage(listState) + 1
+                PdfReadingMode.VERTICAL -> visiblePage(listState, zoom) + 1
                 PdfReadingMode.HORIZONTAL -> pagerState.currentPage + 1
                 PdfReadingMode.DUAL -> pagerState.currentPage * 2 + 1
             }.coerceIn(1, pageCount.coerceAtLeast(1))
@@ -179,8 +171,13 @@ fun PdfViewerScreen(
     suspend fun goTo(index: Int, animate: Boolean) {
         val target = index.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         when (readingMode) {
-            PdfReadingMode.VERTICAL ->
+            PdfReadingMode.VERTICAL -> {
                 if (animate) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+                // Zoomed in, only part of the list's viewport is on screen: bring the page's top into it.
+                val info = listState.layoutInfo
+                val top = info.beforeContentPadding.toFloat()
+                info.visibleItemsInfo.firstOrNull { it.index == target }?.let { zoom.showAt(it.offset + top, top) }
+            }
             else -> (if (readingMode == PdfReadingMode.DUAL) target / 2 else target).let {
                 if (animate) pagerState.animateScrollToPage(it) else pagerState.scrollToPage(it)
             }
@@ -211,7 +208,7 @@ fun PdfViewerScreen(
     val scrollHidesControls = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (viewModel.toolState.value is PdfTool.None && scale <= 1f && source == NestedScrollSource.Drag) {
+                if (viewModel.toolState.value is PdfTool.None && zoom.scale <= 1f && source == NestedScrollSource.Drag) {
                     if (available.y < -10f) showControls = false else if (available.y > 10f) showControls = true
                 }
                 return Offset.Zero
@@ -407,16 +404,11 @@ fun PdfViewerScreen(
         when (val state = uiState) {
             is PdfViewerUiState.Loaded -> ViewerPager(
                 totalPages = state.totalPages,
-                currentPage = page,
                 readingMode = readingMode,
                 pagerState = pagerState,
                 loadPage = viewModel::loadPage,
                 onReleasePage = viewModel::releasePage,
-                scale = scale,
-                onScaleChange = { scale = it },
-                offsetX = offsetX,
-                offsetY = offsetY,
-                onOffsetChange = { x, y -> offsetX = x; offsetY = y },
+                zoom = zoom,
                 listState = listState,
                 onNavigateToPage = { scope.launch { goTo(it, animate = true) } },
                 isEditMode = toolState is PdfTool.Edit,
@@ -429,7 +421,6 @@ fun PdfViewerScreen(
                 currentDrawingPageIndex = strokePage,
                 onDrawingPageIndexChange = { strokePage = it },
                 searchState = searchState,
-                onViewportSizeChange = { viewport = it },
                 highlighterWidth = highlighterWidth,
                 markerWidth = markerWidth,
                 eraserWidth = eraserWidth,
@@ -453,15 +444,7 @@ fun PdfViewerScreen(
                 contentPadding = WindowInsets.systemBars.asPaddingValues().let {
                     PaddingValues(top = it.calculateTopPadding() + 66.dp, bottom = it.calculateBottomPadding() + 170.dp)
                 },
-                onTap = { if (toolState is PdfTool.None) showControls = !showControls },
-                onDoubleTap = { x ->
-                    if (scale > 1.01f) resetZoom() else {
-                        scale = 2.5f
-                        val limit = viewport.width * 1.5f / 2f
-                        offsetX = ((0.5f - x) * viewport.width * 1.5f).coerceIn(-limit, limit)
-                        offsetY = 0f
-                    }
-                }
+                onTap = { if (toolState is PdfTool.None) showControls = !showControls }
             )
             is PdfViewerUiState.Error -> ViewerMessage(
                 stringResource(R.string.viewer_open_failed_title), stringResource(R.string.viewer_open_failed_broken),
@@ -510,7 +493,7 @@ fun PdfViewerScreen(
                             keepScreenOn = !keepScreenOn
                             prefs.edit().putBoolean("keep_screen_on", keepScreenOn).apply()
                         }
-                        if (scale > 1.01f) item(R.string.pdf_reset_zoom, null) { resetZoom() }
+                        if (zoom.scale > 1.01f) item(R.string.pdf_reset_zoom, null) { zoom.reset() }
                         if (annotations.isNotEmpty() || textNotes.isNotEmpty()) {
                             item(R.string.pdf_clear_all_annotations, LightboxIcons.Delete) { dialog = Dialog.ClearAll }
                         }
@@ -627,7 +610,7 @@ fun PdfViewerScreen(
         Dialog.Mode -> ReadingModeDialog(readingMode, { mode ->
             val at = page - 1
             readingMode = mode
-            resetZoom()
+            zoom.reset()
             prefs.edit().putString("reading_mode", mode.name).apply()
             close()
             scope.launch { goTo(at, animate = false) }
@@ -734,13 +717,16 @@ fun PdfViewerScreen(
 private val HighlighterYellow = androidx.compose.ui.graphics.Color(0xFFFFEE00)
 
 /** The page shown most completely between the bars; the upper one if two fit whole. */
-private fun visiblePage(state: androidx.compose.foundation.lazy.LazyListState): Int {
+private fun visiblePage(state: androidx.compose.foundation.lazy.LazyListState, zoom: ViewerZoom): Int {
     val info = state.layoutInfo
-    val end = info.viewportEndOffset - info.afterContentPadding
+    val before = info.beforeContentPadding
+    // The part of the list that is on screen between the bars, in the list's own measure.
+    val start = (((before - zoom.offset.y) / zoom.scale) - before).toInt().coerceAtLeast(0)
+    val end = ((info.viewportSize.height - info.afterContentPadding - zoom.offset.y) / zoom.scale).toInt() - before
     return info.visibleItemsInfo.filter { it.size > 0 }.maxByOrNull { item ->
-        val shown = minOf(item.offset + item.size, end) - maxOf(item.offset, 0)
+        val shown = minOf(item.offset + item.size, end) - maxOf(item.offset, start)
         // A page taller than the screen counts by how much of the screen it fills.
-        shown.toFloat() / minOf(item.size, end.coerceAtLeast(1))
+        shown.toFloat() / minOf(item.size, (end - start).coerceAtLeast(1))
     }?.index ?: state.firstVisibleItemIndex
 }
 
