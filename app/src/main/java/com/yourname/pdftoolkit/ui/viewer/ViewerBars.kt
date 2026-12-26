@@ -35,7 +35,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
@@ -311,6 +313,34 @@ internal fun AnnotateBar(
                     AnnotateTool(icon, stringResource(label), on) { if (!on) onTool(item) }
                 }
             }
+        }
+    }
+}
+
+/** The words of a line, right above the keyboard, so that the line itself stays in sight. */
+@Composable
+internal fun LineBar(text: String, onDone: (String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
+    Modifier.padding(horizontal = 12.dp, vertical = 12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
+) {
+    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val label = stringResource(R.string.viewer_edit_line)
+    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BasicTextField(
+            typed, { typed = it }, maxLines = 4,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Lightbox.colors.ink),
+            cursorBrush = SolidColor(Lightbox.colors.accentLine),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (typed.text.isNotBlank()) onDone(typed.text.trim()) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label }
+                .border(2.dp, Lightbox.colors.accentLine, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 14.dp)
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LightboxIconButton(LightboxIcons.Delete, stringResource(R.string.viewer_delete_line), onDelete)
+            Spacer(Modifier.weight(1f))
+            QuietButton(stringResource(R.string.action_cancel), onCancel)
+            QuietButton(stringResource(R.string.action_done), { if (typed.text.isNotBlank()) onDone(typed.text.trim()) })
         }
     }
 }

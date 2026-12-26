@@ -170,7 +170,7 @@ class ScreenshotTest {
             }
             compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
-            app.shoot("$theme-2c2-edit-line", dialog = true)
+            app.shoot("$theme-2c2-edit-line")
             compose.onNode(hasSetTextAction()).performTextReplacement("1. Flood risk and road access")
             tap(R.string.action_done)
             compose.waitUntil(20_000) {

@@ -653,7 +653,8 @@ Saved to: %1$s</string>
     <string name="viewer_tool_text">Add text</string>
     <string name="viewer_tool_edit_text">Edit text</string>
     <string name="viewer_edit_text_hint">Tap a line to change its words</string>
-    <string name="viewer_edit_line">Edit this line</string>
+    <string name="viewer_edit_line">Words of this line</string>
+    <string name="viewer_delete_line">Delete this line</string>
     <string name="viewer_edit_text_busy">Changing the line…</string>
     <string name="viewer_edit_text_none">There is no text to change on this page. It may be a scan: use Add text instead.</string>
     <string name="viewer_edit_text_script">Lines in this script cannot be edited yet, only English and similar ones.</string>

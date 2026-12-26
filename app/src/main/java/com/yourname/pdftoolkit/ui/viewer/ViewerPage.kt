@@ -158,6 +158,7 @@ internal fun PdfPageWithAnnotations(
     onAddImageTap: (Float, Float) -> Unit,
     /** Asked to change what a stamp or text says. */
     onOpenItem: (PlacedItem) -> Unit,
+    editedLine: LineOnPage?,
     /** Asked to change a line of the PDF itself. Null: this page has none. */
     onEditLine: (LineOnPage?) -> Unit,
     selectPageIndex: Int,
@@ -674,7 +675,7 @@ internal fun PdfPageWithAnnotations(
             }
             val currentLines by rememberUpdatedState(lines)
             if (isEditMode && selectedTool == AnnotationTool.EDIT_TEXT && size.width > 0) lines?.let {
-                EditableLines(it, size, zoom, onEditLine)
+                EditableLines(it, editedLine, size, zoom, onEditLine)
             }
             if (isEditMode && selectedTool in TAP_TOOLS && bitmap != null) {
                 Box(

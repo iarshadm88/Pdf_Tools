@@ -90,6 +90,7 @@
             android:autoRemoveFromRecents="true"
             android:theme="@style/Theme.PDFToolkit"
             android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
 
             <!-- PDF Open Intent Filter -->

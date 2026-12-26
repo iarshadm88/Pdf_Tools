@@ -77,7 +77,6 @@ private sealed interface Dialog {
     data class Note(val page: Int, val x: Float, val y: Float, val index: Int?, val text: String) : Dialog
     data class Text(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
     data class Stamp(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
-    data class Line(val line: LineOnPage) : Dialog
     data class Risk(val title: Int, val text: Int, val go: () -> Unit) : Dialog
     data class DeletePages(val pages: Set<Int>) : Dialog
     data class Saved(val result: ViewerOutput.Saved) : Dialog
@@ -123,6 +122,8 @@ fun PdfViewerScreen(
     val pageVersions by viewModel.pageVersions.collectAsState()
     val unsaved by viewModel.hasUnsavedChanges.collectAsState()
     val selectedItem by viewModel.selectedItem.collectAsState()
+    var editedLine by remember { mutableStateOf<LineOnPage?>(null) }
+    LaunchedEffect(annotationTool, toolState) { editedLine = null }
     val isLocked by viewModel.isLocked.collectAsState()
     val isSigned by viewModel.isSigned.collectAsState()
 
@@ -394,7 +395,7 @@ fun PdfViewerScreen(
         isSelectingPages = panel == Panel.PAGES && selecting,
         isSearching = toolState is PdfTool.Search,
         isAnnotating = toolState is PdfTool.Edit,
-        isItemSelected = selectedItem != null,
+        isItemSelected = selectedItem != null || editedLine != null,
         hasUnsavedChanges = unsaved
     )
 
@@ -405,7 +406,7 @@ fun PdfViewerScreen(
             // Sharing a selection was opened from the page grid, so that is what it returns to.
             ViewerBackStep.CLOSE_PANEL -> panel = if (panel == Panel.SHARE && selecting) Panel.PAGES else Panel.NONE
             ViewerBackStep.CLOSE_SEARCH -> { viewModel.clearSearch(); viewModel.setTool(PdfTool.None) }
-            ViewerBackStep.LET_GO -> viewModel.selectItem(null)
+            ViewerBackStep.LET_GO -> { viewModel.selectItem(null); editedLine = null }
             ViewerBackStep.STOP_ANNOTATING -> viewModel.setTool(PdfTool.None)
             ViewerBackStep.ASK_TO_SAVE -> dialog = Dialog.Unsaved
             ViewerBackStep.LEAVE -> onLeave()
@@ -505,8 +506,9 @@ fun PdfViewerScreen(
                     picturePicker.safeLaunch(arrayOf("image/*"), context)
                 },
                 onOpenItem = ::openItem,
+                editedLine = editedLine,
                 onEditLine = { line ->
-                    if (line != null) dialog = Dialog.Line(line)
+                    if (line != null) editedLine = line
                     else Toast.makeText(context, R.string.viewer_edit_text_none, Toast.LENGTH_LONG).show()
                 },
                 selectPageIndex = selectedPage,
@@ -613,8 +615,14 @@ fun PdfViewerScreen(
             enter = fadeIn(tween(LightboxMotion.QUICK)) + slideInVertically(tween(LightboxMotion.SHEET)) { it },
             exit = fadeOut(tween(LightboxMotion.QUICK)) + slideOutVertically(tween(LightboxMotion.SHEET)) { it }
         ) {
-            Column(Modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (toolState is PdfTool.Edit) {
+            Column(Modifier.navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                val line = editedLine
+                if (line != null) key(line) {
+                    LineBar(
+                        line.text, onDone = { editedLine = null; changeLine(line, it) },
+                        onDelete = { editedLine = null; changeLine(line, "") }, onCancel = { editedLine = null }
+                    )
+                } else if (toolState is PdfTool.Edit) {
                     val width = when (annotationTool) {
                         AnnotationTool.HIGHLIGHTER -> highlighterWidth
                         AnnotationTool.MARKER, AnnotationTool.RECTANGLE, AnnotationTool.CIRCLE, AnnotationTool.ARROW -> markerWidth
@@ -804,13 +812,6 @@ fun PdfViewerScreen(
                 close()
             },
             onDelete = open.existing?.let { item -> { viewModel.changeItem(viewModel.itemById(item.id), null); close() } },
-            onDismiss = close
-        )
-        is Dialog.Line -> WriteDialog(
-            stringResource(R.string.viewer_edit_line), open.line.text, stringResource(R.string.viewer_text_hint),
-            stringResource(R.string.action_done), null,
-            onConfirm = { text, _ -> close(); changeLine(open.line, text) },
-            onDelete = { close(); changeLine(open.line, "") },
             onDismiss = close
         )
         is Dialog.Risk -> LightboxDialog(

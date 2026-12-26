@@ -40,15 +40,16 @@ internal fun lineAt(at: Offset, lines: List<LineOnPage>, page: Size, reach: Floa
 
 /** Shows which lines can be changed. */
 @Composable
-internal fun BoxScope.EditableLines(lines: List<LineOnPage>, size: IntSize, zoom: ViewerZoom, onEdit: (LineOnPage) -> Unit) {
+internal fun BoxScope.EditableLines(lines: List<LineOnPage>, edited: LineOnPage?, size: IntSize, zoom: ViewerZoom, onEdit: (LineOnPage) -> Unit) {
     val line = Lightbox.colors.accent
     Canvas(Modifier.matchParentSize()) {
         val dp = 1.dp.toPx() / zoom.scale
         lines.forEach {
             val corner = Offset(it.box.left * this.size.width - 2 * dp, it.box.top * this.size.height - dp)
             val area = Size((it.box.right - it.box.left) * this.size.width + 4 * dp, (it.box.bottom - it.box.top) * this.size.height + 2 * dp)
-            drawRoundRect(line.copy(alpha = 0.07f), corner, area, CornerRadius(3 * dp))
-            drawRoundRect(line.copy(alpha = 0.45f), corner, area, CornerRadius(3 * dp), Stroke(dp))
+            val on = it.number == edited?.number
+            drawRoundRect(line.copy(alpha = if (on) 0.2f else 0.07f), corner, area, CornerRadius(3 * dp))
+            drawRoundRect(line.copy(alpha = if (on) 1f else 0.45f), corner, area, CornerRadius(3 * dp), Stroke(if (on) 2 * dp else dp))
         }
     }
     // For TalkBack: touches are handled for the page as a whole.
