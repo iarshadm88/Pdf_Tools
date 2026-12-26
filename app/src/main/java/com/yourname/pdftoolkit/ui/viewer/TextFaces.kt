@@ -62,7 +62,10 @@ internal class TextFaces(private val document: PDDocument, private val open: (St
         if (longest != null) {
             val family = faces.filter { longest in it.names }
             val best = family.minByOrNull {
-                difference(it, known) * 10_000 + abs(it.weight - (weight ?: 400)) / 10f + if (it.slanted != slanted) 300f else 0f
+                val off = difference(it, known)
+                val lighter = abs(it.weight - (weight ?: 400))
+                // Widths that agree to a hair settle the weight. If none do, what the PDF says has to.
+                (if (off < 0.004f) off * 1000f + lighter / 1000f else 1000f + lighter + off * 1000f) + if (it.slanted != slanted) 500f else 0f
             }!!
             // Narrow and condensed kinds are often named after the plain one.
             if (difference(best, known) < 0.035f) return best
