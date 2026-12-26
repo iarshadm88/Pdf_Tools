@@ -115,7 +115,8 @@ fun ResultDialog(
 
     Dialog(::close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         ResultContent(
-            isSuccess, title, message.withoutPath(), uri, name, { name = it }.takeIf { canRename && resultUri != null },
+            isSuccess, title, message.withoutPath(), uri, name,
+            if (canRename && resultUri != null) { typed -> name = typed } else null,
             onClose = ::close,
             onOpen = {
                 scope.launch {
