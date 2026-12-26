@@ -93,6 +93,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yourname.pdftoolkit.data.SafUriManager
 import com.yourname.pdftoolkit.util.PrintUtils
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,6 +109,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 
+
+private class Place { var at: LayoutCoordinates? = null }
+
+/** A sharper picture of part of a page. The edges are fractions of the page. */
+private class SharpPart(val bitmap: Bitmap, val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+private val sharpPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
 @Composable
 internal fun PdfPageWithAnnotations(
@@ -135,7 +151,11 @@ internal fun PdfPageWithAnnotations(
     selectEndCharIndex: Int,
     onSelectionChange: (Int, Int, Int) -> Unit,
     viewModel: PdfViewerViewModel,
-    isScrollInProgress: Boolean,
+    zoom: ViewerZoom,
+    /** Where the page list stands. Only a change matters. */
+    position: () -> Any,
+    // Asked when needed: as a plain value it would redraw every page each time scrolling starts or stops.
+    isScrolling: () -> Boolean,
     onNavigateToPage: (Int) -> Unit,
     version: Int,
     onPageTap: () -> Unit,
@@ -177,6 +197,39 @@ internal fun PdfPageWithAnnotations(
     val pageSize by produceState<Size?>(initialValue = null, pageIndex, version) {
         value = viewModel.pageSize(pageIndex)
     }
+    // Known before the page is drawn, so nothing below it moves when it arrives.
+    val shapes by viewModel.pageShapes.collectAsState()
+    val shape = shapes.getOrNull(pageIndex) ?: (1f / 1.414f)
+
+    // Zoomed in, the part on screen is drawn again at full sharpness once the page rests.
+    val place = remember { Place() }
+    var sharp by remember(pageIndex, version) { mutableStateOf<SharpPart?>(null) }
+    LaunchedEffect(pageIndex, version, safeBitmap) {
+        val drawn = safeBitmap ?: return@LaunchedEffect
+        snapshotFlow { Triple(zoom.scale, zoom.offset, position()) }.collectLatest { (scale, _, _) ->
+            if (size.width * scale < drawn.width * 1.15f) {
+                sharp = null
+                return@collectLatest
+            }
+            delay(150)
+            val at = place.at?.takeIf { it.isAttached } ?: return@collectLatest
+            val width = at.size.width * scale
+            val height = at.size.height * scale
+            val corner = at.positionInRoot()
+            val visible = at.boundsInRoot().translate(-corner)
+            val part = Rect(
+                visible.left.coerceIn(0f, width), visible.top.coerceIn(0f, height),
+                visible.right.coerceIn(0f, width), visible.bottom.coerceIn(0f, height)
+            )
+            if (part.width < 1f || part.height < 1f) return@collectLatest
+            viewModel.renderPart(pageIndex, part, width, height)?.let { bitmap ->
+                sharp = SharpPart(
+                    bitmap, part.left / width, part.top / height,
+                    (part.left + bitmap.width) / width, (part.top + bitmap.height) / height
+                )
+            }
+        }
+    }
 
     val baseViewConfig = LocalViewConfiguration.current
     val relaxedViewConfig = remember(baseViewConfig) {
@@ -201,6 +254,8 @@ internal fun PdfPageWithAnnotations(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .aspectRatio(shape)
+                .onGloballyPositioned { place.at = it }
                 .onSizeChanged {
                     size = it
                     onPageSizeChanged?.invoke(it)
@@ -231,7 +286,7 @@ internal fun PdfPageWithAnnotations(
                                     }
                                 },
                                 onLongPress = { touchOffset ->
-                                    if (isScrollInProgress) return@detectTapGestures
+                                    if (isScrolling()) return@detectTapGestures
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     scope.launch {
                                         val text = viewModel.getPageText(pageIndex)
@@ -257,16 +312,28 @@ internal fun PdfPageWithAnnotations(
                     Image(
                         bitmap = safeBitmap.asImageBitmap(),
                         contentDescription = stringResource(R.string.cd_page_number, pageIndex + 1),
-                        modifier = Modifier
-                            .fillMaxWidth(),
-                        contentScale = ContentScale.FillWidth
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds
                     )
+                    sharp?.let { part ->
+                        Canvas(Modifier.matchParentSize()) {
+                            drawIntoCanvas {
+                                it.nativeCanvas.drawBitmap(
+                                    part.bitmap, null,
+                                    RectF(
+                                        part.left * size.width, part.top * size.height,
+                                        part.right * size.width, part.bottom * size.height
+                                    ),
+                                    sharpPaint
+                                )
+                            }
+                        }
+                    }
                 }
                 else -> {
                     // A blank sheet in the right shape, so nothing jumps when the page arrives.
-                    val shape = pageSize?.let { it.width / it.height } ?: (1f / 1.414f)
                     Box(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(shape).background(Lightbox.colors.paper),
+                        modifier = Modifier.fillMaxSize().background(Lightbox.colors.paper),
                         contentAlignment = Alignment.Center
                     ) {
                         if (failed) {

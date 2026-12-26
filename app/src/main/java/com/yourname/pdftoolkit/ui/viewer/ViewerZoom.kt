@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * How far the pages are zoomed in, and which part is on screen.
@@ -51,8 +53,12 @@ internal class ViewerZoom {
     /**
      * Zooms to [newScale] so that whatever is under [from] on screen ends up under [to].
      * What the viewport cannot cover goes to [scroll], in unzoomed pixels, so the page list moves along.
+     * It returns how far the list really went.
+     *
+     * A list only moves by whole pixels, and zoomed in five times such a step is five pixels on screen.
+     * So the list is moved a whole step too far and [offset] takes up the rest: that is what keeps it smooth.
      */
-    fun zoomTo(newScale: Float, from: Offset, to: Offset = from, scroll: ((Float) -> Unit)? = null) {
+    fun zoomTo(newScale: Float, from: Offset, to: Offset = from, scroll: ((Float) -> Float)? = null) {
         val next = newScale.coerceIn(MIN, MAX)
         val ratio = next / scale
         val centre = viewport.width / 2f
@@ -60,13 +66,19 @@ internal class ViewerZoom {
         val y = to.y - (from.y - offset.y) * ratio
         val sideways = viewport.width * (next - 1f) / 2f
         val down = viewport.height * (next - 1f)
-        val reachedY = y.coerceIn(-down, 0f)
+        var reached = y
+        if (scroll != null) {
+            val wanted = if (y < -down) (-down - y) / next else if (y > 0f) -y / next else 0f
+            if (wanted != 0f) {
+                val step = if (next == MIN) wanted else if (wanted > 0f) ceil(wanted) else floor(wanted)
+                reached += scroll(step) * next
+            }
+        }
         scale = next
-        offset = Offset(x.coerceIn(-sideways, sideways), reachedY)
-        if (scroll != null && y != reachedY) scroll((reachedY - y) / next)
+        offset = Offset(x.coerceIn(-sideways, sideways), reached.coerceIn(-down, 0f))
     }
 
-    fun pan(by: Offset, scroll: ((Float) -> Unit)?) = zoomTo(scale, Offset.Zero, by, scroll)
+    fun pan(by: Offset, scroll: ((Float) -> Float)?) = zoomTo(scale, Offset.Zero, by, scroll)
 
     /** Puts [y], measured down the unzoomed viewport, at [screenY] as nearly as the edges allow. */
     fun showAt(y: Float, screenY: Float) {
@@ -74,10 +86,10 @@ internal class ViewerZoom {
     }
 
     /** Double tap: in on the spot that was tapped, or back out. */
-    fun toggle(scope: CoroutineScope, at: Offset, scroll: ((Float) -> Unit)?) =
+    fun toggle(scope: CoroutineScope, at: Offset, scroll: ((Float) -> Float)?) =
         glideTo(if (scale > 1.01f) MIN else DOUBLE_TAP, scope, at, scroll)
 
-    private fun glideTo(target: Float, scope: CoroutineScope, at: Offset, scroll: ((Float) -> Unit)?) {
+    private fun glideTo(target: Float, scope: CoroutineScope, at: Offset, scroll: ((Float) -> Float)?) {
         motion?.cancel()
         motion = scope.launch {
             animate(scale, target, animationSpec = tween(220)) { value, _ -> zoomTo(value, at, at, scroll) }
@@ -88,7 +100,7 @@ internal class ViewerZoom {
      * Two fingers zoom and move, around the fingers. One finger moves a zoomed page and leaves an
      * unzoomed one to the page list.
      */
-    suspend fun detectGestures(input: PointerInputScope, scope: CoroutineScope, scroll: ((Float) -> Unit)?) = with(input) {
+    suspend fun detectGestures(input: PointerInputScope, scope: CoroutineScope, scroll: ((Float) -> Float)?) = with(input) {
         val decay = splineBasedDecay<Offset>(this)
         awaitEachGesture {
             // Before the pages see it, so that two fingers never scroll, select or tap as well.

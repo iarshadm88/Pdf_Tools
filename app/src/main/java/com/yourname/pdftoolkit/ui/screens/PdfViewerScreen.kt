@@ -456,9 +456,10 @@ fun PdfViewerScreen(
             else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Lightbox.colors.accentLine)
         }
 
-        val barsVisible = showControls && uiState !is PdfViewerUiState.Error
+        // Each in its own scope, so that bars and page numbers never redraw the pages.
+        Scoped {
         AnimatedVisibility(
-            barsVisible, Modifier.align(Alignment.TopCenter),
+            showControls && uiState !is PdfViewerUiState.Error, Modifier.align(Alignment.TopCenter),
             enter = fadeIn(tween(LightboxMotion.QUICK)) + slideInVertically(tween(LightboxMotion.SHEET)) { -it },
             exit = fadeOut(tween(LightboxMotion.QUICK)) + slideOutVertically(tween(LightboxMotion.SHEET)) { -it }
         ) {
@@ -503,8 +504,10 @@ fun PdfViewerScreen(
             }
         }
 
+        }
+        Scoped {
         AnimatedVisibility(
-            barsVisible && pageCount > 0 && toolState !is PdfTool.Search, Modifier.align(Alignment.BottomCenter),
+            showControls && uiState !is PdfViewerUiState.Error && pageCount > 0 && toolState !is PdfTool.Search, Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(LightboxMotion.QUICK)) + slideInVertically(tween(LightboxMotion.SHEET)) { it },
             exit = fadeOut(tween(LightboxMotion.QUICK)) + slideOutVertically(tween(LightboxMotion.SHEET)) { it }
         ) {
@@ -552,7 +555,8 @@ fun PdfViewerScreen(
             }
         }
 
-        if (pageCount > 0) {
+        }
+        if (pageCount > 0) Scoped {
             val turn = lastTurn
             ViewerPagesPanel(
                 visible = panel == Panel.PAGES || (panel == Panel.SHARE && selecting),
@@ -729,6 +733,10 @@ private fun visiblePage(state: androidx.compose.foundation.lazy.LazyListState, z
         shown.toFloat() / minOf(item.size, (end - start).coerceAtLeast(1))
     }?.index ?: state.firstVisibleItemIndex
 }
+
+/** Reads inside [content] only redo [content]. */
+@Composable
+private fun Scoped(content: @Composable () -> Unit) = content()
 
 /** A full-screen explanation with one way on. */
 @Composable

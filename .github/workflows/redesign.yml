@@ -59,7 +59,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleFdroidDebug --stacktrace 2>&1 | tee build.txt || {
+          ./gradlew :app:assembleFdroidPreview --stacktrace 2>&1 | tee build.txt || {
             grep -E '^e: |error:|What went wrong|^> ' build.txt | sort -u | head -40 | while IFS= read -r l; do echo "::error title=Build::$l"; done
             exit 1
           }
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-toolkit-test-apk
-          path: app/build/outputs/apk/fdroid/debug/*.apk
+          path: app/build/outputs/apk/fdroid/preview/*.apk
           retention-days: 30
 
       - name: Unit tests

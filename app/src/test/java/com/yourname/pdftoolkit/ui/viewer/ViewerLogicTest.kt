@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import com.yourname.pdftoolkit.ui.screens.getAllTools
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.roundToInt
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -51,7 +52,12 @@ class ViewerLogicTest {
         var finger = onScreen()
         for ((scale, move) in listOf(1.4f to Offset(5f, -30f), 2.6f to Offset(-20f, 40f), 4f to Offset(0f, 300f), 3f to Offset(10f, -900f))) {
             val to = finger + move
-            zoom.zoomTo(scale, finger, to) { scrolled += it }
+            zoom.zoomTo(scale, finger, to) {
+                // The list cannot move by part of a pixel, which would show as jitter.
+                assertEquals(it.roundToInt().toFloat(), it, 0f)
+                scrolled += it
+                it
+            }
             finger = to
             assertEquals(finger.x, onScreen().x, 0.5f)
             assertEquals(finger.y, onScreen().y, 0.5f)

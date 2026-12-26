@@ -146,7 +146,7 @@ internal fun ViewerPager(
 ) {
     val scope = rememberCoroutineScope()
     val zoomed by remember(zoom) { derivedStateOf { zoom.scale > 1f } }
-    val scroll: ((Float) -> Unit)? = remember(readingMode, listState) {
+    val scroll: ((Float) -> Float)? = remember(readingMode, listState) {
         if (readingMode == PdfReadingMode.VERTICAL) { by -> listState.dispatchRawDelta(by) } else null
     }
 
@@ -222,7 +222,9 @@ internal fun ViewerPager(
                         selectEndCharIndex = selectEndCharIndex,
                         onSelectionChange = onSelectionChange,
                         viewModel = viewModel,
-                        isScrollInProgress = if (readingMode == PdfReadingMode.VERTICAL) listState.isScrollInProgress else pagerState.isScrollInProgress,
+                        zoom = zoom,
+                        position = { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset },
+                        isScrolling = { listState.isScrollInProgress || pagerState.isScrollInProgress },
                         onNavigateToPage = onNavigateToPage,
                         version = pageVersions[index] ?: 0,
                         onPageTap = onTap,

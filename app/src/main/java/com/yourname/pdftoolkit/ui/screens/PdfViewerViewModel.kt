@@ -168,7 +168,9 @@ sealed class PdfViewerUiState {
 open class PdfViewerViewModel : ViewModel() {
 
     companion object {
-        const val RENDER_SCALE = 1.5f  // ~108 DPI for text-based PDFs
+        const val RENDER_SCALE = 1.5f  // At least 108 DPI
+        private const val MAX_RENDER_SCALE = 4f
+        private const val MAX_RENDER_WIDTH_PX = 1440
         private const val MAX_RENDER_DIMENSION_PX = 2048
         private const val THUMBNAIL_PX = 320f
     }
@@ -268,6 +270,10 @@ open class PdfViewerViewModel : ViewModel() {
     private val _pageVersions = MutableStateFlow<Map<Int, Int>>(emptyMap())
     /** Goes up when a page has to be drawn again. */
     val pageVersions: StateFlow<Map<Int, Int>> = _pageVersions.asStateFlow()
+
+    private val _pageShapes = MutableStateFlow<List<Float>>(emptyList())
+    /** Width divided by height of every page as shown. */
+    val pageShapes: StateFlow<List<Float>> = _pageShapes.asStateFlow()
 
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
@@ -432,6 +438,13 @@ open class PdfViewerViewModel : ViewModel() {
                     } catch (e: Exception) {
                         false
                     }
+                    _pageShapes.value = doc.pages.map { page ->
+                        try {
+                            PageGeometry.of(page).let { it.width / it.height }.takeIf { it.isFinite() && it > 0f }
+                        } catch (e: Exception) {
+                            null
+                        } ?: (1f / 1.414f)
+                    }
                     val existing = readNotes(doc, pageCount)
                     originalNotes = existing
                     _textNotes.value = existing
@@ -533,6 +546,9 @@ open class PdfViewerViewModel : ViewModel() {
                             match.copy(rects = match.rects.map { QuarterTurn.box(it, degrees) })
                         } else match
                     })
+                }
+                if (degrees % 180 != 0) _pageShapes.update { shapes ->
+                    shapes.mapIndexed { index, shape -> if (index in pages) 1f / shape else shape }
                 }
                 _pageVersions.update { versions ->
                     versions + pages.associateWith { (versions[it] ?: 0) + 1 }
@@ -902,10 +918,10 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
         _textNotes.value = updated
     }
 
-    // Bitmap cache dynamically sized to 1/8th of the device's maximum available heap memory
+    // Bitmap cache dynamically sized to a fifth of the device's maximum available heap memory
     private val cacheSize = try {
         val maxMemory = Runtime.getRuntime().maxMemory()
-        val optimalSize = (maxMemory / 8).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val optimalSize = (maxMemory / 5).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         optimalSize.coerceAtLeast(30 * 1024 * 1024) // Fallback to 30 MB minimum
     } catch (e: Exception) {
         30 * 1024 * 1024
@@ -927,17 +943,58 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
     private fun calculateCappedRenderScale(pageIndex: Int): Float {
         val page = document?.getPage(pageIndex) ?: return RENDER_SCALE
         val box = page.cropBox ?: page.mediaBox ?: return RENDER_SCALE
-        val targetWidth = box.width * RENDER_SCALE
-        val targetHeight = box.height * RENDER_SCALE
-        val largestDimension = maxOf(targetWidth, targetHeight)
+        val turned = page.rotation % 180 != 0
+        val width = (if (turned) box.height else box.width).coerceAtLeast(1f)
+        val height = (if (turned) box.width else box.height).coerceAtLeast(1f)
+        // As many pixels as the screen is wide, so an unzoomed page is as sharp as the phone allows.
+        val scale = (screenWidth / width).coerceIn(RENDER_SCALE, MAX_RENDER_SCALE)
+        return minOf(scale, MAX_RENDER_DIMENSION_PX / maxOf(width, height))
+    }
 
-        return if (largestDimension > MAX_RENDER_DIMENSION_PX) {
-            RENDER_SCALE * (MAX_RENDER_DIMENSION_PX / largestDimension)
-        } else {
-            RENDER_SCALE
+    private val screenWidth: Int = android.content.res.Resources.getSystem().displayMetrics
+        .let { minOf(it.widthPixels, it.heightPixels) }.coerceAtMost(MAX_RENDER_WIDTH_PX)
+
+    /**
+     * Draws [part] of a page that is [width] by [height] pixels on screen, one pixel for one.
+     * Returns null where only the slower renderer works.
+     */
+    suspend fun renderPart(
+        pageIndex: Int, part: androidx.compose.ui.geometry.Rect, width: Float, height: Float
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        documentMutex.withLock {
+            ensureActive()
+            val renderer = androidPdfRenderer ?: return@withLock null
+            try {
+                renderer.openPage(pageIndex).use { page ->
+                    val turn = QuarterTurn.normalize(_rotations.value[pageIndex] ?: 0)
+                    val w = page.width.toFloat()
+                    val h = page.height.toFloat()
+                    val matrix = android.graphics.Matrix().apply {
+                        postRotate(turn.toFloat())
+                        when (turn) {
+                            90 -> postTranslate(h, 0f)
+                            180 -> postTranslate(w, h)
+                            270 -> postTranslate(0f, w)
+                        }
+                        if (turn % 180 == 0) postScale(width / w, height / h) else postScale(width / h, height / w)
+                        postTranslate(-part.left, -part.top)
+                    }
+                    val bitmap = Bitmap.createBitmap(
+                        part.width.toInt().coerceAtLeast(1), part.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888
+                    )
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bitmap, null, matrix, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap
+                }
+            } catch (e: Exception) {
+                Log.w("PdfViewerVM", "No sharp part for page $pageIndex: ${e.message}")
+                null
+            } catch (e: OutOfMemoryError) {
+                null
+            }
         }
     }
-    
+
     suspend fun loadPage(pageIndex: Int): Bitmap? {
         val totalPages = (_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: return null
         if (pageIndex < 0 || pageIndex >= totalPages) return null
