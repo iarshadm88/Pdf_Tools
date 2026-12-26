@@ -638,7 +638,7 @@ fun PdfViewerScreen(
                 val line = editedLine
                 if (line != null) key(line) {
                     LineBar(
-                        line.text, onDone = { editedLine = null; changeLine(line, it) },
+                        line.text, line.caret, onDone = { editedLine = null; changeLine(line, it) },
                         onDelete = { editedLine = null; changeLine(line, "") }, onCancel = { editedLine = null }
                     )
                 } else if (toolState is PdfTool.Edit) {

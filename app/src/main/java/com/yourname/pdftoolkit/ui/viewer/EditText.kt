@@ -27,7 +27,20 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** A line or paragraph of the PDF's own text that can be changed. [number] is its place in what [LineReader] finds. */
-data class LineOnPage(val page: Int, val number: Int, val text: String, val box: PageBox)
+data class LineOnPage(
+    val page: Int, val number: Int, val text: String, val box: PageBox,
+    /** Where each character is, as shares of the page. */
+    val spots: List<Offset> = emptyList(),
+    /** Where typing begins. */
+    val caret: Int = text.length
+) {
+    /** With the caret at the end of the word at [at]: that is where a correction starts most often. */
+    fun touchedAt(at: Offset, page: Size): LineOnPage {
+        val nearest = spots.indices.minByOrNull { hypot((spots[it].x - at.x) * page.width, (spots[it].y - at.y) * page.height) } ?: return this
+        val end = text.indexOf(' ', nearest)
+        return copy(caret = if (end < 0) text.length else end)
+    }
+}
 
 /** The line under a finger, or the nearest one within [reach]. [at] and the boxes are shares of the page. */
 internal fun lineAt(at: Offset, lines: List<LineOnPage>, page: Size, reach: Float): LineOnPage? {

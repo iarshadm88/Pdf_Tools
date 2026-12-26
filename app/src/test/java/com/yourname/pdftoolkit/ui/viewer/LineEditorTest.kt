@@ -194,6 +194,22 @@ class LineEditorTest {
     }
 
     @Test
+    fun `text in a font that is only named comes in one font after a change`() {
+        val after = change(paragraph(PDType1Font.HELVETICA_BOLD, "Flood plain"), "plain", "risk")
+        PDDocument.load(after).use { document ->
+            assertEquals(setOf(true), LineReader.read(document, 0).glyphs.filter { it.text.isNotBlank() }.map { it.font.isEmbedded }.toSet())
+        }
+    }
+
+    @Test
+    fun `typing begins at the end of the word that was tapped`() {
+        val page = androidx.compose.ui.geometry.Size(400f, 600f)
+        val line = LineOnPage(0, 0, "One two", PageBox(0f, 0f, 1f, 1f), List(7) { androidx.compose.ui.geometry.Offset(it * 0.1f, 0.5f) })
+        assertEquals(3, line.touchedAt(androidx.compose.ui.geometry.Offset(0.1f, 0.5f), page).caret)
+        assertEquals(7, line.touchedAt(androidx.compose.ui.geometry.Offset(0.5f, 0.5f), page).caret)
+    }
+
+    @Test
     fun `a tap finds the nearest line within reach`() {
         val page = androidx.compose.ui.geometry.Size(400f, 600f)
         val lines = listOf(LineOnPage(0, 0, "One", PageBox(0.1f, 0.1f, 0.5f, 0.12f)), LineOnPage(0, 1, "Two", PageBox(0.1f, 0.14f, 0.5f, 0.16f)))

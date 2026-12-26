@@ -331,10 +331,10 @@ internal fun EditTextBar(canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit,
 
 /** The words of a line, right above the keyboard, so that the line itself stays in sight. */
 @Composable
-internal fun LineBar(text: String, onDone: (String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
+internal fun LineBar(text: String, caret: Int, onDone: (String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
     Modifier.padding(horizontal = 12.dp, vertical = 12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
 ) {
-    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(caret))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val label = stringResource(R.string.viewer_edit_line)

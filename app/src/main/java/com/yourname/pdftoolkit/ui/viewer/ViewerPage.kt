@@ -694,10 +694,11 @@ internal fun PdfPageWithAnnotations(
                                             AnnotationTool.EDIT_TEXT -> {
                                                 val found = currentLines ?: return@detectTapGestures
                                                 if (found.isEmpty()) onEditLine(null)
-                                                else onEditLine(lineAt(
-                                                    Offset(nx, ny), found, Size(size.width.toFloat(), size.height.toFloat()),
-                                                    20.dp.toPx() / zoom.scale
-                                                ) ?: return@detectTapGestures)
+                                                else {
+                                                    val shown = Size(size.width.toFloat(), size.height.toFloat())
+                                                    val hit = lineAt(Offset(nx, ny), found, shown, 20.dp.toPx() / zoom.scale)
+                                                    onEditLine((hit ?: return@detectTapGestures).touchedAt(Offset(nx, ny), shown))
+                                                }
                                             }
                                             else -> {}
                                         }

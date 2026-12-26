@@ -1,5 +1,6 @@
 package com.yourname.pdftoolkit.ui.viewer
 
+import androidx.compose.ui.geometry.Offset
 import kotlin.math.abs
 
 internal enum class Align { LEFT, RIGHT, CENTRE }
@@ -14,6 +15,14 @@ internal class TextBlock(val lines: List<EditableLine>, val align: Align, /** Ro
     }
     val text = chars.joinToString("") { it.first.text }
     val box = PageBox(lines.minOf { it.box.left }, lines.minOf { it.box.top }, lines.maxOf { it.box.right }, lines.maxOf { it.box.bottom })
+    /** Where each character of [text] is, as shares of the shown page. */
+    fun spots(geometry: PageGeometry): List<Offset> {
+        var last = Offset(0f, 0f)
+        return chars.flatMap { (char, _) ->
+            char.glyph?.let { last = geometry.pageToShown(it.x + it.alongX / it.along * it.length / 2f, it.y + it.alongY / it.along * it.length / 2f) }
+            List(char.text.length) { last }
+        }
+    }
     val left = lines.minOf { it.start }
     val right = lines.maxOf { it.end }
     val first get() = lines.first().first
@@ -32,7 +41,9 @@ internal object Paragraphs {
         val marked = lines.filterTo(HashSet()) { line ->
             labels.any { abs(it.across - line.across) < line.first.size * 0.3f && it.end <= line.start && line.start - it.end < line.first.size * 5 }
         }
-        val span = lines.maxOfOrNull { it.end }?.minus(lines.minOf { it.start }) ?: 0f
+        // How wide text usually is here. A page with next to nothing on it cannot tell, its size can.
+        val page = minOf(corners.maxOf { it.first } - corners.minOf { it.first }, corners.maxOf { it.second } - corners.minOf { it.second })
+        val span = maxOf(lines.maxOfOrNull { it.end }?.minus(lines.minOf { it.start }) ?: 0f, page * 0.65f)
         lines.groupBy { Math.round(it.first.alongX / it.first.along * 50) to Math.round(it.first.alongY / it.first.along * 50) }.values.forEach { same ->
             val left = same.sortedWith(compareBy({ -it.across }, { it.start })).toMutableList()
             while (left.isNotEmpty()) {

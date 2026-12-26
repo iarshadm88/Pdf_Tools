@@ -789,9 +789,10 @@ open class PdfViewerViewModel : ViewModel() {
         documentMutex.withLock {
             val doc = document ?: return@withLock null
             try {
+                val geometry = PageGeometry.of(doc.getPage(pageIndex))
                 LineReader.read(doc, pageIndex).blocks.mapIndexedNotNull { number, line ->
                     // Scans often carry their words invisibly. Changing those would change nothing to see.
-                    if (line.invisible) null else LineOnPage(pageIndex, number, line.text, line.box)
+                    if (line.invisible) null else LineOnPage(pageIndex, number, line.text, line.box, line.spots(geometry))
                 }
             } catch (e: Exception) {
                 Log.w("PdfViewerVM", "Lines of page $pageIndex cannot be read: ${e.javaClass.simpleName}")

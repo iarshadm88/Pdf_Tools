@@ -15,6 +15,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDStream
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType3Font
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -72,9 +73,24 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         if ((block.text + text).any(::needsShaping)) throw CannotEditException(CannotEditException.Reason.SCRIPT)
         learn(read.glyphs)
         val change = change(block, text)
+        redraw = needsRedraw(index, block, change)
         val plans = if (block.lines.size == 1) single(index, read, block, change) else wrapped(index, read, block, change)
         write(page, plans)
         faces.finish(plans.flatMap { it.rows }.flatMap { it.parts }.filterIsInstance<Ink>().map { it.font })
+    }
+
+    /**
+     * True if the text's font is only named in the PDF and lacks a letter that was typed. Every viewer shows
+     * such a font in its own way, so the letters that stay are drawn anew too, or they would not match.
+     */
+    private var redraw = false
+
+    private fun needsRedraw(index: Int, block: TextBlock, change: Change): Boolean {
+        val font = near(block, change).font
+        if (font.isEmbedded || font is PDType3Font) return false
+        fun missing() = letters(change.typed).any { it.isNotBlank() && letter(font, it) == null }
+        if (missing()) learnMore(index)
+        return missing()
     }
 
     // region What changed
@@ -117,7 +133,7 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
             return listOf(whole(line, listOf(Row(everything, shift, 0f)), 1f))
         }
         if (length <= room + 0.5f || length <= old) {
-            if (change.kept == 0) return listOf(whole(line, listOf(Row(everything, 0f, 0f)), 1f))
+            if (change.kept == 0 || redraw) return listOf(whole(line, listOf(Row(everything, 0f, 0f)), 1f))
             val gone = line.chars.drop(change.kept).flatMap { listOfNotNull(it.glyph) + it.shadows } + line.margins
             return listOf(Plan(gone.toSet(), listOf(Row(typed + rest, 0f, 0f)), line.chars[change.kept - 1].glyph!!, true, 1f))
         }
@@ -146,7 +162,7 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         val gap = gap(block)
         val chars = block.chars
         val near = near(block, change)
-        val from = chars[minOf(change.kept, chars.lastIndex)].second.let { row ->
+        val from = if (redraw) 0 else chars[minOf(change.kept, chars.lastIndex)].second.let { row ->
             // Whatever is left of a line's first word may now fit on the line before.
             if (row > 0 && chars.take(change.kept).takeLastWhile { it.second == row }.none { it.first.text.isBlank() }) row - 1 else row
         }
@@ -170,7 +186,7 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         for (tried in listOf(1f, 0.98f, 0.96f, 0.93f, 0.9f)) {
             upTo = lines.size
             rows = fill(words, gap, 0f, { row, word ->
-                val meets = word.from != null && word.from in untouched && starts[word.from] == from + row
+                val meets = !redraw && word.from != null && word.from in untouched && starts[word.from] == from + row
                 if (meets) upTo = from + row
                 meets
             }) { row -> (end - start(from + row)) / tried + 0.5f }
@@ -275,7 +291,18 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         val next = if (i + 1 < to) chars[i + 1].glyph else null
         // Kerning and the like: as far as it was before, if both are on the same line.
         val length = if (next != null && abs(across(glyph, next)) < glyph.size * 0.3f) distance(glyph, next) else glyph.length
-        Ink(glyph.bytes, glyph.font, glyph.along, glyph.lift, em(glyph), length, chars[i].text.isBlank())
+        val stand = if (redraw && !glyph.font.isEmbedded && chars[i].text.isNotBlank()) standIn(glyph.font, chars[i].text, glyph, length) else null
+        stand ?: Ink(glyph.bytes, glyph.font, glyph.along, glyph.lift, em(glyph), length, chars[i].text.isBlank())
+    }
+
+    /** [letter] in the look-alike of [font], as large as [like]. Null if no font has it. */
+    private fun standIn(font: PDFont, letter: String, like: Glyph, length: Float?): Ink? {
+        val stand = faces.fontFor(letter, choice(font)) ?: return null
+        if (stand.willBeSubset()) letter.codePoints().forEach { stand.addToSubset(it) }
+        val em = faces.width(stand, letter) ?: return null
+        // Fonts that are drawn, not set, count their size in other units.
+        val unit = like.size / like.lift
+        return Ink(stand.encode(letter), stand, like.along * unit, like.lift * unit, em, length ?: (em * like.along * unit + like.onPage(like.charSpacing)), false)
     }
 
     private fun typed(index: Int, typed: String, near: Glyph, gap: Float): List<Any> = Regex("\\s|[^\\s]+").findAll(typed).flatMap { found ->
@@ -291,20 +318,15 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
             learnMore(index)
             own = letters.map { letter(near.font, it) }
         }
-        val choice = if (null in own) choice(near.font) else null
+        val choice = if (null in own || redraw) choice(near.font) else null
         letters.indices.map { i ->
             // A look-alike can stand between the font's own letters. Any other takes over the whole word.
-            val glyph = own[i].takeIf { choice == null || choice.same }
+            val glyph = own[i].takeIf { !redraw && (choice == null || choice.same) }
             if (glyph != null) {
                 val em = em(glyph)
                 Ink(glyph.bytes, near.font, near.along, near.lift, em, em * near.along + spacing, false)
             } else {
-                val font = faces.fontFor(letters[i], choice!!) ?: throw CannotEditException(CannotEditException.Reason.LETTER, letters[i])
-                if (font.willBeSubset()) font.addToSubset(letters[i].codePointAt(0))
-                val em = faces.width(font, letters[i])!!
-                // Fonts that are drawn, not set, count their size in other units.
-                val unit = near.size / near.lift
-                Ink(font.encode(letters[i]), font, near.along * unit, near.lift * unit, em, em * near.along * unit + spacing, false)
+                standIn(near.font, letters[i], near, null) ?: throw CannotEditException(CannotEditException.Reason.LETTER, letters[i])
             }
         }.asSequence()
     }.toList()
