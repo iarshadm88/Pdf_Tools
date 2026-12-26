@@ -803,7 +803,7 @@ Saved to: %1$s</string>
     <string name="viewer_tool_strike">Strikethrough</string>
     <string name="viewer_tool_shape">Shape</string>
     <string name="viewer_tool_stamp">Stamp</string>
-    <string name="viewer_item_hint">Drag to move. Use the round handles, or two fingers, to size and turn.</string>
+    <string name="viewer_item_hint">Drag to move, pinch to size and turn</string>
     <string name="viewer_item_edit">Edit</string>
     <string name="viewer_item_smaller">Smaller</string>
     <string name="viewer_item_bigger">Bigger</string>

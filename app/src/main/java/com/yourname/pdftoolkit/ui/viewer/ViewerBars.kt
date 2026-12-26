@@ -335,15 +335,15 @@ internal fun ItemBar(
                 stringResource(R.string.viewer_item_hint), style = MaterialTheme.typography.labelMedium, color = Lightbox.colors.muted,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
             )
+            LightboxIconButton(LightboxIcons.Delete, stringResource(R.string.action_delete), onDelete)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             if (onEdit != null) AnnotateTool(LightboxIcons.Annotate, stringResource(R.string.viewer_item_edit), false, Role.Button, onEdit)
             AnnotateTool(LightboxIcons.Minus, stringResource(R.string.viewer_item_smaller), false, Role.Button) { onScale(1 / 1.15f) }
             AnnotateTool(LightboxIcons.Plus, stringResource(R.string.viewer_item_bigger), false, Role.Button) { onScale(1.15f) }
-            AnnotateTool(LightboxIcons.RotateLeft, stringResource(R.string.viewer_item_turn_left), false, Role.Button) { onTurn(-15f) }
-            AnnotateTool(LightboxIcons.RotateRight, stringResource(R.string.viewer_item_turn_right), false, Role.Button) { onTurn(15f) }
+            AnnotateTool(LightboxIcons.TurnLeft, stringResource(R.string.viewer_item_turn_left), false, Role.Button) { onTurn(-15f) }
+            AnnotateTool(LightboxIcons.TurnRight, stringResource(R.string.viewer_item_turn_right), false, Role.Button) { onTurn(15f) }
             AnnotateTool(LightboxIcons.Copy, stringResource(R.string.viewer_item_copy), false, Role.Button, onDuplicate)
-            AnnotateTool(LightboxIcons.Delete, stringResource(R.string.action_delete), false, Role.Button, onDelete)
         }
     }
 }

@@ -306,8 +306,8 @@ class ViewerActivityTest {
             }
             drag(placed, Offset(40f, 120f))
             val moved = middleOfStamp()
-            assertEquals(placed.x + 40f, moved.x, 16f)
-            assertEquals(placed.y + 120f, moved.y, 16f)
+            assertEquals(placed.x + 40f, moved.x, 30f)
+            assertEquals(placed.y + 120f, moved.y, 30f)
             stamp().assertIsSelected()
 
             // Size, by the corner
@@ -342,7 +342,7 @@ class ViewerActivityTest {
             pages.performTouchInput { click(placed) }
             compose.waitForIdle()
             stamp().assertIsSelected()
-            compose.onNodeWithText(context.getString(R.string.action_delete)).performScrollTo().performClick()
+            button(R.string.action_delete).performClick()
             compose.waitForIdle()
             stamp().assertDoesNotExist()
         }

@@ -39,6 +39,8 @@ object LightboxIcons {
     val Tools = icon("Tools", "M4,7h16M4,12h16M4,17h10", mirrored = true)
     val RotateLeft = icon("RotateLeft", "M4,9h10a5.5,5.5 0 0,1 0,11H9M8,4.5L3.5,9L8,13.5")
     val RotateRight = icon("RotateRight", "M20,9H10a5.5,5.5 0 0,0 0,11h5M16,4.5L20.5,9L16,13.5")
+    val TurnLeft = icon("TurnLeft", "M4.5,12a7.5,7.5 0 1,0 2.5,-5.6L4.5,8.7M4.5,3.7v5h5")
+    val TurnRight = icon("TurnRight", "M19.5,12a7.5,7.5 0 1,1 -2.5,-5.6L19.5,8.7M19.5,3.7v5h-5")
     val UpsideDown = icon("UpsideDown", "M4.5,13a7.5,7.5 0 0,1 14.5,-3M19.5,4v6h-6M19.5,14a7.5,7.5 0 0,1 -13,3")
     val Delete = icon("Delete", "M4,6.5h16M9,6V3.5h6V6M6,6.5L7,21h10l1,-14.5")
     val Extract = icon("Extract", "M4,3h10v13H4zM10,20.5h10V8M17,11l3,-3")
