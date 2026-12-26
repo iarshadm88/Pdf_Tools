@@ -61,6 +61,9 @@ internal class Glyph(
     val alongX: Float,
     val alongY: Float,
     val size: Float,
+    /** How far up the page one unit of the font's own height is. */
+    val lift: Float,
+    val rise: Float,
     val ink: String,
     val invisible: Boolean
 ) {
@@ -85,7 +88,9 @@ internal class EditableLine(
 }
 
 /** [corners] are the page's own, in its own coordinates. */
-internal class PageLines(val lines: List<EditableLine>, val glyphs: List<Glyph>, val corners: List<Pair<Float, Float>>)
+internal class PageLines(val lines: List<EditableLine>, val glyphs: List<Glyph>, val corners: List<Pair<Float, Float>>) {
+    val blocks = Paragraphs.of(lines, corners)
+}
 
 /** Reads the lines of a page in a way that lets [LineEditor] find each letter again. */
 internal object LineReader {
@@ -178,7 +183,7 @@ internal object LineReader {
                 fontSize = state.fontSize, advance = displacement.x * state.fontSize + state.characterSpacing + space,
                 charSpacing = state.characterSpacing, wordSpacing = state.wordSpacing, scaling = state.horizontalScaling,
                 x = matrix.translateX, y = matrix.translateY, alongX = matrix.scaleX, alongY = matrix.shearY,
-                size = if (font is PDType3Font) lift * emOf(font) else lift,
+                size = if (font is PDType3Font) lift * emOf(font) else lift, lift = lift, rise = state.rise,
                 ink = ink, invisible = state.renderingMode == RenderingMode.NEITHER
             )
         }
@@ -236,7 +241,9 @@ internal object LineReader {
                             twin.shadows += p.glyph
                             return@forEach
                         }
-                        if (gap > p.glyph.size * 1.5f || gap < -p.glyph.size * 0.6f || before.ink != p.glyph.ink || before.invisible != p.glyph.invisible) close()
+                        if (gap > p.glyph.size * 1.5f || gap < -p.glyph.size * 0.6f || before.ink != p.glyph.ink || before.invisible != p.glyph.invisible ||
+                            // A bullet is not part of what it stands before.
+                            chars.count { !it.text.isBlank() } == 1 && gap + (if (before.text.isBlank()) before.length else 0f) > p.glyph.size * 0.2f && chars.first { !it.text.isBlank() }.text.first() in Paragraphs.BULLETS) close()
                         else if (gap > p.glyph.size * 0.17f && !before.text.isBlank() && !p.glyph.text.isBlank()) chars += LineChar(" ", null)
                     }
                     chars += LineChar(p.glyph.text, p.glyph)

@@ -72,7 +72,8 @@ internal fun safeNavigate(
 internal fun navigateToPdfViewer(
     navController: NavHostController,
     uri: Uri?,
-    name: String?
+    name: String?,
+    editText: Boolean = false
 ) {
     val uriString = uri?.toString().orEmpty()
     if (uriString.isBlank()) {
@@ -87,7 +88,7 @@ internal fun navigateToPdfViewer(
         return
     }
 
-    safeNavigate(navController, Screen.PdfViewer.createRoute(encodedUri, encodedName))
+    safeNavigate(navController, Screen.PdfViewer.createRoute(encodedUri, encodedName, editText))
 }
 
 internal fun navigateToDocViewer(
@@ -135,11 +136,17 @@ fun AppNavigation(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) open(uri, OpenDocumentStore.queryName(context, uri))
     }
+    val editPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) navigateToPdfViewer(navController, uri, OpenDocumentStore.queryName(context, uri), editText = true)
+    }
     val pick: () -> Unit = { picker.safeLaunch(OPENABLE, context) }
     val settings: () -> Unit = { safeNavigate(navController, Screen.Settings.route) }
     val useTool: (ToolItem) -> Unit = { tool ->
         if (tool.id == "view_pdf") pick()
-        else {
+        else if (tool.id == "edit_text") {
+            ViewerTools.remember(context, tool.id)
+            editPicker.safeLaunch(arrayOf("application/pdf"), context)
+        } else {
             ViewerTools.remember(context, tool.id)
             safeNavigate(
                 navController,

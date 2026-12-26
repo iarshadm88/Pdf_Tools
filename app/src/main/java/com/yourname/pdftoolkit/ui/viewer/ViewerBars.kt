@@ -280,10 +280,7 @@ internal fun AnnotateBar(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LightboxIconButton(LightboxIcons.Undo, stringResource(R.string.pdf_undo), onUndo, enabled = canUndo)
                 LightboxIconButton(LightboxIcons.Redo, stringResource(R.string.viewer_redo), onRedo, enabled = canRedo)
-                if (tool == AnnotationTool.EDIT_TEXT) Text(
-                    stringResource(R.string.viewer_edit_text_hint), style = MaterialTheme.typography.labelMedium, color = Lightbox.colors.muted,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp)
-                ) else Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(1f))
                 if (tool in SHAPES) SHAPE_CHOICES.forEach { (shape, icon, name) ->
                     val label = stringResource(name)
                     Box(
@@ -298,7 +295,7 @@ internal fun AnnotateBar(
                     LightboxIcons.LineWidth, stringResource(R.string.pdf_brush_size), { showWidth = !showWidth }
                 )
                 val colorLabel = stringResource(R.string.pdf_select_color)
-                if (tool != AnnotationTool.EDIT_TEXT) Box(
+                Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onColor)
                         .semantics { contentDescription = colorLabel },
                     contentAlignment = Alignment.Center
@@ -317,6 +314,21 @@ internal fun AnnotateBar(
     }
 }
 
+/** While the PDF's own text is being edited and nothing is chosen yet. */
+@Composable
+internal fun EditTextBar(canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit) = FloatingSurface(
+    Modifier.padding(horizontal = 12.dp, vertical = 12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
+) {
+    Row(Modifier.padding(6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LightboxIconButton(LightboxIcons.Undo, stringResource(R.string.pdf_undo), onUndo, enabled = canUndo)
+        LightboxIconButton(LightboxIcons.Redo, stringResource(R.string.viewer_redo), onRedo, enabled = canRedo)
+        Text(
+            stringResource(R.string.viewer_edit_text_hint), style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+        )
+    }
+}
+
 /** The words of a line, right above the keyboard, so that the line itself stays in sight. */
 @Composable
 internal fun LineBar(text: String, onDone: (String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
@@ -328,7 +340,7 @@ internal fun LineBar(text: String, onDone: (String) -> Unit, onDelete: () -> Uni
     val label = stringResource(R.string.viewer_edit_line)
     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BasicTextField(
-            typed, { typed = it }, maxLines = 4,
+            typed, { typed = it }, maxLines = 7,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = Lightbox.colors.ink),
             cursorBrush = SolidColor(Lightbox.colors.accentLine),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -394,7 +406,6 @@ private val TOOLS = listOf(
     Triple(AnnotationTool.STRIKETHROUGH, LightboxIcons.Strikethrough, R.string.viewer_tool_strike),
     Triple(AnnotationTool.MARKER, LightboxIcons.Annotate, R.string.viewer_tool_pen),
     Triple(AnnotationTool.TEXT, LightboxIcons.Text, R.string.viewer_tool_text),
-    Triple(AnnotationTool.EDIT_TEXT, LightboxIcons.EditText, R.string.viewer_tool_edit_text),
     Triple(AnnotationTool.NOTE, LightboxIcons.Note, R.string.pdf_note),
     Triple(AnnotationTool.RECTANGLE, LightboxIcons.Shapes, R.string.viewer_tool_shape),
     Triple(AnnotationTool.STAMP, LightboxIcons.Stamp, R.string.viewer_tool_stamp),

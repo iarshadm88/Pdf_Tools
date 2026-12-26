@@ -79,13 +79,14 @@ fun NavGraphBuilder.pdfToolScreens(navController: NavHostController) {
 fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
     composable(
         Screen.PdfViewer.route,
-        listOf(navArgument("uri", optionalText), navArgument("name", optionalText))
+        listOf(navArgument("uri", optionalText), navArgument("name", optionalText), navArgument("edit", optionalText))
     ) { entry ->
         DocumentRoute(
             source = entry.arguments?.getString("uri").orEmpty().let(Uri::parse),
             name = entry.arguments?.getString("name")?.takeIf { it.isNotBlank() },
             navController = navController,
-            onLeave = { navController.popBackStack() }
+            onLeave = { navController.popBackStack() },
+            editText = entry.arguments?.getString("edit") == "true"
         )
     }
 }
@@ -95,7 +96,7 @@ fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
  * every tool and every share shows that name too.
  */
 @Composable
-fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit) {
+fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, editText: Boolean = false) {
     val context = LocalContext.current
     // Remembered across tools and rotation, so the document is only copied in once.
     var storedUri by rememberSaveable(source) { mutableStateOf<String?>(null) }
@@ -136,6 +137,7 @@ fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, 
         else -> PdfViewerScreen(
             document = open,
             onLeave = onLeave,
+            startWithEditText = editText,
             onOpenTool = { tool, uri -> safeNavigate(navController, toolRoute(tool.screen, uri)) }
         )
     }

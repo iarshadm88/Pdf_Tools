@@ -332,6 +332,14 @@ fun getAllTools(): List<ToolItem> = listOf(
     
     // SECTION 6: VIEW & EXPORT
     ToolItem(
+        id = "edit_text",
+        titleResId = R.string.tool_edit_text,
+        descResId = R.string.desc_edit_text,
+        icon = Icons.Default.Edit,
+        section = ToolSection.VIEW_EXPORT,
+        screen = Screen.Home // Opens the viewer
+    ),
+    ToolItem(
         id = "view_pdf",
         titleResId = R.string.tool_view_pdf,
         descResId = R.string.desc_view_pdf,

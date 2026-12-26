@@ -17,7 +17,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - a new design: palette, type, icons and shared components (`ui/theme`, `ui/design`)
 - a new viewer in its own activity (`ui/viewer`, `ui/ViewerActivity.kt`,
   `ui/navigation/PdfRoutes.kt`), with page rotation, page sharing and redaction that removes text
-- lines of a PDF's own text can be changed (`LineReader.kt`, `LineEditor.kt`)
+- a PDF's own text can be changed (`LineReader.kt`, `LineEditor.kt`, `Paragraphs.kt`, `TextFaces.kt`)
 - stamps, typed text and pictures can be moved, sized and turned after they are placed
 - English only; rating prompts, feature requests and bug reports to the original developer are removed
 - new home, files, tools and settings screens; history moved from a drawer into files
@@ -38,6 +38,12 @@ Files that were modified say so at the top or are listed by
 - **License**: SIL Open Font License 1.1 (`app/src/main/assets/licenses/Onest-OFL.txt`)
 - **Source**: https://github.com/googlefonts/onest
 - **Copyright**: Copyright 2021 The Onest Project Authors
+
+---
+
+### Fonts for editing text
+- **License**: SIL Open Font License 1.1, Caladea Apache License 2.0 (`app/src/main/assets/licenses/TextFaces-OFL.txt`)
+- **Source**: Carlito, Liberation Sans, Serif and Mono, Caladea, Roboto, Open Sans and Gelasio; reduced and renamed
 
 ---
 

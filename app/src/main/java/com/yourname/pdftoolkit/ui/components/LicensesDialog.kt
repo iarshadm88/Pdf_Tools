@@ -83,6 +83,13 @@ fun LicensesDialog(
                         url = "https://github.com/googlefonts/onest"
                     )
                     LibrarySection(
+                        name = "Fonts for editing text",
+                        description = "From Carlito, Liberation, Roboto, Open Sans, Gelasio and Caladea, reduced and renamed",
+                        version = "1",
+                        license = "SIL Open Font License 1.1, Caladea Apache License 2.0",
+                        url = "https://openfontlicense.org"
+                    )
+                    LibrarySection(
                         name = "Google ML Kit (Text Recognition)",
                         description = "Machine learning SDK for text recognition (OCR)",
                         version = "16.0.0",

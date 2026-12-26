@@ -8,7 +8,7 @@ import com.yourname.pdftoolkit.ui.viewer.LineEditor
 import com.yourname.pdftoolkit.ui.viewer.LineOnPage
 import com.yourname.pdftoolkit.ui.viewer.LineReader
 import com.yourname.pdftoolkit.ui.viewer.Pictures
-import com.yourname.pdftoolkit.ui.viewer.SpareFonts
+import com.yourname.pdftoolkit.ui.viewer.BundledFaces
 import com.yourname.pdftoolkit.ui.viewer.placed
 import com.yourname.pdftoolkit.ui.viewer.inside
 import com.yourname.pdftoolkit.ui.viewer.box
@@ -784,14 +784,14 @@ open class PdfViewerViewModel : ViewModel() {
 
     private var linesFolder: File? = null
 
-    /** The lines of a page that can be changed, by their number. Empty for a scan, null if it cannot be read. */
+    /** The lines and paragraphs of a page that can be changed, by their number. Empty for a scan, null if it cannot be read. */
     suspend fun editableLines(pageIndex: Int): List<LineOnPage>? = withContext(Dispatchers.IO) {
         documentMutex.withLock {
             val doc = document ?: return@withLock null
             try {
-                LineReader.read(doc, pageIndex).lines.mapIndexedNotNull { number, line ->
+                LineReader.read(doc, pageIndex).blocks.mapIndexedNotNull { number, line ->
                     // Scans often carry their words invisibly. Changing those would change nothing to see.
-                    if (line.first.invisible) null else LineOnPage(pageIndex, number, line.text, line.box)
+                    if (line.invisible) null else LineOnPage(pageIndex, number, line.text, line.box)
                 }
             } catch (e: Exception) {
                 Log.w("PdfViewerVM", "Lines of page $pageIndex cannot be read: ${e.javaClass.simpleName}")
@@ -813,7 +813,7 @@ open class PdfViewerViewModel : ViewModel() {
             try {
                 PDDocument.load(before ?: unlockedFile ?: stored.file, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
                     doc.isAllSecurityToBeRemoved = true
-                    LineEditor(doc, SpareFonts.of(context)).replace(line.page, line.number, line.text, text)
+                    LineEditor(doc, BundledFaces.of(context)).replace(line.page, line.number, line.text, text)
                     doc.save(target)
                 }
             } catch (e: Throwable) {

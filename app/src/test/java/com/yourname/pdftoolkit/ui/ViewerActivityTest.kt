@@ -293,8 +293,9 @@ class ViewerActivityTest {
             waitForPicture(1)
             fun line(text: String) = compose.onAllNodesWithContentDescription(text, useUnmergedTree = true)
             fun waitForLine(text: String) = compose.waitUntil(20_000) { line(text).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText(context.getString(R.string.viewer_annotate)).performClick()
-            compose.onNodeWithText(context.getString(R.string.viewer_tool_edit_text)).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.nav_tab_tools)).performClick()
+            waitFor(context.getString(R.string.tool_edit_text))
+            compose.onAllNodesWithText(context.getString(R.string.tool_edit_text)).onFirst().performClick()
             waitForLine("Meeting on Monday")
             line("Meeting on Monday").onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
@@ -306,6 +307,10 @@ class ViewerActivityTest {
             compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick()
             waitForLine("Meeting on Monday")
             assertArrayEquals(original, file.readBytes())
+            // Back leaves editing, and then the viewer: it is not a part of annotating.
+            it.back()
+            waitFor(context.getString(R.string.viewer_annotate))
+            assertTrue(line("Meeting on Monday").fetchSemanticsNodes().isEmpty())
         }
     }
 

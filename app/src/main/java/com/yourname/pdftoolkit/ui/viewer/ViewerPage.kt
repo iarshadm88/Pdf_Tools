@@ -251,8 +251,8 @@ internal fun PdfPageWithAnnotations(
     val pictures by viewModel.imageOverlays.collectAsState()
     val selectedItem by viewModel.selectedItem.collectAsState()
     val placed = remember(texts, pictures, pageIndex) { (pictures + texts).filter { it.pageIndex == pageIndex } }
-    // A pen draws over them.
-    val drawing = selectedTool != AnnotationTool.NONE && selectedTool !in TAP_TOOLS
+    // A pen draws over them, and while the page's own text is edited they are not in the way.
+    val placing = selectedTool == AnnotationTool.NONE || selectedTool in TAP_TOOLS && selectedTool != AnnotationTool.EDIT_TEXT
     val mover = rememberItemMover(zoom)
     SideEffect {
         mover.items = placed
@@ -292,7 +292,7 @@ internal fun PdfPageWithAnnotations(
                     size = it
                     onPageSizeChanged?.invoke(it)
                 }
-                .then(if (isEditMode && !drawing) Modifier.pointerInput(mover) { mover.detect(this) } else Modifier)
+                .then(if (isEditMode && placing) Modifier.pointerInput(mover) { mover.detect(this) } else Modifier)
                 .then(
                     if ((!isEditMode || selectedTool == AnnotationTool.NONE) && safeBitmap != null) {
                         Modifier.pointerInput(pageIndex, safeBitmap, size, selectPageIndex) {
@@ -708,7 +708,7 @@ internal fun PdfPageWithAnnotations(
                         }
                 )
             }
-            PlacedItems(mover, placed, pageSize ?: Size.Zero, size, selectedItem, isEditMode && !drawing, zoom)
+            PlacedItems(mover, placed, pageSize ?: Size.Zero, size, selectedItem, isEditMode && placing, zoom)
             if (pageNotes.isNotEmpty() && size.width > 0 && size.height > 0) {
                 pageNotes.forEachIndexed { noteIndex, note ->
                     Box(

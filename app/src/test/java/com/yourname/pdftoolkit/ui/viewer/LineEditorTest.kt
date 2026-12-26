@@ -58,13 +58,13 @@ class LineEditorTest {
         }
     }
 
-    private fun lines(file: File) = PDDocument.load(file).use { LineReader.read(it, 0).lines }
+    private fun lines(file: File) = PDDocument.load(file).use { LineReader.read(it, 0).blocks }
 
     private fun change(file: File, from: String, to: String): File = folder.newFile().also { target ->
         PDDocument.load(file).use { document ->
-            val lines = LineReader.read(document, 0).lines
+            val lines = LineReader.read(document, 0).blocks
             val number = lines.indexOfFirst { from in it.text }
-            LineEditor(document, SpareFonts.of(context)).replace(0, number, lines[number].text, lines[number].text.replace(from, to))
+            LineEditor(document, BundledFaces.of(context)).replace(0, number, lines[number].text, lines[number].text.replace(from, to))
             document.save(target)
         }
     }
@@ -79,8 +79,8 @@ class LineEditorTest {
         assertEquals(old.size, new.size)
         old.zip(new).filter { (a, _) -> "Sharma" !in a.text }.forEach { (a, b) ->
             assertEquals(a.text, b.text)
-            assertEquals(a.start, b.start, 0.05f)
-            assertEquals(a.across, b.across, 0.05f)
+            assertEquals(a.left, b.left, 0.05f)
+            assertEquals(a.lines[0].across, b.lines[0].across, 0.05f)
         }
         PDDocument.load(after).use {
             assertFalse(PDFTextStripper().getText(it).contains("Sharma"))
@@ -92,8 +92,8 @@ class LineEditorTest {
     fun `amounts stay lined up on the right`() {
         val before = source()
         val after = lines(change(before, "950.00", "1,00,950.00"))
-        val right = lines(before).first { it.text == "12,500.00" }.end
-        assertEquals(right, after.first { it.text == "1,00,950.00" }.end, 0.3f)
+        val right = lines(before).first { it.text == "12,500.00" }.right
+        assertEquals(right, after.first { it.text == "1,00,950.00" }.right, 0.3f)
     }
 
     @Test
@@ -103,9 +103,9 @@ class LineEditorTest {
             val after = lines(change(before, "55", "7"))
             val old = lines(before).first { "Slanted" in it.text }
             val new = after.first { it.text == "Slanted 7" }
-            assertEquals(old.start, new.start, 0.05f)
+            assertEquals(old.left, new.left, 0.05f)
             assertEquals(old.first.alongY, new.first.alongY, 0.01f)
-            assertTrue(new.end < old.end)
+            assertTrue(new.right < old.right)
         }
     }
 
@@ -128,6 +128,69 @@ class LineEditorTest {
         }
         assertEquals(CannotEditException.Reason.SCRIPT, reason("शर्मा"))
         assertEquals(CannotEditException.Reason.LETTER, reason("\uE123"))
+    }
+
+    private fun paragraph(font: PDFont, vararg rows: String): File = folder.newFile().also { file ->
+        PDDocument().use { document ->
+            val page = PDPage()
+            document.addPage(page)
+            PDPageContentStream(document, page).use { cs -> rows.forEachIndexed { row, text -> cs.put(text, 72f, 700f - 15 * row, font) } }
+            document.save(file)
+        }
+    }
+
+    private val rows = arrayOf(
+        "The water supply will be switched off on Monday between nine and noon while the tank",
+        "is cleaned. Please store enough water beforehand and keep all of your taps closed so",
+        "that nothing overflows."
+    )
+
+    @Test
+    fun `a paragraph is one text, and wraps again when it grows`() {
+        val before = paragraph(PDType1Font.HELVETICA, *rows)
+        assertEquals(listOf(rows.joinToString(" ")), lines(before).map { it.text })
+        val after = lines(change(before, "Monday", "Wednesday the fifteenth of January in the new year")).single()
+        assertEquals(rows.joinToString(" ").replace("Monday", "Wednesday the fifteenth of January in the new year"), after.text)
+        assertTrue(after.lines.size in 3..4)
+        assertTrue(after.right <= 540.5f)
+        after.lines.zipWithNext().forEach { (a, b) -> assertEquals(15f, a.across - b.across, 0.05f) }
+    }
+
+    @Test
+    fun `rows before the change are left alone`() {
+        val before = paragraph(PDType1Font.HELVETICA, *rows)
+        val after = lines(change(before, "nothing overflows", "it all stays dry")).single()
+        assertEquals(rows[0], after.lines[0].text)
+        assertEquals(rows[1], after.lines[1].text)
+        assertEquals("that it all stays dry.", after.lines[2].text)
+    }
+
+    @Test
+    fun `a list and an address are not a paragraph`() {
+        assertEquals(3, lines(paragraph(PDType1Font.HELVETICA, "Asha Kulkarni", "Secretary", "Flat 12, Lake View")).size)
+        assertEquals(3, lines(paragraph(PDType1Font.HELVETICA, "1. Bring your card and wait", "2. Sign at the gate in blue", "3. Leave by noon at latest")).size)
+    }
+
+    @Test
+    fun `new letters come in a look-alike that is stored in the file`() {
+        fun fontOf(font: PDFont, letter: String): PDFont {
+            val after = change(paragraph(font, "Plain words"), "words", "words $letter")
+            return PDDocument.load(after).use { document ->
+                LineReader.read(document, 0).glyphs.first { it.text == letter }.font.also { assertTrue(it.isEmbedded) }
+            }
+        }
+        assertTrue("FolixSans-Regular" in fontOf(PDType1Font.HELVETICA, "Q").name)
+        assertTrue("FolixSans-Bold" in fontOf(PDType1Font.HELVETICA_BOLD, "Q").name)
+        assertTrue("FolixSerif-Italic" in fontOf(PDType1Font.TIMES_ITALIC, "Q").name)
+        assertTrue("FolixMono-Regular" in fontOf(PDType1Font.COURIER, "Q").name)
+        assertTrue("Folix" in fontOf(PDType1Font.HELVETICA, "₹").name)
+        // Calibri's stand-in has Calibri's widths.
+        PDDocument().use { document ->
+            val calibri = com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(document, BundledFaces.of(context)("FolixHumanist-Regular.ttf"), false)
+            val choice = TextFaces(document, BundledFaces.of(context)).choose(calibri, mapOf("a" to 0.479f, "n" to 0.525f))
+            assertEquals(Face.HUMANIST, choice.face)
+            assertTrue(choice.same)
+        }
     }
 
     @Test

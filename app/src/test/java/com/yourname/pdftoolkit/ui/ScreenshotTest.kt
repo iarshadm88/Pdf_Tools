@@ -164,13 +164,23 @@ class ScreenshotTest {
             compose.onNodeWithText(context.getString(R.string.viewer_item_bigger)).performScrollTo().performClick()
             app.shoot("$theme-2c-marked")
             repeat(6) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
-            compose.onNodeWithText(context.getString(R.string.viewer_tool_edit_text)).performScrollTo().performClick()
+            back()
+            tap(R.string.nav_tab_tools)
+            waitFor(R.string.tool_edit_text)
+            compose.onAllNodesWithText(context.getString(R.string.tool_edit_text)).onFirst().performClick()
             compose.waitUntil(20_000) {
                 compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
             app.shoot("$theme-2c2-edit-line")
+            tap(R.string.action_cancel)
+            compose.onAllNodes(hasContentDescription("Water reaches", substring = true), useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            compose.waitForIdle()
+            app.shoot("$theme-2c2b-edit-more")
+            tap(R.string.action_cancel)
+            compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            compose.waitForIdle()
             compose.onNode(hasSetTextAction()).performTextReplacement("1. Flood risk and road access")
             tap(R.string.action_done)
             compose.waitUntil(20_000) {

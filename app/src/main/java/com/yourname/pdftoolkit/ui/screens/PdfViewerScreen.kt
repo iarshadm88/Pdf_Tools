@@ -98,6 +98,8 @@ fun PdfViewerScreen(
     document: StoredDocument,
     onLeave: () -> Unit,
     onOpenTool: (ToolItem, Uri) -> Unit,
+    /** Opened with the Edit text tool. */
+    startWithEditText: Boolean = false,
     viewModel: PdfViewerViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -352,8 +354,25 @@ fun PdfViewerScreen(
         }
     }
 
+    fun editText() {
+        panel = Panel.NONE
+        afterWarnings(changes = true, drops = false) { viewModel.setAnnotationTool(AnnotationTool.EDIT_TEXT) }
+    }
+
+    var startedWithTool by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(uiState is PdfViewerUiState.Loaded) {
+        if (startWithEditText && !startedWithTool && uiState is PdfViewerUiState.Loaded) {
+            startedWithTool = true
+            editText()
+        }
+    }
+
     fun openTool(tool: ToolItem) {
         ViewerTools.remember(context, tool.id)
+        if (tool.id == "edit_text") {
+            editText()
+            return
+        }
         if (tool.id == "unlock") {
             // Unlock needs the protected original; every other tool gets a version it can read.
             onOpenTool(tool, document.uri)
@@ -648,6 +667,8 @@ fun PdfViewerScreen(
                         onTurn = { by -> viewModel.adjustItem(item) { it, size -> it.placed(size, it.box(size).middle, turn = it.turn + by) } },
                         onDuplicate = { viewModel.duplicateItem(item) },
                         onDelete = { viewModel.changeItem(viewModel.itemById(item), null) }
+                    ) else if (annotationTool == AnnotationTool.EDIT_TEXT) EditTextBar(
+                        canUndo, canRedo, viewModel::undoAnnotation, viewModel::redoAnnotation
                     ) else AnnotateBar(
                         annotationTool, color, width,
                         if (annotationTool == AnnotationTool.MARKER || annotationTool in SHAPES) 2f..28f else 5f..50f,

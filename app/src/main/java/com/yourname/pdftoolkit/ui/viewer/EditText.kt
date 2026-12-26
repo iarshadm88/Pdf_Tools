@@ -22,12 +22,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.ui.theme.Lightbox
-import java.io.File
 import java.io.InputStream
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** A line of the PDF's own text that can be changed. [number] is its place in what [LineReader] finds. */
+/** A line or paragraph of the PDF's own text that can be changed. [number] is its place in what [LineReader] finds. */
 data class LineOnPage(val page: Int, val number: Int, val text: String, val box: PageBox)
 
 /** The line under a finger, or the nearest one within [reach]. [at] and the boxes are shares of the page. */
@@ -54,7 +53,7 @@ internal fun BoxScope.EditableLines(lines: List<LineOnPage>, edited: LineOnPage?
     }
     // For TalkBack: touches are handled for the page as a whole.
     val density = LocalDensity.current
-    val edit = stringResource(R.string.viewer_tool_edit_text)
+    val edit = stringResource(R.string.tool_edit_text)
     lines.forEach {
         Box(
             Modifier.offset { IntOffset((it.box.left * size.width).roundToInt(), (it.box.top * size.height).roundToInt()) }
@@ -67,13 +66,7 @@ internal fun BoxScope.EditableLines(lines: List<LineOnPage>, edited: LineOnPage?
     }
 }
 
-/** Fonts for letters that a PDF's standard fonts lack: accents of all kinds, and the rupee sign. */
-internal object SpareFonts {
-    private val PHONE = listOf("Roboto-Regular.ttf", "RobotoStatic-Regular.ttf", "NotoSans-Regular.ttf", "DroidSans.ttf")
-
-    fun of(context: Context): List<() -> InputStream> {
-        val assets = context.applicationContext.assets
-        return listOf({ assets.open("com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf") }) +
-            PHONE.map { File("/system/fonts", it) }.filter { it.canRead() }.map { { it.inputStream() } }
-    }
+/** The look-alike fonts that come with the app. */
+internal object BundledFaces {
+    fun of(context: Context): (String) -> InputStream = context.applicationContext.assets.let { assets -> { assets.open("text_faces/$it") } }
 }

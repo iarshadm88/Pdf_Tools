@@ -43,10 +43,11 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 /** Which tools work on an open PDF, in the groups people look for them. */
 internal object ViewerTools {
     val groups: List<Pair<Int, List<String>>> = listOf(
+        R.string.viewer_group_edit to listOf("edit_text", "watermark", "page_numbers"),
         R.string.viewer_group_pages to
             listOf("rotate", "reorder", "delete_pages", "extract", "split", "merge", "crop_pdf", "print_studio"),
         R.string.viewer_group_convert to listOf("compress", "pdf_to_image", "extract_text", "ocr", "invert_pdf"),
-        R.string.viewer_group_sign to listOf("sign", "fill_forms", "watermark", "page_numbers", "flatten"),
+        R.string.viewer_group_sign to listOf("sign", "fill_forms", "flatten"),
         R.string.viewer_group_protect to listOf("lock", "unlock", "metadata", "repair")
     )
 
@@ -75,6 +76,7 @@ internal object ViewerTools {
         "extract_text" -> LightboxIcons.Text
         "ocr" -> LightboxIcons.Ocr
         "invert_pdf" -> LightboxIcons.Invert
+        "edit_text" -> LightboxIcons.EditText
         "sign" -> LightboxIcons.Sign
         "fill_forms" -> LightboxIcons.Form
         "watermark" -> LightboxIcons.Watermark
