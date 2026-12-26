@@ -34,8 +34,12 @@ object DevicePdfs {
     private const val MAX_DEPTH = 14
 
     fun hasAccess(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
-        else ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) try {
+            Environment.isExternalStorageManager()
+        } catch (e: RuntimeException) {
+            // Without any shared storage mounted, Android trips over its own question.
+            false
+        } else ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     /** The system pages where access is allowed, best first. Only from Android 11; before that it is a normal question. */
     fun accessSettings(context: Context): List<Intent> =
