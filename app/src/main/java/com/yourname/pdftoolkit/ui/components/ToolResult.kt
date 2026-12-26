@@ -24,8 +24,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OpenDocumentStore
@@ -113,7 +111,7 @@ fun ResultDialog(
         }
     }
 
-    Dialog(::close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(::close) {
         ResultContent(
             isSuccess, title, message.withoutPath(), uri, name,
             if (canRename && resultUri != null) { typed -> name = typed } else null,
@@ -164,7 +162,7 @@ internal fun ResultContent(
     CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink) {
         Box(Modifier.fillMaxSize().background(Lightbox.colors.ground), Alignment.TopCenter) {
             Column(
-                Modifier.fillMaxHeight().widthIn(max = 560.dp).systemBarsPadding().imePadding()
+                Modifier.fillMaxHeight().widthIn(max = 560.dp).safeDrawingPadding()
             ) {
                 LightboxIconButton(
                     LightboxIcons.Close, stringResource(R.string.action_close), onClose, Modifier.padding(start = 12.dp, top = 6.dp)
@@ -175,7 +173,7 @@ internal fun ResultContent(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (isSuccess && uri != null) Box {
-                        PagePaper(uri, Modifier.padding(end = 20.dp, bottom = 20.dp).size(180.dp, 250.dp))
+                        PagePaper(uri, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp).size(180.dp, 250.dp))
                         Badge(LightboxIcons.Check, Lightbox.colors.accent, Modifier.align(Alignment.BottomEnd))
                     } else Badge(
                         if (isSuccess) LightboxIcons.Check else LightboxIcons.Close,

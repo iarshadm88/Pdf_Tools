@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.ui.components.FullScreenDialog
 import com.yourname.pdftoolkit.ui.components.ToolTopBar
 import com.yourname.pdftoolkit.util.safeLaunch
 
@@ -29,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.yourname.pdftoolkit.domain.operations.PdfOcrProcessor
 import com.yourname.pdftoolkit.util.FileOpener
 import kotlinx.coroutines.Dispatchers
@@ -863,10 +862,7 @@ fun OcrScreen(
 
     // Full Screen Document Reader Dialog
     if (showFullScreenReader) {
-        Dialog(
-            onDismissRequest = { showFullScreenReader = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        FullScreenDialog({ showFullScreenReader = false }) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background

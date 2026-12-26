@@ -342,6 +342,20 @@ class ScreenshotTest {
             }
             Thread.sleep(1500)
             app.shoot("$theme-h5-saved", dialog = true)
+            // Some phones start the window below the status bar, so it is shorter than the screen.
+            var room = 0
+            app.onActivity {
+                val decor = ShadowDialog.getLatestDialog().window!!.decorView
+                room = decor.height - 130
+                decor.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(decor.width, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(room, android.view.View.MeasureSpec.EXACTLY)
+                )
+                decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+            }
+            val open = compose.onAllNodesWithText(context.getString(R.string.action_open)).onLast().fetchSemanticsNode()
+            val bottom = open.positionInRoot.y + open.size.height
+            check(bottom <= room) { "The main button ends at $bottom of $room" }
         }
         draft.clear()
     }
