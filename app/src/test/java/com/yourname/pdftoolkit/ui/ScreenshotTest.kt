@@ -304,6 +304,8 @@ class ScreenshotTest {
             tap(R.string.tool_scan_to_pdf)
             compose.waitForIdle()
         }
+        // Reading the text needs a real phone, so the walk switches it off.
+        kotlinx.coroutines.runBlocking { com.yourname.pdftoolkit.util.ToolSettingsStore.saveBoolean(context, "scan2", "searchable", true) }
         draft.clear()
         open().use { app ->
             waitFor(R.string.scan_start)
@@ -331,7 +333,8 @@ class ScreenshotTest {
             tap(R.string.scan_searchable)
             tap(R.string.scan_save)
             try {
-                compose.waitUntil(30_000) { ShadowDialog.getLatestDialog()?.isShowing == true }
+                // The work comes back to the main thread between its steps, which only moves on when asked here.
+                compose.waitUntil(60_000) { compose.waitForIdle(); ShadowDialog.getLatestDialog()?.isShowing == true }
             } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
                 app.shoot("$theme-h5-stuck")
                 val said = org.robolectric.shadows.ShadowLog.getLogs().filter { it.type >= android.util.Log.WARN }.takeLast(12)
