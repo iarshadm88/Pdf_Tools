@@ -577,7 +577,7 @@ fun OcrScreen(
                         // Disclaimer Banner
                         Surface(
                             shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
@@ -594,7 +594,7 @@ fun OcrScreen(
                                 Text(
                                     text = "Layout Disclaimer: Markdown formatting and structural positioning are approximated from document spatial analysis. Layout may vary from original PDF.",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -932,7 +932,7 @@ fun OcrScreen(
                         // Disclaimer Banner
                         Surface(
                             shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
@@ -949,7 +949,7 @@ fun OcrScreen(
                                 Text(
                                     text = "Layout Disclaimer: Markdown formatting and structural positioning are approximated from document spatial analysis. Layout may vary from original PDF.",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }

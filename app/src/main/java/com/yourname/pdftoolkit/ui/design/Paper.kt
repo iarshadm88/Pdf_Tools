@@ -119,7 +119,7 @@ fun PagePaper(
         val shown = preview
         if (shown?.bitmap != null) Image(
             shown.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(),
-            alignment = Alignment.TopCenter, contentScale = ContentScale.Crop
+            contentScale = ContentScale.Fit
         ) else if (shown?.isLocked == true) Icon(
             LightboxIcons.Lock, null, Modifier.align(Alignment.Center).size(36.dp), tint = PaperMuted
         )
