@@ -309,13 +309,8 @@ class ScreenshotTest {
             waitFor(R.string.scan_start)
             app.shoot("$theme-h-scan")
         }
-        val page = android.graphics.pdf.PdfRenderer(context.contentResolver.openFileDescriptor(pdf(), "r")!!).use { renderer ->
-            renderer.openPage(0).use { page ->
-                Bitmap.createBitmap(1240, 1754, Bitmap.Config.ARGB_8888).also {
-                    it.eraseColor(android.graphics.Color.WHITE)
-                    page.render(it, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                }
-            }
+        val page = context.contentResolver.openInputStream(pdf())!!.use { com.tom_roush.pdfbox.pdmodel.PDDocument.load(it) }.use {
+            com.tom_roush.pdfbox.rendering.PDFRenderer(it).renderImage(0, 2f)
         }
         val picture = File(context.filesDir, "scan.jpg").apply { outputStream().use { page.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
         draft.add(List(4) { android.net.Uri.fromFile(picture) }, cleaned = true)

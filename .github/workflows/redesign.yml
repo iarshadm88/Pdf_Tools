@@ -100,10 +100,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./gradlew :app:lintPlaystoreDebug :app:compileFdroidDebugKotlin --continue 2>&1 | tee lint.txt || {
+          ./gradlew :app:lintPlaystoreDebug :app:compileFdroidDebugKotlin :app:processFdroidDebugManifest --continue 2>&1 | tee lint.txt || {
             grep -hE ': Error: ' app/build/reports/lint-results-playstoreDebug.txt lint.txt 2>/dev/null | sort -u | head -30 | while IFS= read -r l; do echo "::error title=Lint::$l"; done
             exit 1
           }
+
+      - name: Who asks for the internet
+        if: ${{ !cancelled() }}
+        run: |
+          grep -rh -A4 "uses-permission.*INTERNET" app/build/outputs/logs/manifest-merger-*-report.txt | sort -u | head -20
+          grep -rl "permission.INTERNET" app/build/intermediates/merged_manifest*/*/ | head
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

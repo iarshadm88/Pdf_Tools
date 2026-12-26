@@ -70,6 +70,8 @@ class ScanDraft(context: Context) {
         try {
             // Only the note of which way is up changes, so nothing gets lost however often it is turned.
             ExifInterface(file).run {
+                // Most scans have no such note, and turning nothing leaves nothing.
+                if (getAttributeInt(ExifInterface.TAG_ORIENTATION, 0) == ExifInterface.ORIENTATION_UNDEFINED) resetOrientation()
                 rotate(90)
                 saveAttributes()
             }
