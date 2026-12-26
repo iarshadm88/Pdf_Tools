@@ -68,7 +68,7 @@ fun ExtractScreen(
         uri?.let {
             // Validate PDF file
             val mimeType = context.contentResolver.getType(uri)
-            if (mimeType != "application/pdf") {
+            if (uri != initialUri && mimeType != "application/pdf") {
                 // Invalid file type - ignore or show error
                 return@let
             }

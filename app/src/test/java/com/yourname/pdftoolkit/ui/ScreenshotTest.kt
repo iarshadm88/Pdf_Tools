@@ -139,7 +139,7 @@ class ScreenshotTest {
             tap(R.string.tool_compress_pdf)
             app.shoot("$theme-7-compress")
             try {
-                tap(R.string.tool_compress_pdf)
+                compose.onAllNodes(hasText(context.getString(R.string.tool_compress_pdf)) and hasClickAction()).onLast().performClick()
                 compose.waitUntil(20_000) { ShadowDialog.getLatestDialog()?.isShowing == true }
                 Thread.sleep(1500)
                 app.shoot("$theme-8-result", dialog = true)

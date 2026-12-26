@@ -16,6 +16,8 @@ Changes on the `feature/redesign` branch, from December 2026:
 - a new design: palette, type, icons and shared components (`ui/theme`, `ui/design`)
 - a new viewer in its own activity (`ui/viewer`, `ui/ViewerActivity.kt`,
   `ui/navigation/PdfRoutes.kt`), with page rotation, page sharing and redaction that removes text
+- new home, files, tools and settings screens; history moved from a drawer into files
+- one result screen for the tools, where the file can be renamed; changed files keep their name
 - opened documents are kept by `data/OpenDocumentStore.kt`
 - the PDF tool screens accept the PDF that is open in the viewer
 
