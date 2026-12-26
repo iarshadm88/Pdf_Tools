@@ -122,26 +122,6 @@ class ScreenshotTest {
         File(folder, "icon.small").outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
     }
 
-    @Test
-    fun dialogs() {
-        val cases = listOf<Pair<String, @androidx.compose.runtime.Composable () -> Unit>>(
-            "plain" to { com.yourname.pdftoolkit.ui.design.LightboxDialog("T", {}, "OK", {}) { androidx.compose.material3.Text("x") } },
-            "ink" to { com.yourname.pdftoolkit.ui.viewer.InkDialog(androidx.compose.ui.graphics.Color.Red, {}, {}) },
-            "slider" to { com.yourname.pdftoolkit.ui.viewer.PictureDialog(0.4f, {}, {}, {}) },
-            "stamp" to { com.yourname.pdftoolkit.ui.viewer.StampDialog(null, 28f, { _, _, _ -> }, null, {}) }
-        )
-        for ((name, content) in cases) try {
-            ActivityScenario.launch(MainActivity::class.java).use { app ->
-                app.onActivity { it.setContent { PDFToolkitTheme { content() } } }
-                app.shoot("dialog-$name", dialog = true)
-                File(folder!!, "notes.txt").appendText("dialog $name fine\n")
-            }
-        } catch (e: Throwable) {
-            File(folder!!).mkdirs()
-            File(folder!!, "notes.txt").appendText("dialog $name: ${e.toString().take(90)}\n")
-        }
-    }
-
     private fun tap(text: Int) = compose.onAllNodesWithText(context.getString(text)).onLast().performClick()
 
     private fun waitFor(text: Int) = compose.waitUntil(20_000) {
@@ -157,6 +137,10 @@ class ScreenshotTest {
                 compose.waitForIdle()
             }
             waitFor(R.string.viewer_annotate)
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, 1), useUnmergedTree = true)
+                    .fetchSemanticsNodes().any { it.size.width > 250 }
+            }
             app.shoot("$theme-1-viewer")
             tap(R.string.viewer_annotate)
             tap(R.string.viewer_highlight)
@@ -169,8 +153,15 @@ class ScreenshotTest {
             compose.onNodeWithTag("PdfViewer").performTouchInput {
                 down(Offset(width * .2f, height * .154f)); moveBy(Offset(100f, 2f)); moveBy(Offset(300f, 0f)); up()
             }
+            Thread.sleep(500)
+            compose.onNodeWithText(context.getString(R.string.viewer_tool_stamp)).performScrollTo().performClick()
+            compose.onNodeWithTag("PdfViewer").performTouchInput { click(Offset(width * .4f, height * .5f)) }
+            waitFor(R.string.viewer_tool_stamp)
+            compose.waitForIdle()
+            app.shoot("$theme-2b-stamps", dialog = true)
+            tap(R.string.action_done)
             app.shoot("$theme-2c-marked")
-            repeat(2) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
+            repeat(3) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
             back()
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).run {
                 performTouchInput { down(center); moveBy(Offset(0f, 200f)); moveBy(Offset(0f, 200f)) }

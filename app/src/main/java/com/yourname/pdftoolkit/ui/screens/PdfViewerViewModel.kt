@@ -1014,10 +1014,10 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
     private var lastSkim = 0L
 
     /** Pages fly by under the scroll handle. None is drawn until it rests for a moment. */
-    fun skimming() { lastSkim = android.os.SystemClock.uptimeMillis() }
+    fun skimming() { lastSkim = System.nanoTime() }
 
     private suspend fun untilCalm() {
-        while (android.os.SystemClock.uptimeMillis() - lastSkim < SKIM_PAUSE_MS) kotlinx.coroutines.delay(40)
+        while (lastSkim != 0L && (System.nanoTime() - lastSkim) / 1_000_000 < SKIM_PAUSE_MS) kotlinx.coroutines.delay(40)
     }
 
     suspend fun loadPage(pageIndex: Int): Bitmap? {

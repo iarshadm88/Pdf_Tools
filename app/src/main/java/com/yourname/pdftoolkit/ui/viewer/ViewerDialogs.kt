@@ -132,6 +132,22 @@ internal fun InkDialog(color: Color, onColor: (Color) -> Unit, onDismiss: () -> 
     }
 }
 
+/** Smaller and larger. A slider inside a dialog never comes to rest, and this is easier to hit. */
+@Composable
+private fun Stepper(text: String, value: Float, step: Float, range: ClosedFloatingPointRange<Float>, onValue: (Float) -> Unit) = Row(
+    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically
+) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+    LightboxIconButton(
+        LightboxIcons.Minus, stringResource(R.string.viewer_smaller), { onValue((value - step).coerceIn(range)) },
+        enabled = value > range.start
+    )
+    LightboxIconButton(
+        LightboxIcons.Plus, stringResource(R.string.viewer_larger), { onValue((value + step).coerceIn(range)) },
+        enabled = value < range.endInclusive
+    )
+}
+
 /** Which stamp, and how large. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -158,8 +174,7 @@ internal fun StampDialog(
                 ) { Text(stamp.first, style = MaterialTheme.typography.labelLarge, color = stamp.second) }
             }
         }
-        Text(stringResource(R.string.viewer_stamp_size), style = MaterialTheme.typography.labelMedium)
-        Slider(size, { size = it }, valueRange = 12f..64f)
+        Stepper(stringResource(R.string.viewer_stamp_size, size.roundToInt()), size, 4f, 12f..64f) { size = it }
     }
 }
 
@@ -188,8 +203,7 @@ internal fun WriteDialog(
             shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
         )
         if (initialSize != null) {
-            Text(stringResource(R.string.viewer_text_size, size.roundToInt()), style = MaterialTheme.typography.labelMedium)
-            Slider(size, { size = it }, valueRange = 8f..48f)
+            Stepper(stringResource(R.string.viewer_text_size, size.roundToInt()), size, 2f, 8f..48f) { size = it }
         }
     }
 }
@@ -203,8 +217,7 @@ internal fun PictureDialog(width: Float, onWidth: (Float) -> Unit, onDelete: () 
         stringResource(R.string.action_cancel),
         extraText = stringResource(R.string.action_delete), onExtra = onDelete
     ) {
-        Text(stringResource(R.string.viewer_picture_width, (value * 100).roundToInt()), style = MaterialTheme.typography.labelMedium)
-        Slider(value, { value = it }, valueRange = 0.1f..0.95f)
+        Stepper(stringResource(R.string.viewer_picture_width, (value * 100).roundToInt()), value, 0.05f, 0.1f..0.95f) { value = it }
     }
 }
 

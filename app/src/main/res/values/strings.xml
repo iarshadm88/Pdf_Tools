@@ -837,7 +837,9 @@ Saved to: %1$s</string>
     <string name="viewer_tool_strike">Strikethrough</string>
     <string name="viewer_tool_shape">Shape</string>
     <string name="viewer_tool_stamp">Stamp</string>
-    <string name="viewer_stamp_size">Size</string>
+    <string name="viewer_stamp_size">Size %1$d</string>
+    <string name="viewer_smaller">Smaller</string>
+    <string name="viewer_larger">Larger</string>
     <string name="viewer_shape_rectangle">Rectangle</string>
     <string name="viewer_shape_circle">Circle</string>
     <string name="viewer_shape_arrow">Arrow</string>

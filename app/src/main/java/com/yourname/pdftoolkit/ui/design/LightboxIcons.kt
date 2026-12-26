@@ -76,6 +76,7 @@ object LightboxIcons {
     val Arrow = icon("Arrow", "M5,19L19,5M9.5,5H19v9.5")
     val Stamp = icon("Stamp", "M9.5,14c0,-3.5 -1.7,-5 -1.7,-7.2a4.2,4.2 0 0,1 8.4,0c0,2.2 -1.7,3.7 -1.7,7.2M4.5,14h15v4h-15zM4.5,21.2h15")
     val UpDown = icon("UpDown", "M6,9.5L12,3.5L18,9.5M6,14.5L12,20.5L18,14.5")
+    val Minus = icon("Minus", "M4,12h16")
     val Phone = icon("Phone", "M7,2.5h10v19h-10zM10.5,18.5h3")
     val Folder = icon("Folder", "M3,5h6.5l2,2.5H21V19.5H3z")
     val Plus = icon("Plus", "M12,4v16M4,12h16")
