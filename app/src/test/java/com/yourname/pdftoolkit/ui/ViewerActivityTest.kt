@@ -144,6 +144,12 @@ class ViewerActivityTest {
 
     private fun waitForPage(page: Int, of: Int) = waitFor(context.getString(R.string.viewer_page_of, page, of))
 
+    /** The page itself, not only its number. */
+    private fun waitForPicture(page: Int) = compose.waitUntil(20_000) {
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, page), useUnmergedTree = true)
+            .fetchSemanticsNodes().any { it.size.width > 250 }
+    }
+
     @Test
     fun `page 700 of 1000 is a drag, a number or a chapter away, and so is the way back`() {
         open(book()).use {
@@ -154,11 +160,13 @@ class ViewerActivityTest {
             val handle = compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller))
             handle.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(700f) }
             waitForPage(700, 1000)
+            waitForPicture(700)
             waitFor(back)
             compose.onNodeWithText(back).performClick()
             waitForPage(1, 1000)
             handle.performTouchInput { down(center); moveBy(Offset(0f, 4000f)); up() }
             waitForPage(1000, 1000)
+            waitForPicture(1000)
             compose.onNodeWithText(back).performClick()
             waitForPage(1, 1000)
 
@@ -166,6 +174,7 @@ class ViewerActivityTest {
             waitFor("Chapter 4")
             compose.onNodeWithText("Chapter 4").performClick()
             waitForPage(301, 1000)
+            waitForPicture(301)
 
             compose.onNodeWithText(context.getString(R.string.viewer_page_of, 301, 1000)).performClick()
             waitFor(context.getString(R.string.viewer_chapters))

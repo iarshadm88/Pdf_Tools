@@ -168,6 +168,10 @@ class ScreenshotTest {
                 app.shoot("$theme-2d-scroller")
                 performTouchInput { up() }
             }
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, 4), useUnmergedTree = true)
+                    .fetchSemanticsNodes().any { it.size.width > 250 }
+            }
             app.shoot("$theme-2e-back-to")
             compose.onNodeWithText(context.getString(R.string.viewer_back_to_page, 1)).performClick()
             compose.waitForIdle()
