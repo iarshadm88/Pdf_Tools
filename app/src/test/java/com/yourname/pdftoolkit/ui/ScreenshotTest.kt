@@ -160,8 +160,10 @@ class ScreenshotTest {
             compose.waitForIdle()
             app.shoot("$theme-2b-stamps", dialog = true)
             tap(R.string.action_done)
+            repeat(2) { compose.onNodeWithText(context.getString(R.string.viewer_item_turn_left)).performScrollTo().performClick() }
+            compose.onNodeWithText(context.getString(R.string.viewer_item_bigger)).performScrollTo().performClick()
             app.shoot("$theme-2c-marked")
-            repeat(3) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
+            repeat(6) { compose.onNodeWithContentDescription(context.getString(R.string.pdf_undo)).performClick() }
             back()
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).run {
                 performTouchInput { down(center); moveBy(Offset(0f, 200f)); moveBy(Offset(0f, 200f)) }

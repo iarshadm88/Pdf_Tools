@@ -4,11 +4,9 @@ package com.yourname.pdftoolkit
 import android.app.Application
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.yourname.pdftoolkit.review.ReviewIntegration
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.util.CacheManager
 import com.yourname.pdftoolkit.util.ThemeManager
-import com.yourname.pdftoolkit.util.LanguageManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,19 +28,12 @@ class PdfToolkitApplication : Application() {
         // Initialize PdfBox-Android
         PDFBoxResourceLoader.init(applicationContext)
         
-        // Initialize In-App Review system for session tracking
-        ReviewIntegration.initialize(this)
-        
         // Initialize theme synchronously to avoid flicker
         runBlocking {
             val themeMode = ThemeManager.getThemeMode(applicationContext).first()
             ThemeManager.applyTheme(themeMode)
             Log.d("PdfToolkit", "Theme initialized: $themeMode")
         }
-        
-        // Initialize language (uses AppCompatDelegate for per-app locale)
-        LanguageManager.initializeLanguage(applicationContext)
-        Log.d("PdfToolkit", "Language initialized: ${LanguageManager.getCurrentLanguage()}")
         
         // Auto-clean cache on startup (runs in background)
         applicationScope.launch {

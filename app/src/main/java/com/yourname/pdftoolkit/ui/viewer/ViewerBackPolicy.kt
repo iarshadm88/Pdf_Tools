@@ -7,10 +7,12 @@ data class ViewerLayers(
     val isSelectingPages: Boolean = false,
     val isSearching: Boolean = false,
     val isAnnotating: Boolean = false,
+    /** A stamp, text or picture shows its handles. */
+    val isItemSelected: Boolean = false,
     val hasUnsavedChanges: Boolean = false
 )
 
-enum class ViewerBackStep { WAIT, STOP_SELECTING, CLOSE_PANEL, CLOSE_SEARCH, STOP_ANNOTATING, ASK_TO_SAVE, LEAVE }
+enum class ViewerBackStep { WAIT, STOP_SELECTING, CLOSE_PANEL, CLOSE_SEARCH, LET_GO, STOP_ANNOTATING, ASK_TO_SAVE, LEAVE }
 
 /**
  * One rule for the back gesture and the arrow in the top bar: close things in order, then leave.
@@ -21,6 +23,7 @@ fun nextBackStep(layers: ViewerLayers): ViewerBackStep = when {
     layers.isPanelOpen && layers.isSelectingPages -> ViewerBackStep.STOP_SELECTING
     layers.isPanelOpen -> ViewerBackStep.CLOSE_PANEL
     layers.isSearching -> ViewerBackStep.CLOSE_SEARCH
+    layers.isAnnotating && layers.isItemSelected -> ViewerBackStep.LET_GO
     layers.isAnnotating -> ViewerBackStep.STOP_ANNOTATING
     layers.hasUnsavedChanges -> ViewerBackStep.ASK_TO_SAVE
     else -> ViewerBackStep.LEAVE

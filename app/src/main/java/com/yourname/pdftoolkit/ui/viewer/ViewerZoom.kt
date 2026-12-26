@@ -42,6 +42,9 @@ internal class ViewerZoom {
     var lastTouch = Offset.Zero
         private set
 
+    /** True while a finger moves something on a page: the pages stay put then. */
+    var held = false
+
     private var motion: Job? = null
 
     fun reset() {
@@ -125,7 +128,7 @@ internal class ViewerZoom {
                     velocity.resetTracking()
                 }
                 if (down == 0) break
-                if (down >= 2) {
+                if (down >= 2 && !held) {
                     pinched = true
                     val from = early.calculateCentroid(useCurrent = false)
                     val to = early.calculateCentroid(useCurrent = true)

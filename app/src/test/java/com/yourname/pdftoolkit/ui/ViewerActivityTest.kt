@@ -273,6 +273,81 @@ class ViewerActivityTest {
         }
     }
 
+    /** Where the stamp is, how wide it is on screen, and whether it is selected. */
+    private fun stamp() = compose.onNodeWithContentDescription("APPROVED", useUnmergedTree = true)
+
+    private fun middleOfStamp() = stamp().fetchSemanticsNode().boundsInRoot.center
+
+    @Test
+    fun `a stamp can be moved, sized and turned, and each step undone`() {
+        openRendered().use { viewer ->
+            fun button(text: Int) = compose.onNodeWithContentDescription(context.getString(text))
+            compose.onNodeWithText(context.getString(R.string.viewer_annotate)).performClick()
+            compose.onNodeWithText(context.getString(R.string.viewer_tool_stamp)).performScrollTo().performClick()
+            val pages = compose.onNodeWithTag("PdfViewer")
+            var tapped = Offset.Zero
+            pages.performTouchInput { tapped = Offset(width * 0.5f, height * 0.35f); click(tapped) }
+            compose.waitForIdle()
+            compose.onAllNodesWithText(context.getString(R.string.action_done)).onLast().performClick()
+            compose.waitForIdle()
+            stamp().assertIsSelected()
+            val placed = middleOfStamp()
+            assertEquals(tapped.x, placed.x, 3f)
+            assertEquals(tapped.y, placed.y, 3f)
+
+            // Move
+            fun drag(from: Offset, by: Offset) {
+                pages.performTouchInput {
+                    down(from)
+                    repeat(10) { moveBy(by / 10f) }
+                    up()
+                }
+                compose.waitForIdle()
+            }
+            drag(placed, Offset(40f, 120f))
+            val moved = middleOfStamp()
+            assertEquals(placed.x + 40f, moved.x, 16f)
+            assertEquals(placed.y + 120f, moved.y, 16f)
+            stamp().assertIsSelected()
+
+            // Size, by the corner
+            val before = stamp().fetchSemanticsNode().boundsInRoot
+            drag(before.bottomRight, Offset(before.width / 4f, before.height / 4f))
+            val larger = stamp().fetchSemanticsNode().boundsInRoot
+            assertTrue("${before.width} to ${larger.width}", larger.width > before.width * 1.2f)
+            assertEquals(moved.x, larger.center.x, 3f)
+
+            // Turn, by the handle above: a quarter to the right
+            val arm = larger.height / 2f + 34f * context.resources.displayMetrics.density
+            drag(larger.center - Offset(0f, arm), Offset(arm, arm))
+            val upright = stamp().fetchSemanticsNode().boundsInRoot
+            assertTrue("$upright", upright.height > upright.width)
+
+            // Two fingers on it size it, and leave the page as it is.
+            val page = firstPageCorner()
+            pages.performTouchInput {
+                val middle = upright.center
+                pinch(middle - Offset(0f, 10f), middle - Offset(0f, 30f), middle + Offset(0f, 10f), middle + Offset(0f, 30f), 300)
+            }
+            compose.waitForIdle()
+            assertTrue(stamp().fetchSemanticsNode().boundsInRoot.height > upright.height * 1.3f)
+            assertEquals(page, firstPageCorner())
+
+            repeat(4) { button(R.string.pdf_undo).performClick(); compose.waitForIdle() }
+            assertEquals(placed.y, middleOfStamp().y, 1f)
+
+            // Back lets go of the stamp first, then leaves annotating.
+            viewer.back()
+            stamp().assertIsNotSelected()
+            pages.performTouchInput { click(placed) }
+            compose.waitForIdle()
+            stamp().assertIsSelected()
+            compose.onNodeWithText(context.getString(R.string.action_delete)).performScrollTo().performClick()
+            compose.waitForIdle()
+            stamp().assertDoesNotExist()
+        }
+    }
+
     @Test
     fun `each document gets its own task, apart from the home activity`() {
         fun info(type: Class<*>) = context.packageManager.getActivityInfo(

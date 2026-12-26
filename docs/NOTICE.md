@@ -17,6 +17,8 @@ Changes on the `feature/redesign` branch, from December 2026:
 - a new design: palette, type, icons and shared components (`ui/theme`, `ui/design`)
 - a new viewer in its own activity (`ui/viewer`, `ui/ViewerActivity.kt`,
   `ui/navigation/PdfRoutes.kt`), with page rotation, page sharing and redaction that removes text
+- stamps, typed text and pictures can be moved, sized and turned after they are placed
+- English only; rating prompts, feature requests and bug reports to the original developer are removed
 - new home, files, tools and settings screens; history moved from a drawer into files
 - one result screen for the tools, where the file can be renamed; changed files keep their name
 - long PDFs: scroll handle, contents list, way back after a jump; search for PDFs on the phone

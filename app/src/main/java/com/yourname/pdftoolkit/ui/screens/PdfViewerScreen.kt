@@ -77,7 +77,6 @@ private sealed interface Dialog {
     data class Note(val page: Int, val x: Float, val y: Float, val index: Int?, val text: String) : Dialog
     data class Text(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
     data class Stamp(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
-    data class Picture(val item: PdfImageOverlay) : Dialog
     data class Risk(val title: Int, val text: Int, val go: () -> Unit) : Dialog
     data class DeletePages(val pages: Set<Int>) : Dialog
     data class Saved(val result: ViewerOutput.Saved) : Dialog
@@ -122,6 +121,7 @@ fun PdfViewerScreen(
     val chapters by viewModel.chapters.collectAsState()
     val pageVersions by viewModel.pageVersions.collectAsState()
     val unsaved by viewModel.hasUnsavedChanges.collectAsState()
+    val selectedItem by viewModel.selectedItem.collectAsState()
     val isLocked by viewModel.isLocked.collectAsState()
     val isSigned by viewModel.isSigned.collectAsState()
 
@@ -393,6 +393,7 @@ fun PdfViewerScreen(
         isSelectingPages = panel == Panel.PAGES && selecting,
         isSearching = toolState is PdfTool.Search,
         isAnnotating = toolState is PdfTool.Edit,
+        isItemSelected = selectedItem != null,
         hasUnsavedChanges = unsaved
     )
 
@@ -403,6 +404,7 @@ fun PdfViewerScreen(
             // Sharing a selection was opened from the page grid, so that is what it returns to.
             ViewerBackStep.CLOSE_PANEL -> panel = if (panel == Panel.SHARE && selecting) Panel.PAGES else Panel.NONE
             ViewerBackStep.CLOSE_SEARCH -> { viewModel.clearSearch(); viewModel.setTool(PdfTool.None) }
+            ViewerBackStep.LET_GO -> viewModel.selectItem(null)
             ViewerBackStep.STOP_ANNOTATING -> viewModel.setTool(PdfTool.None)
             ViewerBackStep.ASK_TO_SAVE -> dialog = Dialog.Unsaved
             ViewerBackStep.LEAVE -> onLeave()
@@ -411,15 +413,15 @@ fun PdfViewerScreen(
     // While nothing is open, the system handles back itself: that keeps the preview of the other app.
     BackHandler(enabled = nextBackStep(layers) != ViewerBackStep.LEAVE) { back() }
 
+    fun openItem(item: PlacedItem) {
+        if (item is PdfTextOverlay) dialog =
+            if (item.isStamp) Dialog.Stamp(item.pageIndex, item.x, item.y, item) else Dialog.Text(item.pageIndex, item.x, item.y, item)
+    }
+
     var pickPage by remember { mutableIntStateOf(-1) }
     var pickAt by remember { mutableStateOf(Offset.Zero) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && pickPage >= 0) viewModel.addImageOverlay(
-            PdfImageOverlay(
-                pageIndex = pickPage, x = pickAt.x.coerceIn(0f, 0.65f), y = pickAt.y.coerceIn(0f, 0.75f),
-                widthNorm = 0.35f, heightNorm = 0.25f, uri = uri
-            )
-        )
+        if (uri != null && pickPage >= 0) viewModel.placePicture(context, pickPage, pickAt, uri)
     }
 
     var selectedPage by remember { mutableIntStateOf(-1) }
@@ -468,15 +470,12 @@ fun PdfViewerScreen(
                 onAddTextTap = { index, x, y ->
                     dialog = if (annotationTool == AnnotationTool.STAMP) Dialog.Stamp(index, x, y, null) else Dialog.Text(index, x, y, null)
                 },
-                onEditTextOverlay = {
-                    dialog = if (it.isStamp) Dialog.Stamp(it.pageIndex, it.x, it.y, it) else Dialog.Text(it.pageIndex, it.x, it.y, it)
-                },
                 onAddImageTap = { index, x, y ->
                     pickPage = index
                     pickAt = Offset(x, y)
                     picturePicker.safeLaunch(arrayOf("image/*"), context)
                 },
-                onEditImageOverlay = { dialog = Dialog.Picture(it) },
+                onOpenItem = ::openItem,
                 selectPageIndex = selectedPage,
                 selectStartCharIndex = selectedFrom,
                 selectEndCharIndex = selectedTo,
@@ -600,7 +599,15 @@ fun PdfViewerScreen(
                             QuietButton(stringResource(R.string.action_done), ::back, Modifier.padding(horizontal = 8.dp))
                         }
                     }
-                    AnnotateBar(
+                    val item = selectedItem
+                    if (item != null) ItemBar(
+                        canUndo, canRedo, viewModel::undoAnnotation, viewModel::redoAnnotation,
+                        onEdit = if (viewModel.itemById(item) is PdfTextOverlay) { { viewModel.itemById(item)?.let { openItem(it) } ?: Unit } } else null,
+                        onScale = { by -> viewModel.adjustItem(item) { it, size -> it.placed(size, it.box(size).middle, scale = by) } },
+                        onTurn = { by -> viewModel.adjustItem(item) { it, size -> it.placed(size, it.box(size).middle, turn = it.turn + by) } },
+                        onDuplicate = { viewModel.duplicateItem(item) },
+                        onDelete = { viewModel.changeItem(viewModel.itemById(item), null) }
+                    ) else AnnotateBar(
                         annotationTool, color, width,
                         if (annotationTool == AnnotationTool.MARKER || annotationTool in SHAPES) 2f..28f else 5f..50f,
                         onTool = { tool ->
@@ -748,35 +755,23 @@ fun PdfViewerScreen(
             open.existing?.fontSizePt ?: 16f,
             onConfirm = { text, size ->
                 val ink = if (color == HighlighterYellow) androidx.compose.ui.graphics.Color.Black else color
-                if (open.existing != null) viewModel.updateTextOverlay(open.existing.id, text, size, open.existing.color)
-                else viewModel.addTextOverlay(
-                    PdfTextOverlay(pageIndex = open.page, x = open.x, y = open.y, text = text, fontSizePt = size, color = ink)
-                )
+                if (open.existing != null) viewModel.adjustItem(open.existing.id) { it, page ->
+                    it.reworded(text, size, open.existing.color, page)
+                } else viewModel.placeText(open.page, Offset(open.x, open.y), text, size, ink, isStamp = false)
                 close()
             },
-            onDelete = open.existing?.let { item -> { viewModel.updateTextOverlay(item.id, "", item.fontSizePt, item.color); close() } },
+            onDelete = open.existing?.let { item -> { viewModel.changeItem(viewModel.itemById(item.id), null); close() } },
             onDismiss = close
         )
         is Dialog.Stamp -> StampDialog(
             open.existing?.text, open.existing?.fontSizePt ?: 28f,
             onConfirm = { text, ink, size ->
-                if (open.existing != null) viewModel.updateTextOverlay(open.existing.id, text, size, ink)
-                else viewModel.addTextOverlay(PdfTextOverlay(
-                    pageIndex = open.page, x = open.x, y = open.y, text = text, fontSizePt = size, color = ink, isStamp = true
-                ))
+                if (open.existing != null) viewModel.adjustItem(open.existing.id) { it, page -> it.reworded(text, size, ink, page) }
+                else viewModel.placeText(open.page, Offset(open.x, open.y), text, size, ink, isStamp = true)
                 close()
             },
-            onDelete = open.existing?.let { item -> { viewModel.updateTextOverlay(item.id, "", item.fontSizePt, item.color); close() } },
+            onDelete = open.existing?.let { item -> { viewModel.changeItem(viewModel.itemById(item.id), null); close() } },
             onDismiss = close
-        )
-        is Dialog.Picture -> PictureDialog(
-            open.item.widthNorm,
-            onWidth = { width ->
-                val ratio = open.item.heightNorm / open.item.widthNorm
-                viewModel.resizeImageOverlay(open.item.id, width, (width * ratio).coerceIn(0.05f, 0.95f))
-                close()
-            },
-            onDelete = { viewModel.removeImageOverlay(open.item.id); close() }, onDismiss = close
         )
         is Dialog.Risk -> LightboxDialog(
             stringResource(open.title), close, stringResource(R.string.viewer_continue), { close(); open.go() },

@@ -53,7 +53,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -154,9 +153,9 @@ internal fun PdfPageWithAnnotations(
     onAddNoteTap: (Float, Float) -> Unit,
     onEditNoteTap: (Int, String) -> Unit,
     onAddTextTap: (Float, Float) -> Unit,
-    onEditTextOverlay: (PdfTextOverlay) -> Unit,
     onAddImageTap: (Float, Float) -> Unit,
-    onEditImageOverlay: (PdfImageOverlay) -> Unit,
+    /** Asked to change what a stamp or text says. */
+    onOpenItem: (PlacedItem) -> Unit,
     selectPageIndex: Int,
     selectStartCharIndex: Int,
     selectEndCharIndex: Int,
@@ -242,6 +241,23 @@ internal fun PdfPageWithAnnotations(
         }
     }
 
+    // Stamps, texts and pictures: a tap selects one, and then it can be moved, sized and turned.
+    val texts by viewModel.textOverlays.collectAsState()
+    val pictures by viewModel.imageOverlays.collectAsState()
+    val selectedItem by viewModel.selectedItem.collectAsState()
+    val placed = remember(texts, pictures, pageIndex) { (pictures + texts).filter { it.pageIndex == pageIndex } }
+    // A pen draws over them.
+    val drawing = selectedTool != AnnotationTool.NONE && selectedTool !in TAP_TOOLS
+    val mover = rememberItemMover(zoom)
+    SideEffect {
+        mover.items = placed
+        mover.selectedId = selectedItem
+        mover.page = pageSize ?: Size.Zero
+        mover.onSelect = viewModel::selectItem
+        mover.onChange = viewModel::changeItem
+        mover.onOpen = onOpenItem
+    }
+
     val baseViewConfig = LocalViewConfiguration.current
     val relaxedViewConfig = remember(baseViewConfig) {
         object : ViewConfiguration by baseViewConfig {
@@ -271,6 +287,7 @@ internal fun PdfPageWithAnnotations(
                     size = it
                     onPageSizeChanged?.invoke(it)
                 }
+                .then(if (isEditMode && !drawing) Modifier.pointerInput(mover) { mover.detect(this) } else Modifier)
                 .then(
                     if ((!isEditMode || selectedTool == AnnotationTool.NONE) && safeBitmap != null) {
                         Modifier.pointerInput(pageIndex, safeBitmap, size, selectPageIndex) {
@@ -409,16 +426,12 @@ internal fun PdfPageWithAnnotations(
                 )
             }
 
-            val allTextOverlays by viewModel.textOverlays.collectAsState()
-            val allImageOverlays by viewModel.imageOverlays.collectAsState()
             val allRedactions by viewModel.redactions.collectAsState()
-            val pageTextOverlays = remember(allTextOverlays, pageIndex) { allTextOverlays.filter { it.pageIndex == pageIndex } }
-            val pageImageOverlays = remember(allImageOverlays, pageIndex) { allImageOverlays.filter { it.pageIndex == pageIndex } }
             val pageRedactions = remember(allRedactions, pageIndex) { allRedactions.filter { it.pageIndex == pageIndex } }
 
             // Annotation overlay (kept same but normalized/denormalized)
             if ((isEditMode || annotations.isNotEmpty() || pageNotes.isNotEmpty() ||
-                    pageTextOverlays.isNotEmpty() || pageImageOverlays.isNotEmpty() || pageRedactions.isNotEmpty()) && bitmap != null
+                    pageRedactions.isNotEmpty()) && bitmap != null
             ) {
                 Canvas(
                     modifier = Modifier
@@ -674,75 +687,7 @@ internal fun PdfPageWithAnnotations(
                         }
                 )
             }
-            if (pageImageOverlays.isNotEmpty() && size.width > 0 && size.height > 0) {
-                val density = LocalDensity.current
-                pageImageOverlays.forEach { img ->
-                    val wDp = with(density) { (img.widthNorm * size.width).toDp() }
-                    val hDp = with(density) { (img.heightNorm * size.height).toDp() }
-                    AsyncImage(
-                        model = img.uri,
-                        contentDescription = stringResource(R.string.viewer_inserted_picture),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (img.x * size.width).roundToInt(),
-                                    (img.y * size.height).roundToInt()
-                                )
-                            }
-                            .size(wDp, hDp)
-                            .border(
-                                width = if (isEditMode) 1.dp else 0.dp,
-                                color = if (isEditMode) Lightbox.colors.accent.copy(alpha = 0.6f) else Color.Transparent
-                            )
-                            .clickable(enabled = isEditMode) { onEditImageOverlay(img) }
-                    )
-                }
-            }
-            if (pageTextOverlays.isNotEmpty() && size.width > 0 && size.height > 0) {
-                pageTextOverlays.forEach { txt ->
-                    if (txt.isStamp) {
-                        val letter = txt.fontSizePt * size.width / (pageSize?.width ?: 595f)
-                        with(LocalDensity.current) {
-                            Text(
-                                txt.text, color = txt.color, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                fontSize = letter.toSp(), lineHeight = letter.toSp(), maxLines = 1, softWrap = false,
-                                modifier = Modifier
-                                    .offset { IntOffset((txt.x * size.width).roundToInt(), (txt.y * size.height).roundToInt()) }
-                                    .border((letter * StampFrame.LINE).toDp(), txt.color, RoundedCornerShape((letter * 0.2f).toDp()))
-                                    .clickable(enabled = isEditMode) { onEditTextOverlay(txt) }
-                                    .padding(horizontal = (letter * StampFrame.SIDE).toDp(), vertical = (letter * StampFrame.TOP).toDp())
-                            )
-                        }
-                        return@forEach
-                    }
-                    Text(
-                        text = txt.text,
-                        color = txt.color,
-                        // Same size on the page as in the saved file.
-                        fontSize = with(LocalDensity.current) {
-                            (txt.fontSizePt * size.width / (pageSize?.width ?: 595f)).toSp()
-                        },
-                        lineHeight = with(LocalDensity.current) {
-                            (txt.fontSizePt * 1.2f * size.width / (pageSize?.width ?: 595f)).toSp()
-                        },
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (txt.x * size.width).roundToInt(),
-                                    (txt.y * size.height).roundToInt()
-                                )
-                            }
-                            .border(
-                                width = if (isEditMode) 1.dp else 0.dp,
-                                color = if (isEditMode) Lightbox.colors.accent.copy(alpha = 0.5f) else Color.Transparent,
-                                shape = RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 2.dp)
-                            .clickable(enabled = isEditMode) { onEditTextOverlay(txt) }
-                    )
-                }
-            }
+            PlacedItems(mover, placed, pageSize ?: Size.Zero, size, selectedItem, isEditMode && !drawing, zoom)
             if (pageNotes.isNotEmpty() && size.width > 0 && size.height > 0) {
                 pageNotes.forEachIndexed { noteIndex, note ->
                     Box(

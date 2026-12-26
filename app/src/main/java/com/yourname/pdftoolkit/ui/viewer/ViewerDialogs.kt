@@ -208,19 +208,6 @@ internal fun WriteDialog(
     }
 }
 
-@Composable
-internal fun PictureDialog(width: Float, onWidth: (Float) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    var value by remember { mutableFloatStateOf(width) }
-    LightboxDialog(
-        stringResource(R.string.viewer_picture_size), onDismiss,
-        stringResource(R.string.action_done), { onWidth(value) },
-        stringResource(R.string.action_cancel),
-        extraText = stringResource(R.string.action_delete), onExtra = onDelete
-    ) {
-        Stepper(stringResource(R.string.viewer_picture_width, (value * 100).roundToInt()), value, 0.05f, 0.1f..0.95f) { value = it }
-    }
-}
-
 /** Something is being written; the page waits. */
 @Composable
 internal fun BoxScope.BusyLayer(text: String, progress: Float?) {

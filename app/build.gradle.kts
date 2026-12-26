@@ -31,7 +31,7 @@ android {
 
         // Keep resources only for supported locales (strips untranslated
         // resources bundled by libraries like AppCompat/Play Services)
-        resConfigs("en", "ar", "de", "es", "fr", "hi", "id", "ja", "ko", "pt-rBR", "ru", "tk", "tr", "uz", "zh")
+        resConfigs("en")
     }
 
     signingConfigs {
@@ -317,7 +317,6 @@ dependencies {
     // Play Store: ML Kit (proprietary, smaller APK + 40MB runtime download)
     "playstoreImplementation"("com.google.mlkit:text-recognition:16.0.1")
     "playstoreImplementation"("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
-    "playstoreImplementation"("com.google.android.play:review:2.0.1")
 
     // F-Droid: Tesseract (open source, larger APK but no runtime downloads)
     "fdroidImplementation"("cz.adaptech.tesseract4android:tesseract4android:4.9.0")

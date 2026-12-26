@@ -1,8 +1,11 @@
 package com.yourname.pdftoolkit.ui.viewer
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
 import com.yourname.pdftoolkit.ui.screens.AnnotationTool
+import com.yourname.pdftoolkit.ui.screens.PdfTextOverlay
 import com.yourname.pdftoolkit.ui.screens.getAllTools
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,6 +23,7 @@ class ViewerLogicTest {
         assertEquals(ViewerBackStep.CLOSE_PANEL, nextBackStep(all))
         assertEquals(ViewerBackStep.CLOSE_SEARCH, nextBackStep(all.copy(isPanelOpen = false)))
         assertEquals(ViewerBackStep.STOP_ANNOTATING, nextBackStep(all.copy(isPanelOpen = false, isSearching = false)))
+        assertEquals(ViewerBackStep.LET_GO, nextBackStep(ViewerLayers(isAnnotating = true, isItemSelected = true)))
         assertEquals(ViewerBackStep.LEAVE, nextBackStep(ViewerLayers()))
     }
 
@@ -199,6 +203,73 @@ class ViewerLogicTest {
         assertNull(Chapters.at(chapters, 0))
         assertEquals("One, part two", Chapters.at(chapters, 8)?.title)
         assertEquals("Two", Chapters.at(chapters, 50)?.title)
+    }
+
+    // Stamps, texts and pictures
+
+    private val sheet = Size(600f, 800f)
+    private val stamp = PdfTextOverlay(
+        pageIndex = 0, x = 0.4f, y = 0.5f, text = "APPROVED", fontSizePt = 28f, color = Color.Green, isStamp = true
+    )
+
+    @Test
+    fun `sizing and turning keep the middle where it is`() {
+        val middle = stamp.box(sheet).middle
+        val changed = stamp.placed(sheet, middle, scale = 2f, turn = 30f)
+        val box = changed.box(sheet)
+        assertEquals(56f, (changed as PdfTextOverlay).fontSizePt, 0.01f)
+        assertEquals(30f, box.turn, 0f)
+        assertEquals(stamp.box(sheet).width * 2, box.width, 0.1f)
+        assertEquals(middle.x, box.middle.x, 0.01f)
+        assertEquals(middle.y, box.middle.y, 0.01f)
+    }
+
+    @Test
+    fun `nothing can be dragged off the page`() {
+        val box = stamp.placed(sheet, Offset(-500f, 5000f)).box(sheet)
+        assertEquals(0f, box.middle.x, 0.01f)
+        assertEquals(800f, box.middle.y, 0.01f)
+        val whole = stamp.copy(x = 0.95f, y = 0.99f).inside(sheet).box(sheet)
+        assertEquals(600f, whole.left + whole.width, 0.01f)
+        assertEquals(800f, whole.top + whole.height, 0.01f)
+    }
+
+    @Test
+    fun `nearly straight snaps to straight`() {
+        assertEquals(0f, snappedTurn(3f), 0f)
+        assertEquals(90f, snappedTurn(87f), 0f)
+        assertEquals(-90f, snappedTurn(271f), 0f)
+        assertEquals(20f, snappedTurn(380f), 0.01f)
+    }
+
+    @Test
+    fun `a turned item is found where it is drawn`() {
+        val box = ItemBox(100f, 100f, 200f, 20f, 90f)
+        assertTrue(box.contains(Offset(200f, 30f)))
+        assertFalse(box.contains(Offset(120f, 110f)))
+    }
+
+    @Test
+    fun `the round handles are always on the page, and the middle of a small item still moves it`() {
+        val corner = stamp.placed(sheet, Offset(600f, 0f)).box(sheet)
+        val handles = knobs(corner, sheet, arm = 40f, edge = 12f)
+        listOf(handles.size, handles.turn).forEach {
+            assertTrue("$it", it.x in 12f..588f && it.y in 12f..788f)
+        }
+        val small = ItemBox(300f, 300f, 12f, 12f, 0f)
+        val near = knobs(small, sheet, arm = 40f, edge = 12f)
+        assertEquals(Grip.BODY, gripAt(small.middle, small, near, 24f))
+        assertEquals(Grip.SIZE, gripAt(near.size, small, near, 24f))
+        assertEquals(Grip.TURN, gripAt(near.turn, small, near, 24f))
+        assertNull(gripAt(Offset(400f, 400f), small, near, 24f))
+    }
+
+    @Test
+    fun `long text is broken between words`() {
+        val text = PdfTextOverlay(pageIndex = 0, x = 0f, y = 0f, text = "one two three four five six", wrapAt = 6f)
+        assertTrue(text.lines().size > 1)
+        assertEquals(text.text, text.lines().joinToString(" "))
+        assertTrue(text.lines().all { lineWidth(it, 1f, false) <= 6f })
     }
 
     // One shared tool list

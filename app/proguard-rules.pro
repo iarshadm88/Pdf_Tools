@@ -116,11 +116,6 @@
 -keep class androidx.ink.strokes.** { *; }
 -dontwarn androidx.ink.**
 
-# Play In-App Review API
--keep class com.google.android.play.core.** { *; }
--keep class com.google.android.play.core.review.** { *; }
--dontwarn com.google.android.play.core.**
-
 # AppCompat for uCrop
 -keep class androidx.appcompat.** { *; }
 -dontwarn androidx.appcompat.**

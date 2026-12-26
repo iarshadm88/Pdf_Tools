@@ -45,7 +45,6 @@ import com.yourname.pdftoolkit.util.OutputFolderManager
 import com.yourname.pdftoolkit.util.ThemeManager
 import com.yourname.pdftoolkit.util.ThemeMode
 import com.yourname.pdftoolkit.util.PdfTools
-import com.yourname.pdftoolkit.util.LanguageManager
 import com.yourname.pdftoolkit.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -110,10 +109,8 @@ fun SettingsScreen(
     var isClearing by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
-    var showFeatureRequestDialog by remember { mutableStateOf(false) }
     var showImageFormatDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-    var showLanguageScreen by remember { mutableStateOf(false) }
     var showExportFolderDialog by remember { mutableStateOf(false) }
     var showCacheLimitDialog by remember { mutableStateOf(false) }
     
@@ -126,22 +123,11 @@ fun SettingsScreen(
     // Theme state
     val currentTheme by ThemeManager.getThemeMode(context).collectAsState(initial = ThemeMode.SYSTEM)
     
-    // Language state
-    val currentLanguage by LanguageManager.getLanguageFlow(context).collectAsState(initial = LanguageManager.getCurrentLanguage())
-    
     // Calculate cache size on screen load
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             cacheSize = CacheManager.getFormattedCacheSize(context)
         }
-    }
-    
-    if (showLanguageScreen) {
-        LanguageSelectionScreen(
-            currentLanguage = currentLanguage,
-            onNavigateBack = { showLanguageScreen = false }
-        )
-        return
     }
 
     Column(
@@ -165,13 +151,6 @@ fun SettingsScreen(
                     ),
                     currentTheme, { scope.launch { ThemeManager.setThemeMode(context, it) } }
                 )
-                Spacer(Modifier.height(8.dp))
-                SettingsCard {
-                    SettingsRow(
-                        stringResource(R.string.settings_section_language),
-                        LanguageManager.getLanguageDisplayName(currentLanguage)
-                    ) { showLanguageScreen = true }
-                }
             }
             item {
                 SettingsSectionHeader(stringResource(R.string.settings_new_files))
@@ -208,14 +187,6 @@ fun SettingsScreen(
                     SettingsRow(
                         stringResource(R.string.settings_keep_at_most), stringResource(R.string.settings_size_mb, cacheLimitMb.toInt())
                     ) { showCacheLimitDialog = true }
-                }
-            }
-            item {
-                SettingsSectionHeader(stringResource(R.string.settings_help))
-                SettingsCard {
-                    SettingsRow(stringResource(R.string.settings_request_feature)) { showFeatureRequestDialog = true }
-                    SettingsRow(stringResource(R.string.settings_report_bug)) { sendBugReport(context) }
-                    SettingsRow(stringResource(R.string.settings_rate_app)) { openPlayStore(context) }
                 }
             }
             item {
@@ -482,17 +453,6 @@ fun SettingsScreen(
             }
         )
     }
-    
-    // Feature Request Dialog
-    if (showFeatureRequestDialog) {
-        FeatureRequestDialog(
-            onDismiss = { showFeatureRequestDialog = false },
-            onSubmit = { featureText ->
-                sendFeatureRequest(context, featureText)
-                showFeatureRequestDialog = false
-            }
-        )
-    }
 }
 
 @Composable
@@ -537,183 +497,6 @@ private fun SettingsRow(title: String, value: String? = null, action: String? = 
         busy -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         action != null -> Text(action, style = MaterialTheme.typography.labelLarge)
         else -> Icon(LightboxIcons.Next, null, Modifier.size(20.dp), tint = Lightbox.colors.muted)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FeatureRequestDialog(
-    onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
-) {
-    var featureText by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Feature") }
-    var showCategoryMenu by remember { mutableStateOf(false) }
-    
-    SurfaceDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Lightbulb, contentDescription = null) },
-        title = { Text(stringResource(R.string.feature_request_title)) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(stringResource(R.string.feature_request_description))
-                
-                // Category selector
-                ExposedDropdownMenuBox(
-                    expanded = showCategoryMenu,
-                    onExpandedChange = { showCategoryMenu = it }
-                ) {
-                    OutlinedTextField(
-                        value = category,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(stringResource(R.string.feature_request_category)) },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = showCategoryMenu)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = showCategoryMenu,
-                        onDismissRequest = { showCategoryMenu = false }
-                    ) {
-                        listOf("Feature", "Improvement", "UI/UX", "Other").forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option) },
-                                onClick = {
-                                    category = option
-                                    showCategoryMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
-                
-                OutlinedTextField(
-                    value = featureText,
-                    onValueChange = { featureText = it },
-                    label = { Text(stringResource(R.string.feature_request_idea)) },
-                    placeholder = { Text(stringResource(R.string.feature_request_placeholder)) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp),
-                    maxLines = 6
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSubmit("[$category] $featureText") },
-                enabled = featureText.isNotBlank()
-            ) {
-                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.action_submit))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
-}
-
-// Helper functions for intents
-
-/**
- * Developer email for support requests.
- */
-private const val DEVELOPER_EMAIL = "developerncn29@gmail.com"
-
-private fun sendFeatureRequest(context: Context, featureText: String) {
-    val deviceInfo = """
-        
-        ---
-        Device: ${Build.MANUFACTURER} ${Build.MODEL}
-        Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})
-        App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
-    """.trimIndent()
-    
-    val emailBody = "$featureText\n$deviceInfo"
-    
-    try {
-        // Restrict to Gmail only
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "message/rfc822"
-            setPackage("com.google.android.gm") // Gmail package
-            putExtra(Intent.EXTRA_EMAIL, arrayOf(DEVELOPER_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "[Feature Request] Folix")
-            putExtra(Intent.EXTRA_TEXT, emailBody)
-        }
-        
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        // Gmail not installed
-        Toast.makeText(
-            context, 
-            "Gmail app is required. Please install Gmail or send feedback to $DEVELOPER_EMAIL", 
-            Toast.LENGTH_LONG
-        ).show()
-    }
-}
-
-private fun sendBugReport(context: Context) {
-    val deviceInfo = """
-        Bug Description:
-        [Please describe the issue you encountered]
-        
-        Steps to Reproduce:
-        1. 
-        2. 
-        3. 
-        
-        Expected Behavior:
-        [What did you expect to happen?]
-        
-        Actual Behavior:
-        [What actually happened?]
-        
-        ---
-        Device: ${Build.MANUFACTURER} ${Build.MODEL}
-        Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})
-        App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
-    """.trimIndent()
-    
-    try {
-        // Restrict to Gmail only
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "message/rfc822"
-            setPackage("com.google.android.gm") // Gmail package
-            putExtra(Intent.EXTRA_EMAIL, arrayOf(DEVELOPER_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "[Bug Report] Folix")
-            putExtra(Intent.EXTRA_TEXT, deviceInfo)
-        }
-        
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        // Gmail not installed
-        Toast.makeText(
-            context, 
-            "Gmail app is required. Please install Gmail or send bug reports to $DEVELOPER_EMAIL", 
-            Toast.LENGTH_LONG
-        ).show()
-    }
-}
-
-private fun openPlayStore(context: Context) {
-    try {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${BuildConfig.APPLICATION_ID.removeSuffix(".debug")}"))
-        )
-    } catch (e: Exception) {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID.removeSuffix(".debug")}"))
-        )
     }
 }
 

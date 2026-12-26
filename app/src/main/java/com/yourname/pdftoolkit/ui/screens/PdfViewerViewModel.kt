@@ -4,6 +4,10 @@
  */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.viewer.Pictures
+import com.yourname.pdftoolkit.ui.viewer.placed
+import com.yourname.pdftoolkit.ui.viewer.inside
+import com.yourname.pdftoolkit.ui.viewer.box
 import com.yourname.pdftoolkit.ui.viewer.Chapter
 import com.yourname.pdftoolkit.ui.viewer.Chapters
 import com.yourname.pdftoolkit.ui.viewer.distanceToLine
@@ -102,27 +106,44 @@ data class TextNote(
     val y: Float
 )
 
+/**
+ * Something put on a page that can be moved, sized and turned: a stamp, typed text or a picture.
+ * [x] and [y] are the top left corner before turning, as a share of the page.
+ */
+sealed interface PlacedItem {
+    val id: String
+    val pageIndex: Int
+    val x: Float
+    val y: Float
+    /** Degrees clockwise, around the middle. */
+    val turn: Float
+}
+
 data class PdfTextOverlay(
-    val id: String = java.util.UUID.randomUUID().toString(),
-    val pageIndex: Int,
-    val x: Float,
-    val y: Float,
+    override val id: String = java.util.UUID.randomUUID().toString(),
+    override val pageIndex: Int,
+    override val x: Float,
+    override val y: Float,
     val text: String,
     val fontSizePt: Float = 16f,
     val color: Color = Color.Black,
     /** Bold and in a frame, like a rubber stamp. */
-    val isStamp: Boolean = false
-)
+    val isStamp: Boolean = false,
+    override val turn: Float = 0f,
+    /** Longer lines are broken here. In letter sizes, so that it grows with the text. */
+    val wrapAt: Float = Float.MAX_VALUE
+) : PlacedItem
 
 data class PdfImageOverlay(
-    val id: String = java.util.UUID.randomUUID().toString(),
-    val pageIndex: Int,
-    val x: Float,
-    val y: Float,
+    override val id: String = java.util.UUID.randomUUID().toString(),
+    override val pageIndex: Int,
+    override val x: Float,
+    override val y: Float,
     val widthNorm: Float = 0.35f,
     val heightNorm: Float = 0.2f,
-    val uri: Uri
-)
+    val uri: Uri,
+    override val turn: Float = 0f
+) : PlacedItem
 
 data class PdfRedactionBox(
     val id: String = java.util.UUID.randomUUID().toString(),
@@ -224,8 +245,8 @@ open class PdfViewerViewModel : ViewModel() {
     private sealed class EditHistoryEntry {
         data class Stroke(val stroke: AnnotationStroke) : EditHistoryEntry()
         data class Note(val pageIndex: Int, val note: TextNote) : EditHistoryEntry()
-        data class TextItem(val item: PdfTextOverlay) : EditHistoryEntry()
-        data class ImageItem(val item: PdfImageOverlay) : EditHistoryEntry()
+        /** Added if there was nothing [before], deleted if there is nothing [after]. */
+        data class Placed(val before: PlacedItem?, val after: PlacedItem?) : EditHistoryEntry()
         data class RedactItem(val item: PdfRedactionBox) : EditHistoryEntry()
     }
 
@@ -526,7 +547,12 @@ open class PdfViewerViewModel : ViewModel() {
             if (pageIndex !in 0 until doc.numberOfPages) return@withLock null
             PageGeometry.of(doc.getPage(pageIndex)).let { androidx.compose.ui.geometry.Size(it.width, it.height) }
         }
-    }
+    }?.also { pageSizes[pageIndex] = it }
+
+    /** Sizes already asked for, so that moving something never waits for a page being drawn. */
+    private val pageSizes = java.util.concurrent.ConcurrentHashMap<Int, androidx.compose.ui.geometry.Size>()
+
+    private suspend fun knownPageSize(pageIndex: Int) = pageSizes[pageIndex] ?: pageSize(pageIndex)
 
     /** True if this page has typed text or a picture that is not saved yet. Those cannot be turned. */
     fun mustSaveBeforeRotating(pages: Collection<Int>): Boolean = currentEdits().let { edits ->
@@ -552,6 +578,7 @@ open class PdfViewerViewModel : ViewModel() {
                     page.rotation = QuarterTurn.normalize(page.rotation + degrees)
                     extractedTextCache.remove(index)
                     pageLinksCache.remove(index)
+                    pageSizes.remove(index)
                     bitmapCache.remove(index)
                     synchronized(thumbnails) { thumbnails.remove(index) }
                 }
@@ -717,11 +744,13 @@ open class PdfViewerViewModel : ViewModel() {
         // 5. Reset specific annotation tool if we leave Edit mode
         if (tool !is PdfTool.Edit) {
             _selectedAnnotationTool.value = AnnotationTool.NONE
+            _selectedItem.value = null
         }
     }
 
     fun setAnnotationTool(tool: AnnotationTool) {
         _selectedAnnotationTool.value = tool
+        _selectedItem.value = null
         if (tool != AnnotationTool.NONE && _toolState.value !is PdfTool.Edit) {
             setTool(PdfTool.Edit)
         }
@@ -739,46 +768,102 @@ open class PdfViewerViewModel : ViewModel() {
         syncUndoRedoFlags()
     }
 
-    fun addTextOverlay(overlay: PdfTextOverlay) {
-        if (overlay.text.isBlank()) return
-        _textOverlays.value = _textOverlays.value + overlay
-        undoStack.add(EditHistoryEntry.TextItem(overlay))
+    // region Stamps, typed text and pictures
+
+    private val _selectedItem = MutableStateFlow<String?>(null)
+    /** The id of the stamp, text or picture that shows its handles. */
+    open val selectedItem: StateFlow<String?> = _selectedItem.asStateFlow()
+
+    fun selectItem(id: String?) {
+        _selectedItem.value = id
+    }
+
+    /** Puts a stamp around the spot that was tapped, or text to the right of it. */
+    fun placeText(page: Int, at: Offset, text: String, fontSizePt: Float, color: Color, isStamp: Boolean) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            val size = knownPageSize(page) ?: return@launch
+            val item = PdfTextOverlay(
+                pageIndex = page, x = at.x, y = at.y, text = text.trim(), fontSizePt = fontSizePt, color = color, isStamp = isStamp,
+                wrapAt = if (isStamp) Float.MAX_VALUE else ((1f - at.x) * size.width / fontSizePt - 1f).coerceAtLeast(6f)
+            )
+            val middle = Offset(at.x * size.width, at.y * size.height)
+            add((if (isStamp) item.placed(size, middle) else item).inside(size))
+        }
+    }
+
+    /** Puts a picture around the spot that was tapped, in its own proportions. */
+    fun placePicture(context: Context, page: Int, at: Offset, uri: Uri) {
+        val resolver = context.applicationContext
+        viewModelScope.launch {
+            val size = knownPageSize(page) ?: return@launch
+            val shape = withContext(Dispatchers.IO) { Pictures.shape(resolver, uri) }
+            // As large as fits a frame of 40 by 30 percent of the page.
+            val width = minOf(size.width * 0.4f, size.height * 0.3f * shape)
+            val item = PdfImageOverlay(
+                pageIndex = page, x = 0f, y = 0f, widthNorm = width / size.width, heightNorm = width / shape / size.height, uri = uri
+            )
+            add(item.placed(size, Offset(at.x * size.width, at.y * size.height)).inside(size))
+        }
+    }
+
+    /** What was just placed can be moved at once, and the next tap does not place another. */
+    private fun add(item: PlacedItem) {
+        changeItem(null, item)
+        _selectedAnnotationTool.value = AnnotationTool.NONE
+        _selectedItem.value = item.id
+    }
+
+    /** One step that can be undone. Nothing [before] adds, nothing [after] deletes. */
+    fun changeItem(before: PlacedItem?, after: PlacedItem?) {
+        if (before == after) return
+        show(before, after)
+        undoStack.add(EditHistoryEntry.Placed(before, after))
         redoStack.clear()
         syncUndoRedoFlags()
     }
 
-    fun updateTextOverlay(id: String, newText: String, newFontSizePt: Float, newColor: Color) {
-        if (newText.isBlank()) {
-            _textOverlays.value = _textOverlays.value.filterNot { it.id == id }
-        } else {
-            _textOverlays.value = _textOverlays.value.map {
-                if (it.id == id) it.copy(text = newText.trim(), fontSizePt = newFontSizePt, color = newColor) else it
+    /** Sizes and turns the item around its middle, or whatever else [change] does with it. */
+    fun adjustItem(id: String, change: (PlacedItem, page: androidx.compose.ui.geometry.Size) -> PlacedItem) {
+        viewModelScope.launch {
+            val page = itemById(id)?.pageIndex ?: return@launch
+            val size = knownPageSize(page) ?: return@launch
+            itemById(id)?.let { changeItem(it, change(it, size)) }
+        }
+    }
+
+    fun duplicateItem(id: String) {
+        viewModelScope.launch {
+            val item = itemById(id) ?: return@launch
+            val size = knownPageSize(item.pageIndex) ?: return@launch
+            val new = java.util.UUID.randomUUID().toString()
+            val copy = when (item) {
+                is PdfTextOverlay -> item.copy(id = new)
+                is PdfImageOverlay -> item.copy(id = new)
             }
+            add(copy.placed(size, copy.box(size).middle + Offset(18f, 18f)))
         }
     }
 
-    fun moveTextOverlay(id: String, x: Float, y: Float) {
-        _textOverlays.value = _textOverlays.value.map {
-            if (it.id == id) it.copy(x = x.coerceIn(0f, 1f), y = y.coerceIn(0f, 1f)) else it
+    fun itemById(id: String?): PlacedItem? =
+        _textOverlays.value.firstOrNull { it.id == id } ?: _imageOverlays.value.firstOrNull { it.id == id }
+
+    private fun show(before: PlacedItem?, after: PlacedItem?) {
+        when (after) {
+            null -> {
+                _textOverlays.value = _textOverlays.value.filterNot { it.id == before?.id }
+                _imageOverlays.value = _imageOverlays.value.filterNot { it.id == before?.id }
+                if (_selectedItem.value == before?.id) _selectedItem.value = null
+            }
+            is PdfTextOverlay -> _textOverlays.value = _textOverlays.value.with(after)
+            is PdfImageOverlay -> _imageOverlays.value = _imageOverlays.value.with(after)
         }
     }
 
-    fun addImageOverlay(overlay: PdfImageOverlay) {
-        _imageOverlays.value = _imageOverlays.value + overlay
-        undoStack.add(EditHistoryEntry.ImageItem(overlay))
-        redoStack.clear()
-        syncUndoRedoFlags()
-    }
+    private fun <T : PlacedItem> List<T>.with(item: T): List<T> =
+        if (any { it.id == item.id }) map { if (it.id == item.id) item else it } else this + item
 
-    fun removeImageOverlay(id: String) {
-        _imageOverlays.value = _imageOverlays.value.filterNot { it.id == id }
-    }
-
-    fun resizeImageOverlay(id: String, widthNorm: Float, heightNorm: Float) {
-        _imageOverlays.value = _imageOverlays.value.map {
-            if (it.id == id) it.copy(widthNorm = widthNorm.coerceIn(0.08f, 0.95f), heightNorm = heightNorm.coerceIn(0.05f, 0.95f)) else it
-        }
-    }
+    // endregion
 
     fun addRedaction(box: PdfRedactionBox) {
         _redactions.value = _redactions.value + box
@@ -808,12 +893,7 @@ open class PdfViewerViewModel : ViewModel() {
                         _textNotes.value = notes
                     }
                 }
-                is EditHistoryEntry.TextItem -> {
-                    _textOverlays.value = _textOverlays.value.filterNot { it.id == entry.item.id }
-                }
-                is EditHistoryEntry.ImageItem -> {
-                    _imageOverlays.value = _imageOverlays.value.filterNot { it.id == entry.item.id }
-                }
+                is EditHistoryEntry.Placed -> show(entry.after, entry.before)
                 is EditHistoryEntry.RedactItem -> {
                     _redactions.value = _redactions.value.filterNot { it.id == entry.item.id }
                 }
@@ -836,8 +916,7 @@ open class PdfViewerViewModel : ViewModel() {
                 updated[entry.pageIndex] = list
                 _textNotes.value = updated
             }
-            is EditHistoryEntry.TextItem -> _textOverlays.value = _textOverlays.value + entry.item
-            is EditHistoryEntry.ImageItem -> _imageOverlays.value = _imageOverlays.value + entry.item
+            is EditHistoryEntry.Placed -> show(entry.before, entry.after)
             is EditHistoryEntry.RedactItem -> _redactions.value = _redactions.value + entry.item
         }
         syncUndoRedoFlags()
@@ -852,18 +931,10 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
         eraserPoints.any { distanceToLine(it, stroke.points) < threshold }
     }
     _annotations.value = currentList
-    _textOverlays.value = _textOverlays.value.filterNot { overlay ->
-        overlay.pageIndex == pageIndex && eraserPoints.any { ep ->
-            val dx = overlay.x - ep.x
-            val dy = overlay.y - ep.y
-            dx * dx + dy * dy < (threshold * 2f) * (threshold * 2f)
-        }
-    }
-    _imageOverlays.value = _imageOverlays.value.filterNot { overlay ->
-        overlay.pageIndex == pageIndex && eraserPoints.any { ep ->
-            ep.x in overlay.x..(overlay.x + overlay.widthNorm) &&
-                ep.y in overlay.y..(overlay.y + overlay.heightNorm)
-        }
+    (_textOverlays.value + _imageOverlays.value).filter { it.pageIndex == pageIndex }.forEach { item ->
+        val page = pageSizes[pageIndex] ?: return@forEach
+        val box = item.box(page)
+        if (eraserPoints.any { box.contains(Offset(it.x * page.width, it.y * page.height)) }) changeItem(item, null)
     }
     _redactions.value = _redactions.value.filterNot { box ->
         box.pageIndex == pageIndex && eraserPoints.any { ep ->
@@ -894,6 +965,7 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
         _textNotes.value = emptyMap()
         _textOverlays.value = emptyList()
         _imageOverlays.value = emptyList()
+        _selectedItem.value = null
         _redactions.value = emptyList()
         undoStack.clear()
         redoStack.clear()
@@ -1278,6 +1350,8 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                 _textNotes.value = emptyMap()
                 _textOverlays.value = emptyList()
                 _imageOverlays.value = emptyList()
+                _selectedItem.value = null
+                pageSizes.clear()
                 _redactions.value = emptyList()
                 undoStack.clear()
                 redoStack.clear()

@@ -2,7 +2,6 @@ package com.yourname.pdftoolkit.ui.viewer
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix as AndroidMatrix
 import android.graphics.Paint
@@ -10,10 +9,10 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
-import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.tom_roush.pdfbox.cos.COSBase
@@ -25,7 +24,6 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
-import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
@@ -136,75 +134,83 @@ class PdfEditWriter(
         }
     )
 
+    /** Turns what follows by the item's angle. PDF pages count upwards, so clockwise is negative. */
+    private fun turned(cs: PDPageContentStream, box: ItemBox, geometry: PageGeometry, draw: () -> Unit) {
+        cs.saveGraphicsState()
+        if (box.turn != 0f) {
+            val x = box.middle.x
+            val y = geometry.height - box.middle.y
+            cs.transform(Matrix.getTranslateInstance(x, y))
+            cs.transform(Matrix.getRotateInstance(-Math.toRadians(box.turn.toDouble()), 0f, 0f))
+            cs.transform(Matrix.getTranslateInstance(-x, -y))
+        }
+        draw()
+        cs.restoreGraphicsState()
+    }
+
     private fun drawPicture(document: PDDocument, cs: PDPageContentStream, item: PdfImageOverlay, geometry: PageGeometry) {
-        val bitmap = loadPicture(item.uri) ?: return
+        val bitmap = Pictures.load(context, item.uri, MAX_PICTURE_PX) ?: return
+        val box = item.box(Size(geometry.width, geometry.height))
         try {
-            opaque(cs)
-            val fit = fitted(item, bitmap, geometry.width, geometry.height)
-            cs.drawImage(
-                LosslessFactory.createFromImage(document, bitmap),
-                fit.left, geometry.height - fit.bottom, fit.width(), fit.height()
-            )
+            turned(cs, box, geometry) {
+                opaque(cs)
+                val fit = fitted(box, bitmap)
+                cs.drawImage(
+                    LosslessFactory.createFromImage(document, bitmap),
+                    fit.left, geometry.height - fit.bottom, fit.width(), fit.height()
+                )
+            }
         } finally {
             bitmap.recycle()
         }
     }
 
     /** Pictures keep their proportions inside their frame, as they do on screen. */
-    private fun fitted(item: PdfImageOverlay, bitmap: Bitmap, pageWidth: Float, pageHeight: Float): RectF {
-        val w = item.widthNorm * pageWidth
-        val h = item.heightNorm * pageHeight
-        val scale = minOf(w / bitmap.width, h / bitmap.height)
-        val left = item.x * pageWidth + (w - bitmap.width * scale) / 2f
-        val top = item.y * pageHeight + (h - bitmap.height * scale) / 2f
+    private fun fitted(box: ItemBox, bitmap: Bitmap): RectF {
+        val scale = minOf(box.width / bitmap.width, box.height / bitmap.height)
+        val left = box.left + (box.width - bitmap.width * scale) / 2f
+        val top = box.top + (box.height - bitmap.height * scale) / 2f
         return RectF(left, top, left + bitmap.width * scale, top + bitmap.height * scale)
     }
 
     private fun drawText(document: PDDocument, cs: PDPageContentStream, item: PdfTextOverlay, geometry: PageGeometry) {
-        opaque(cs)
-        val left = item.x * geometry.width
-        val top = geometry.height - item.y * geometry.height
-        if (item.isStamp) {
-            val letter = item.fontSizePt
-            val width = STAMP_FONT.getStringWidth(item.text) / 1000f * letter + 2 * StampFrame.SIDE * letter
-            val line = StampFrame.LINE * letter
-            cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
-                strokingAlphaConstant = 1f
-                blendMode = BlendMode.NORMAL
-            })
-            cs.setStrokingColor(item.color.red, item.color.green, item.color.blue)
-            cs.setLineWidth(line)
-            cs.setLineJoinStyle(1)
-            cs.addRect(left + line / 2, top - StampFrame.HEIGHT * letter + line / 2, width - line, StampFrame.HEIGHT * letter - line)
-            cs.stroke()
+        val box = item.box(Size(geometry.width, geometry.height))
+        turned(cs, box, geometry) {
+            opaque(cs)
+            val top = geometry.height - box.top
             cs.setNonStrokingColor(item.color.red, item.color.green, item.color.blue)
-            cs.beginText()
-            cs.setFont(STAMP_FONT, letter)
-            // Capitals are about 0.72 of the letter size, so this centres them in the frame.
-            cs.newLineAtOffset(left + StampFrame.SIDE * letter, top - letter * (StampFrame.HEIGHT + 0.72f) / 2)
-            cs.showText(item.text)
-            cs.endText()
-            return
-        }
-        item.text.split("\n").forEachIndexed { row, line ->
-            if (line.isBlank()) return@forEachIndexed
-            val baseline = top - item.fontSizePt - row * item.fontSizePt * LINE_SPACING
-            if (canEncode(line)) {
-                cs.setNonStrokingColor(item.color.red, item.color.green, item.color.blue)
-                cs.beginText()
-                cs.setFont(FONT, item.fontSizePt)
-                cs.newLineAtOffset(left, baseline)
-                cs.showText(line)
-                cs.endText()
-            } else {
-                // Hindi, Arabic, Japanese and others: the phone's own fonts draw it properly.
-                val picture = pictureOf(line, item.fontSizePt, item.color)
-                val scale = 1f / TEXT_PICTURE_SCALE
-                cs.drawImage(
-                    LosslessFactory.createFromImage(document, picture),
-                    left, baseline - item.fontSizePt * 0.35f, picture.width * scale, picture.height * scale
-                )
-                picture.recycle()
+            if (item.isStamp) {
+                val line = StampFrame.LINE * item.fontSizePt
+                cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
+                    strokingAlphaConstant = 1f
+                    blendMode = BlendMode.NORMAL
+                })
+                cs.setStrokingColor(item.color.red, item.color.green, item.color.blue)
+                cs.setLineWidth(line)
+                cs.setLineJoinStyle(1)
+                cs.addRect(box.left + line / 2, top - box.height + line / 2, box.width - line, box.height - line)
+                cs.stroke()
+            }
+            item.lines().forEachIndexed { row, line ->
+                if (line.isBlank()) return@forEachIndexed
+                val left = if (item.isStamp) box.left + StampFrame.SIDE * item.fontSizePt else box.left
+                val baseline = top - item.fontSizePt * (if (item.isStamp) StampFrame.BASELINE else 1f + row * LINE_SPACING)
+                if (canEncode(line)) {
+                    cs.beginText()
+                    cs.setFont(if (item.isStamp) STAMP_FONT else TEXT_FONT, item.fontSizePt)
+                    cs.newLineAtOffset(left, baseline)
+                    cs.showText(line)
+                    cs.endText()
+                } else {
+                    // Hindi, Arabic, Japanese and others: the phone's own fonts draw it properly.
+                    val picture = pictureOf(line, item.fontSizePt, item.color)
+                    val scale = 1f / TEXT_PICTURE_SCALE
+                    cs.drawImage(
+                        LosslessFactory.createFromImage(document, picture),
+                        left, baseline - item.fontSizePt * 0.35f, picture.width * scale, picture.height * scale
+                    )
+                    picture.recycle()
+                }
             }
         }
     }
@@ -285,34 +291,19 @@ class PdfEditWriter(
             }
             canvas.drawPath(path, pen)
         }
+        val page = Size(geometry.width, geometry.height)
         edits.images.filter { it.pageIndex == index }.forEach { item ->
-            loadPicture(item.uri)?.let {
-                canvas.drawBitmap(it, null, fitted(item, it, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            Pictures.load(context, item.uri, MAX_PICTURE_PX)?.let {
+                val box = item.box(page)
+                canvas.save()
+                canvas.scale(w / geometry.width, h / geometry.height)
+                canvas.rotate(box.turn, box.middle.x, box.middle.y)
+                canvas.drawBitmap(it, null, fitted(box, it), Paint(Paint.FILTER_BITMAP_FLAG))
+                canvas.restore()
                 it.recycle()
             }
         }
-        val type = Paint(Paint.ANTI_ALIAS_FLAG)
-        edits.texts.filter { it.pageIndex == index }.forEach { item ->
-            type.color = item.color.toArgb()
-            type.textSize = item.fontSizePt * w / geometry.width
-            type.isFakeBoldText = item.isStamp
-            if (item.isStamp) {
-                val letter = type.textSize
-                val left = item.x * w
-                val top = item.y * h
-                val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    color = type.color
-                    strokeWidth = StampFrame.LINE * letter
-                }
-                canvas.drawRect(left, top, left + type.measureText(item.text) + 2 * StampFrame.SIDE * letter, top + StampFrame.HEIGHT * letter, frame)
-                canvas.drawText(item.text, left + StampFrame.SIDE * letter, top + letter * (StampFrame.HEIGHT + 0.72f) / 2, type)
-                return@forEach
-            }
-            item.text.split("\n").forEachIndexed { row, line ->
-                canvas.drawText(line, item.x * w, item.y * h + type.textSize * (1f + row * LINE_SPACING), type)
-            }
-        }
+        edits.texts.filter { it.pageIndex == index }.forEach { canvas.drawItemText(it, page, w / geometry.width) }
         val black = Paint().apply { color = android.graphics.Color.BLACK }
         edits.redactions.filter { it.pageIndex == index }.forEach {
             canvas.drawRect(it.left * w, it.top * h, it.right * w, it.bottom * h, black)
@@ -334,9 +325,9 @@ class PdfEditWriter(
         val boxHeight = (box.bottom - box.top) * upright.height
         val boxWidth = (box.right - box.left) * upright.width
         val size = (boxHeight * 0.8f).coerceIn(1f, 200f)
-        val natural = FONT.getStringWidth(text) / 1000f * size
+        val natural = TEXT_FONT.getStringWidth(text) / 1000f * size
         if (natural <= 0f || boxWidth <= 0f) return
-        cs.setFont(FONT, size)
+        cs.setFont(TEXT_FONT, size)
         cs.setTextMatrix(
             Matrix(
                 boxWidth / natural, 0f, 0f, 1f,
@@ -430,41 +421,17 @@ class PdfEditWriter(
         page.annotations = others + written
     }
 
-    private fun loadPicture(uri: Uri): Bitmap? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > MAX_PICTURE_PX) inSampleSize *= 2
-        }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-    } catch (e: Exception) {
-        Log.w(TAG, "Could not read an inserted picture: ${e.javaClass.simpleName}")
-        null
-    }
-
     companion object {
         private const val TAG = "PdfEditWriter"
         const val REDACTED_TEXT = "XXXX"
         private const val REDACTED_SCALE = 2.5f
         private const val MAX_PICTURE_PX = 3000f
         private const val TEXT_PICTURE_SCALE = 4f
-        private const val LINE_SPACING = 1.2f
         private const val NOTE_SIZE = 20f
-        private val FONT = PDType1Font.HELVETICA
-        private val STAMP_FONT = PDType1Font.HELVETICA_BOLD
         private val PRIVATE_PAGE_KEYS = listOf(
             "Contents", "Resources", "Annots", "Thumb", "PieceInfo", "Metadata", "B", "AA",
             "StructParents", "Tabs", "Group", "BleedBox", "TrimBox", "ArtBox", "LastModified"
         ).map { COSName.getPDFName(it) }
-
-        private fun canEncode(text: String) = try {
-            FONT.encode(text)
-            true
-        } catch (e: Exception) {
-            false
-        }
-
         private fun PdfRedactionBox.pageBox() = PageBox(left, top, right, bottom)
 
         /** A hair larger than drawn, so half-covered letters go too. */

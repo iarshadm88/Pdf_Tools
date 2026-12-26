@@ -183,4 +183,34 @@ class PdfEditWriterTest {
             assertFalse(text(it, 1).contains("APPROVED"))
         }
     }
+
+    @Test
+    fun `a stamp keeps its angle and its place in the saved file, also on a turned page`() = runBlocking {
+        listOf(0, 90).forEach { rotation ->
+            val item = com.yourname.pdftoolkit.ui.screens.PdfTextOverlay(
+                pageIndex = 0, x = 0.3f, y = 0.4f, text = "VOID", fontSizePt = 40f, color = Color.Red, isStamp = true, turn = 30f
+            )
+            val target = folder.newFile()
+            writer.write(source(rotation), PdfEdits(texts = listOf(item)), target)
+            PDDocument.load(target).use { document ->
+                val letters = mutableListOf<com.tom_roush.pdfbox.text.TextPosition>()
+                object : com.tom_roush.pdfbox.text.PDFTextStripper() {
+                    override fun writeString(text: String, positions: MutableList<com.tom_roush.pdfbox.text.TextPosition>) {
+                        letters += positions.filter { it.fontSizeInPt > 30f || it.fontSize > 30f }
+                    }
+                }.apply { startPage = 1; endPage = 1 }.getText(document)
+                val matrix = letters.first { it.unicode == "V" }.textMatrix
+                val degrees = Math.toDegrees(kotlin.math.atan2(matrix.shearY.toDouble(), matrix.scaleX.toDouble()))
+                // Clockwise as seen: the page's own quarter turn is taken off again when it is shown.
+                assertEquals(rotation - 30.0, degrees, 0.5)
+                if (rotation == 0) {
+                    val size = androidx.compose.ui.geometry.Size(612f, 792f)
+                    val box = item.box(size)
+                    val start = box.onPage(Offset(box.left + StampFrame.SIDE * 40f, box.top + StampFrame.BASELINE * 40f))
+                    assertEquals(start.x, matrix.translateX, 0.5f)
+                    assertEquals(792f - start.y, matrix.translateY, 0.5f)
+                }
+            }
+        }
+    }
 }

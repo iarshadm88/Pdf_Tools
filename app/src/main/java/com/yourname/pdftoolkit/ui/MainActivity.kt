@@ -11,13 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
 import com.yourname.pdftoolkit.ui.navigation.AppNavigation
 import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
-import com.yourname.pdftoolkit.util.RatingManager
-import com.yourname.pdftoolkit.util.ReviewHelper
 
 /**
  * The home side of the app: tools, files and settings.
@@ -34,11 +31,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             PDFToolkitTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    LaunchedEffect(Unit) {
-                        RatingManager.showRatingRequest.collect { shouldShow ->
-                            if (shouldShow) ReviewHelper.showReview(this@MainActivity)
-                        }
-                    }
                     AppNavigation(rememberNavController(), Modifier.fillMaxSize())
                 }
             }

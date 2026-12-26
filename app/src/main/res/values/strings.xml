@@ -279,18 +279,11 @@
     <string name="settings_section_storage">Storage</string>
     <string name="settings_section_support">Support</string>
     <string name="settings_section_about">About</string>
-    <string name="settings_section_language">Language</string>
     <string name="settings_compression_quality">Default Compression Quality</string>
     <string name="settings_compression_quality_value">%1$d%% - %2$s</string>
     <string name="settings_image_format">Default Image Format</string>
     <string name="settings_theme_mode">Theme Mode</string>
     <string name="settings_cache_size">Cache Size</string>
-    <string name="settings_request_feature">Request a Feature</string>
-    <string name="settings_request_feature_subtitle">Share your ideas to improve the app</string>
-    <string name="settings_report_bug">Report a Bug</string>
-    <string name="settings_report_bug_subtitle">Help us fix issues</string>
-    <string name="settings_rate_app">Rate the App</string>
-    <string name="settings_rate_app_subtitle">Love the app? Rate us on Play Store</string>
     <string name="settings_version">Version</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_privacy_policy_subtitle">View our privacy policy</string>
@@ -315,15 +308,6 @@
     <string name="settings_made_with_love">Made with ❤️ for productivity</string>
     <string name="settings_copyright">© 2026 Folix</string>
     <string name="settings_select_language">Select Language</string>
-    <string name="settings_language_changed">Language changed</string>
-
-    <!-- Language Names -->
-    <string name="language_english">English</string>
-    <string name="language_spanish">Español</string>
-    <string name="language_hindi">हिन्दी</string>
-    <string name="language_chinese">中文</string>
-    <string name="language_portuguese">Português (Brasil)</string>
-    <string name="language_german">Deutsch</string>
 
     <!-- Image Format Options -->
     <string name="image_format_webp">WebP (Recommended)</string>
@@ -338,21 +322,6 @@
     <string name="theme_light_desc">Always use light theme</string>
     <string name="theme_dark_desc">Always use dark theme</string>
     <string name="theme_system_desc">Follow system settings</string>
-
-    <!-- Feature Request -->
-    <string name="feature_request_title">Request a Feature</string>
-    <string name="feature_request_description">Share your idea to help us improve Folix!</string>
-    <string name="feature_request_category">Category</string>
-    <string name="feature_request_category_feature">Feature</string>
-    <string name="feature_request_category_improvement">Improvement</string>
-    <string name="feature_request_category_ui">UI/UX</string>
-    <string name="feature_request_category_other">Other</string>
-    <string name="feature_request_idea">Describe your idea</string>
-    <string name="feature_request_placeholder">What feature would you like to see?</string>
-
-    <!-- Bug Report -->
-    <string name="bug_report_subject">[Bug Report] Folix</string>
-    <string name="bug_report_template">Bug Description:\n[Please describe the issue you encountered]\n\nSteps to Reproduce:\n1. \n2. \n3. \n\nExpected Behavior:\n[What did you expect to happen?]\n\nActual Behavior:\n[What actually happened?]</string>
 
     <!-- Error Messages -->
     <string name="error_gmail_required">Gmail app is required. Please install Gmail or send feedback to %s</string>
@@ -781,8 +750,6 @@ Saved to: %1$s</string>
     <string name="viewer_edit_text">Edit text</string>
     <string name="viewer_text_hint">Your text</string>
     <string name="viewer_text_size">Text size: %1$d</string>
-    <string name="viewer_picture_size">Picture size</string>
-    <string name="viewer_picture_width">Width: %1$d%% of the page</string>
     <string name="viewer_color_orange">Orange</string>
     <string name="viewer_color_purple">Purple</string>
     <string name="viewer_color_white">White</string>
@@ -828,7 +795,6 @@ Saved to: %1$s</string>
     <string name="settings_dark">Dark</string>
     <string name="settings_black">Black</string>
     <string name="settings_new_files">New files</string>
-    <string name="settings_help">Help</string>
     <string name="settings_size_mb">%1$d MB</string>
     <string name="viewer_scroller">Scroll through pages</string>
     <string name="viewer_back_to_page">Back to page %1$d</string>
@@ -837,6 +803,17 @@ Saved to: %1$s</string>
     <string name="viewer_tool_strike">Strikethrough</string>
     <string name="viewer_tool_shape">Shape</string>
     <string name="viewer_tool_stamp">Stamp</string>
+    <string name="viewer_item_hint">Drag to move. Use the round handles, or two fingers, to size and turn.</string>
+    <string name="viewer_item_edit">Edit</string>
+    <string name="viewer_item_smaller">Smaller</string>
+    <string name="viewer_item_bigger">Bigger</string>
+    <string name="viewer_item_turn_left">Turn left</string>
+    <string name="viewer_item_turn_right">Turn right</string>
+    <string name="viewer_item_copy">Copy</string>
+    <string name="viewer_move_up">Move up</string>
+    <string name="viewer_move_down">Move down</string>
+    <string name="viewer_move_left">Move left</string>
+    <string name="viewer_move_right">Move right</string>
     <string name="viewer_stamp_size">Size %1$d</string>
     <string name="viewer_smaller">Smaller</string>
     <string name="viewer_larger">Larger</string>

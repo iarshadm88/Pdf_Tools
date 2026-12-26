@@ -90,4 +90,6 @@ internal object StampFrame {
     const val TOP = 0.32f
     const val LINE = 0.11f
     const val HEIGHT = 1f + 2 * TOP
+    /** From the top of the frame. Capitals are about 0.72 of the letter size, so this centres them. */
+    const val BASELINE = (HEIGHT + 0.72f) / 2
 }

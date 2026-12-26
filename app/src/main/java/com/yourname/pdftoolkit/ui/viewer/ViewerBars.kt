@@ -312,6 +312,42 @@ internal fun AnnotateBar(
     }
 }
 
+/** What can be done with the stamp, text or picture that is selected. The same as with its handles, and easier to hit. */
+@Composable
+internal fun ItemBar(
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onScale: (Float) -> Unit,
+    onTurn: (Float) -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit
+) = FloatingSurface(
+    Modifier.padding(horizontal = 12.dp, vertical = 12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
+) {
+    Column(Modifier.padding(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LightboxIconButton(LightboxIcons.Undo, stringResource(R.string.pdf_undo), onUndo, enabled = canUndo)
+            LightboxIconButton(LightboxIcons.Redo, stringResource(R.string.viewer_redo), onRedo, enabled = canRedo)
+            Text(
+                stringResource(R.string.viewer_item_hint), style = MaterialTheme.typography.labelMedium, color = Lightbox.colors.muted,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+            )
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            if (onEdit != null) AnnotateTool(LightboxIcons.Annotate, stringResource(R.string.viewer_item_edit), false, Role.Button, onEdit)
+            AnnotateTool(LightboxIcons.Minus, stringResource(R.string.viewer_item_smaller), false, Role.Button) { onScale(1 / 1.15f) }
+            AnnotateTool(LightboxIcons.Plus, stringResource(R.string.viewer_item_bigger), false, Role.Button) { onScale(1.15f) }
+            AnnotateTool(LightboxIcons.RotateLeft, stringResource(R.string.viewer_item_turn_left), false, Role.Button) { onTurn(-15f) }
+            AnnotateTool(LightboxIcons.RotateRight, stringResource(R.string.viewer_item_turn_right), false, Role.Button) { onTurn(15f) }
+            AnnotateTool(LightboxIcons.Copy, stringResource(R.string.viewer_item_copy), false, Role.Button, onDuplicate)
+            AnnotateTool(LightboxIcons.Delete, stringResource(R.string.action_delete), false, Role.Button, onDelete)
+        }
+    }
+}
+
 private val SHAPE_CHOICES = listOf(
     Triple(AnnotationTool.RECTANGLE, LightboxIcons.Rectangle, R.string.viewer_shape_rectangle),
     Triple(AnnotationTool.CIRCLE, LightboxIcons.Circle, R.string.viewer_shape_circle),
@@ -334,15 +370,15 @@ private val TOOLS = listOf(
 )
 
 @Composable
-private fun AnnotateTool(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun AnnotateTool(icon: ImageVector, label: String, selected: Boolean, role: Role = Role.RadioButton, onClick: () -> Unit) {
     val colors = Lightbox.colors
     val content = if (!selected) colors.ink else if (colors.ink.luminance() > 0.5f) Color.Black else Color.White
     Column(
         Modifier
             .clip(RoundedCornerShape(24.dp))
             .background(if (selected) colors.ink else Color.Transparent)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics { this.selected = selected }
+            .clickable(role = role, onClick = onClick)
+            .semantics { if (role == Role.RadioButton) this.selected = selected }
             .widthIn(min = 68.dp)
             .heightIn(min = 56.dp)
             .padding(horizontal = 8.dp, vertical = 7.dp),
