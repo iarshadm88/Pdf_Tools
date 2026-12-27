@@ -166,6 +166,8 @@ android {
             // is published as a workflow artifact for manual upload if needed.
             ndk {
                 debugSymbolLevel = "FULL"
+                // -Parm64Only leaves out the code for 32-bit phones and emulators.
+                if (project.hasProperty("arm64Only")) abiFilters += "arm64-v8a"
             }
         }
         debug {
