@@ -774,7 +774,7 @@ Saved to: %1$s</string>
     <string name="nav_tab_home">Home</string>
     <string name="home_keep_reading">Keep reading</string>
     <string name="home_welcome">Open your first PDF</string>
-    <string name="home_welcome_text">It shows up here, at the page you left.</string>
+    <string name="home_welcome_text">It shows up here, and opens again at the page you left.</string>
     <string name="home_open">Open a PDF</string>
     <string name="add_title">Add a PDF</string>
     <string name="add_scan">Scan PDF</string>

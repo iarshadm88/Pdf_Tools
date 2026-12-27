@@ -51,11 +51,12 @@ class MainActivityTest {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
-    private fun addRecent(name: String) = runBlocking {
+    private fun addRecent(name: String, pages: Int = 1) = runBlocking {
         val file = File(context.filesDir, name)
-        PDDocument().use { it.addPage(PDPage()); it.save(file) }
+        PDDocument().use { repeat(pages) { _ -> it.addPage(PDPage()) }; it.save(file) }
         val stored = OpenDocumentStore.import(context, Uri.fromFile(file), name)!!
         SafUriManager.addRecentFile(context, stored.uri, customName = name)
+        stored
     }
 
     private fun ActivityScenario<MainActivity>.back() {
@@ -87,6 +88,17 @@ class MainActivityTest {
             assertFalse(it.isLeaving())
             it.back()
             assertTrue(it.isLeaving())
+        }
+    }
+
+    @Test
+    fun `a PDF opens from home at the page it was left at`() {
+        val stored = addRecent("Lease.pdf", pages = 5)
+        context.getSharedPreferences("pdf_viewer_prefs", Context.MODE_PRIVATE).edit().putInt("last_page_${stored.key}", 3).commit()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor(context.getString(R.string.viewer_page_of_long, 4, 5))
+            compose.onNodeWithText("Lease").performClick()
+            waitFor(context.getString(R.string.viewer_page_of, 4, 5))
         }
     }
 

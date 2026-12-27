@@ -147,6 +147,7 @@ fun HomeScreen(
     }
 }
 
+/** A file by its first page, like a cover. The line below says where reading goes on. */
 @Composable
 private fun HomeDocument(
     file: PersistedFile, width: androidx.compose.ui.unit.Dp, visits: Int, away: () -> Float, onOpen: () -> Unit
@@ -168,7 +169,7 @@ private fun HomeDocument(
         val paper = Modifier.size(width, width * 1.414f)
         if (uri == null || file.isWord) Paper(paper) {
             Icon(LightboxIcons.Word, null, Modifier.align(Alignment.Center).size(48.dp), tint = PaperMuted)
-        } else PagePaper(uri, paper, page, file.size) { pages = it?.pageCount ?: 0 }
+        } else PagePaper(uri, paper, version = file.size) { pages = it?.pageCount ?: 0 }
         Column(Modifier.graphicsLayer { alpha = 1f - away() }, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 file.title, style = MaterialTheme.typography.titleLarge, color = Lightbox.colors.ink, textAlign = TextAlign.Center,
