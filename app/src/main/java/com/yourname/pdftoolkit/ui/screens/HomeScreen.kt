@@ -132,7 +132,10 @@ fun HomeScreen(
                     )
                 }
                 else -> {
-                    val pager = rememberPagerState { shown.size }
+                    // The pager asks for these again on its own, between two lists. So how many there are and
+                    // which they are always come from the list of that moment, never from an older one.
+                    fun file(index: Int) = files.orEmpty().getOrNull(index)
+                    val pager = rememberPagerState { files.orEmpty().size }
                     // Once a file was read it is first again, so start there.
                     LaunchedEffect(shown.first().uriString) { pager.scrollToPage(0) }
                     HorizontalPager(
@@ -140,10 +143,10 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = (screenWidth - paperWidth) / 2, vertical = 16.dp),
                         pageSpacing = 16.dp,
                         beyondBoundsPageCount = 1,
-                        key = { shown[it].uriString }
-                    ) { index -> HomeDocument(shown[index], shown[index].uriString in pins, paperWidth, visits, {
+                        key = { file(it)?.uriString ?: it }
+                    ) { index -> file(index)?.let { file -> HomeDocument(file, file.uriString in pins, paperWidth, visits, {
                         ((pager.currentPage - index) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-                    }, { changes++ }) { shown[index].toUri()?.let { onOpen(it, shown[index].name) } } }
+                    }, { changes++ }) { file.toUri()?.let { onOpen(it, file.name) } } } }
                 }
             }
 

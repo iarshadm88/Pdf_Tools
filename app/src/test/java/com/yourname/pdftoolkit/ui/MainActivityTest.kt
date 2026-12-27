@@ -131,6 +131,34 @@ class MainActivityTest {
     }
 
     @Test
+    fun `pinning and removing with a full home changes how many files there are`() {
+        repeat(12) { addRecent("File $it.pdf", it + 1); Thread.sleep(3) }
+        fun shown() = runBlocking { KeepReading.choose(context, SafUriManager.loadRecentFiles(context)).map { it.name } }
+        fun choose(name: String, action: Int) {
+            waitFor(name)
+            compose.onNodeWithContentDescription(context.getString(R.string.home_options_for, name)).performClick()
+            compose.onNodeWithText(text(action)).performClick()
+            // The new list is read in the background
+            repeat(20) { Thread.sleep(50); compose.waitForIdle() }
+        }
+        assertEquals(8, shown().size)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            choose("File 11", R.string.home_pin)
+            assertEquals(9, shown().size)
+            choose("File 11", R.string.home_unpin)
+            assertEquals(8, shown().size)
+            choose("File 11", R.string.home_pin)
+            choose("File 11", R.string.home_take_off)
+            assertEquals("File 10.pdf", shown().first())
+            // With few files left, taking one off makes the list shorter
+            runBlocking { SafUriManager.loadRecentFiles(context).drop(3).forEach { file -> SafUriManager.removeRecentFile(context, file.uriString) } }
+            choose("File 10", R.string.home_take_off)
+            choose("File 9", R.string.home_take_off)
+            waitFor(text(R.string.home_welcome))
+        }
+    }
+
+    @Test
     fun `a pinned file outlives fifty newer ones`() {
         addRecent("Lease.pdf", 2)
         val lease = runBlocking { SafUriManager.loadRecentFiles(context) }.first { it.name == "Lease.pdf" }
