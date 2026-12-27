@@ -178,6 +178,11 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                         file.toUri()?.let { onOpen(it, file.name) }
                     }
                 ) { dismiss ->
+                    val pinned = file.uriString in KeepReading.pinned(context)
+                    MenuItem(if (pinned) R.string.home_unpin else R.string.files_pin, if (pinned) LightboxIcons.Pinned else LightboxIcons.Pin) {
+                        dismiss()
+                        if (pinned) KeepReading.unpin(context, file) else KeepReading.pin(context, file)
+                    }
                     MenuItem(R.string.action_remove, LightboxIcons.Delete) {
                         dismiss()
                         scope.launch { SafUriManager.removeRecentFile(context, file.uriString); load() }
@@ -302,7 +307,7 @@ private fun FileRow(
 }
 
 @Composable
-private fun MenuItem(text: Int, icon: ImageVector, onClick: () -> Unit) = DropdownMenuItem(
+internal fun MenuItem(text: Int, icon: ImageVector, onClick: () -> Unit) = DropdownMenuItem(
     { Text(stringResource(text), style = MaterialTheme.typography.bodyLarge) }, onClick, trailingIcon = { Icon(icon, null) }
 )
 

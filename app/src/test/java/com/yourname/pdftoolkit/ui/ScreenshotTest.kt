@@ -235,6 +235,10 @@ class ScreenshotTest {
                 app.shoot("$theme-8-stuck")
             }
         }
+        kotlinx.coroutines.runBlocking {
+            com.yourname.pdftoolkit.data.SafUriManager.loadRecentFiles(context).lastOrNull { it.name.endsWith(".pdf") }
+                ?.let { com.yourname.pdftoolkit.data.KeepReading.pin(context, it) }
+        }
         ActivityScenario.launch(MainActivity::class.java).use { app ->
             fun back() {
                 app.onActivity { it.onBackPressedDispatcher.onBackPressed() }

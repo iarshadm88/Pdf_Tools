@@ -776,6 +776,13 @@ Saved to: %1$s</string>
     <string name="home_keep_reading">Keep reading</string>
     <string name="home_welcome">Open your first PDF</string>
     <string name="home_welcome_text">It shows up here, and opens again at the page you left.</string>
+    <string name="home_options_for">Options for %1$s</string>
+    <string name="home_pin">Pin</string>
+    <string name="home_unpin">Unpin</string>
+    <string name="home_pinned">Pinned</string>
+    <string name="home_take_off">Remove from Keep reading</string>
+    <string name="home_taken_off">Removed. You can still find it in Files.</string>
+    <string name="files_pin">Pin to Home</string>
     <string name="home_open">Open a PDF</string>
     <string name="add_title">Add a PDF</string>
     <string name="add_scan">Scan PDF</string>

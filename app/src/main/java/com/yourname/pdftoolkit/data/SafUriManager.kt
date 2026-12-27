@@ -243,7 +243,11 @@ object SafUriManager {
             // Save to storage
             val dao = getDao(context)
             dao.insert(RecentFileEntity.fromPersistedFile(persistedFile))
+            // The oldest make room, but never a pinned one.
+            val pins = KeepReading.pinned(context)
+            val pinned = dao.getAll().filter { it.uriString in pins }
             dao.prune(MAX_RECENT_FILES)
+            dao.insertAll(pinned)
             
             persistedFile
         } catch (e: Exception) {
@@ -352,6 +356,7 @@ object SafUriManager {
                 // Release permission for inaccessible URIs
                 uri?.let { releasePersistablePermission(context, it) }
                 dao.deleteByUri(entity.uriString)
+                KeepReading.forget(context, entity.uriString)
                 Log.d(TAG, "Removed inaccessible file from recent: ${persistedFile.name}")
             }
         }
@@ -369,6 +374,7 @@ object SafUriManager {
         migrateIfNeeded(context)
         val dao = getDao(context)
         dao.deleteByUri(uriString)
+        KeepReading.forget(context, uriString)
         
         try {
             val uri = Uri.parse(uriString)
@@ -399,6 +405,7 @@ object SafUriManager {
         }
         
         dao.clearAll()
+        KeepReading.clear(context)
     }
     
     /**

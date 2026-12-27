@@ -13,6 +13,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.TestFiles
 import com.yourname.pdftoolkit.data.HistoryManager
+import com.yourname.pdftoolkit.data.KeepReading
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.OperationType
 import com.yourname.pdftoolkit.data.SafUriManager
@@ -99,6 +100,48 @@ class MainActivityTest {
             waitFor(context.getString(R.string.viewer_page_of_long, 4, 5))
             compose.onNodeWithText("Lease").performClick()
             waitFor(context.getString(R.string.viewer_page_of, 4, 5))
+        }
+    }
+
+    @Test
+    fun `a pinned file stays first and a removed one goes, until it is opened again`() {
+        fun options(name: String) = context.getString(R.string.home_options_for, name)
+        fun shown() = runBlocking { KeepReading.choose(context, SafUriManager.loadRecentFiles(context)).map { it.name } }
+        addRecent("Lease.pdf", 2)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Lease")
+            compose.onNodeWithContentDescription(options("Lease")).performClick()
+            compose.onNodeWithText(text(R.string.home_pin)).performClick()
+            compose.waitForIdle()
+            Thread.sleep(5)
+            addRecent("Menu.pdf", 3)
+            assertEquals(listOf("Lease.pdf", "Menu.pdf"), shown())
+
+            compose.onNodeWithContentDescription(options("Lease")).performClick()
+            compose.onNodeWithText(text(R.string.home_take_off)).performClick()
+            waitFor("Menu")
+            assertEquals(listOf("Menu.pdf"), shown())
+            assertEquals(2, runBlocking { SafUriManager.loadRecentFiles(context) }.size)
+            Thread.sleep(5)
+            addRecent("Lease.pdf", 2)
+            assertEquals("Menu.pdf" in shown() && "Lease.pdf" in shown(), true)
+        }
+    }
+
+    @Test
+    fun `a pinned file outlives fifty newer ones`() {
+        addRecent("Lease.pdf", 2)
+        val lease = runBlocking { SafUriManager.loadRecentFiles(context) }.first { it.name == "Lease.pdf" }
+        KeepReading.pin(context, lease)
+        val other = File(context.filesDir, "other").apply { mkdirs() }
+        runBlocking {
+            repeat(55) { n ->
+                val file = File(other, "$n.pdf").apply { writeText("x".repeat(n + 1)) }
+                SafUriManager.addRecentFile(context, Uri.fromFile(file))
+            }
+            val shown = KeepReading.choose(context, SafUriManager.loadRecentFiles(context))
+            assertEquals("Lease.pdf", shown.first().name)
+            assertEquals(9, shown.size)
         }
     }
 

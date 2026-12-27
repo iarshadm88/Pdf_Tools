@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.KeepReading
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.PersistedFile
 import com.yourname.pdftoolkit.data.SafUriManager
@@ -96,7 +97,12 @@ fun HomeScreen(
     val context = LocalContext.current
     val visits = rememberVisits()
     var files by remember { mutableStateOf<List<PersistedFile>?>(null) }
-    LaunchedEffect(visits) { files = recentDocuments(context).take(8) }
+    var pins by remember { mutableStateOf(emptyList<String>()) }
+    var changes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(visits, changes) {
+        files = KeepReading.choose(context, SafUriManager.loadRecentFiles(context))
+        pins = KeepReading.pinned(context)
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Lightbox.colors.ground)) {
         val paperWidth = minOf(maxWidth * 0.68f, (maxHeight * 0.46f) / 1.414f, 320.dp)
@@ -135,9 +141,9 @@ fun HomeScreen(
                         pageSpacing = 16.dp,
                         beyondBoundsPageCount = 1,
                         key = { shown[it].uriString }
-                    ) { index -> HomeDocument(shown[index], paperWidth, visits, {
+                    ) { index -> HomeDocument(shown[index], shown[index].uriString in pins, paperWidth, visits, {
                         ((pager.currentPage - index) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-                    }) { shown[index].toUri()?.let { onOpen(it, shown[index].name) } } }
+                    }, { changes++ }) { shown[index].toUri()?.let { onOpen(it, shown[index].name) } } }
                 }
             }
 
@@ -150,12 +156,16 @@ fun HomeScreen(
 /** A file by its first page, like a cover. The line below says where reading goes on. */
 @Composable
 private fun HomeDocument(
-    file: PersistedFile, width: androidx.compose.ui.unit.Dp, visits: Int, away: () -> Float, onOpen: () -> Unit
+    file: PersistedFile, pinned: Boolean, width: androidx.compose.ui.unit.Dp, visits: Int, away: () -> Float,
+    onChange: () -> Unit, onOpen: () -> Unit
 ) {
     val context = LocalContext.current
     val uri = remember(file.uriString) { file.toUri() }
     val page = remember(file.uriString, visits) { uri?.let { lastPage(context, it) } ?: 0 }
     var pages by remember(file.uriString) { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    // The words of the files at the sides are not seen, so their button must not be there either.
+    val inFront by remember { derivedStateOf { away() < 0.5f } }
     Column(
         Modifier
             .graphicsLayer {
@@ -171,14 +181,39 @@ private fun HomeDocument(
             Icon(LightboxIcons.Word, null, Modifier.align(Alignment.Center).size(48.dp), tint = PaperMuted)
         } else PagePaper(uri, paper, version = file.size) { pages = it?.pageCount ?: 0 }
         Column(Modifier.graphicsLayer { alpha = 1f - away() }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                file.title, style = MaterialTheme.typography.titleLarge, color = Lightbox.colors.ink, textAlign = TextAlign.Center,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp)
-            )
-            Text(
-                if (pages > 0) stringResource(R.string.viewer_page_of_long, page.coerceAtMost(pages - 1) + 1, pages) else "",
-                style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
-            )
+            Box(Modifier.padding(top = 6.dp).width(width).heightIn(min = 48.dp), Alignment.Center) {
+                Text(
+                    file.title, style = MaterialTheme.typography.titleLarge, color = Lightbox.colors.ink, textAlign = TextAlign.Center,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 44.dp)
+                )
+                if (inFront) Box(Modifier.align(Alignment.CenterEnd)) {
+                    LightboxIconButton(
+                        LightboxIcons.More, stringResource(R.string.home_options_for, file.title), { menu = true }, tint = Lightbox.colors.muted
+                    )
+                    DropdownMenu(menu, { menu = false }, Modifier.background(Lightbox.colors.surface)) {
+                        MenuItem(if (pinned) R.string.home_unpin else R.string.home_pin, if (pinned) LightboxIcons.Pinned else LightboxIcons.Pin) {
+                            menu = false
+                            if (pinned) KeepReading.unpin(context, file) else KeepReading.pin(context, file)
+                            onChange()
+                        }
+                        MenuItem(R.string.home_take_off, LightboxIcons.Hide) {
+                            menu = false
+                            KeepReading.hide(context, file)
+                            android.widget.Toast.makeText(context, R.string.home_taken_off, android.widget.Toast.LENGTH_LONG).show()
+                            onChange()
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (pinned) Icon(
+                    LightboxIcons.Pinned, stringResource(R.string.home_pinned), Modifier.padding(end = 6.dp).size(16.dp), tint = Lightbox.colors.accentLine
+                )
+                Text(
+                    if (pages > 0) stringResource(R.string.viewer_page_of_long, page.coerceAtMost(pages - 1) + 1, pages) else "",
+                    style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
+                )
+            }
         }
     }
 }

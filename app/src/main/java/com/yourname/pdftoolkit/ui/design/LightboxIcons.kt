@@ -64,6 +64,8 @@ object LightboxIcons {
     val Unlock = icon("Unlock", "M5,11h14v10H5zM8,11V7.5a4,4 0 0,1 7.5,-2")
     val Info = icon("Info", dot(12f, 12f, 9f) + "M12,11v5.5M12,7v1.5")
     val Repair = icon("Repair", "M5,2.5h14v19H5zM8.5,12.5l2.5,2.5l4.5,-5.5")
+    val Pin = icon("Pin", "M8,4H16M9.5,4V10L6.5,14H17.5L14.5,10V4M12,14V21")
+    val Pinned = icon("Pinned", "M8,4H16M12,14V21", filled = "M8.6,4H15.4V9.7L19.3,14.9H4.7L8.6,9.7Z")
     val Star = icon("Star", "M12,3.5l2.7,5.5l6,0.9l-4.3,4.2l1,6l-5.4,-2.8l-5.4,2.8l1,-6L3.3,9.9l6,-0.9z")
     val Highlighter = icon("Highlighter", "M9,14L16,3.5L20,6.5L13,17H9zM4,21h13")
     val Eraser = icon("Eraser", "M9,19L3.5,13.5L13,4L20,11L12,19zM8,9L15,16M9,19H20")
