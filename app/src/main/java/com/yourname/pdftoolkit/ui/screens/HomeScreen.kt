@@ -168,7 +168,9 @@ private fun HomeDocument(
     var pages by remember(file.uriString) { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     // The words of the files at the sides are not seen, so their button must not be there either.
-    val inFront by remember { derivedStateOf { away() < 0.5f } }
+    // The place in the row changes when files before this one come or go.
+    val awayNow by rememberUpdatedState(away)
+    val inFront by remember { derivedStateOf { awayNow() < 0.5f } }
     Column(
         Modifier
             .graphicsLayer {
