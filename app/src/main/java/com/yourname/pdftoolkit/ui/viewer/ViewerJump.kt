@@ -53,14 +53,41 @@ import kotlin.math.roundToInt
 /** From this many pages on, scrolling alone is a chore. */
 internal const val LONG_DOCUMENT = 10
 
-/** Which page, with how much of it scrolled past, a handle at [fraction] of its way stands for. */
-internal fun pageAt(fraction: Float, pageCount: Int): Float = fraction.coerceIn(0f, 1f) * (pageCount - 1).coerceAtLeast(0)
+/**
+ * How much of the document lies above and below the screen, in pages and parts of pages.
+ *
+ * The handle follows this and not the page number: that changes a whole page at a time, and stops
+ * short of the last one where two fit on the screen.
+ */
+internal data class ReadingPlace(val above: Float, val below: Float) {
+    /** From 0 at the very top to 1 at the very bottom. */
+    val fraction get() = if (above + below > 0f) (above / (above + below)).coerceIn(0f, 1f) else 0f
+
+    /** The position in pages for a handle at [fraction] of its way. The end is the end, whatever is on screen now. */
+    fun at(fraction: Float, pageCount: Int): Float =
+        if (fraction >= 1f) pageCount.toFloat() else fraction.coerceAtLeast(0f) * (above + below)
+}
+
+/** A page in the list: where it begins, and how tall it is. */
+internal data class PageSpan(val index: Int, val offset: Int, val size: Int)
+
+/** The place when the screen shows the list from [start] to [end], measured like the [pages]. */
+internal fun readingPlace(pages: List<PageSpan>, start: Float, end: Float, pageCount: Int): ReadingPlace {
+    if (pages.isEmpty()) return ReadingPlace(0f, pageCount.toFloat())
+    fun position(y: Float): Float {
+        val page = pages.lastOrNull { it.offset <= y } ?: pages.first()
+        return page.index + if (page.size > 0) ((y - page.offset) / page.size).coerceIn(0f, 1f) else 0f
+    }
+    return ReadingPlace(position(start), (pageCount - position(end)).coerceAtLeast(0f))
+}
 
 /**
  * The handle at the right edge. Dragging it runs through the whole document, with the page
  * number beside it.
  *
  * @param page the page on screen, from 1
+ * @param place where the document is right now. Read while the handle is placed, so that following
+ * a scroll redraws nothing else.
  * @param onSeek a position in pages, from 0; 3.5 is halfway down the fourth page
  */
 @Composable
@@ -69,6 +96,7 @@ internal fun BoxScope.PageScroller(
     page: Int,
     pageCount: Int,
     chapters: List<Chapter>,
+    place: () -> ReadingPlace,
     onStart: () -> Unit,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier
@@ -86,11 +114,11 @@ internal fun BoxScope.PageScroller(
         val places = remember { arrayOfNulls<LayoutCoordinates>(2) }
         val start by rememberUpdatedState(onStart)
         val seek by rememberUpdatedState(onSeek)
-        val resting by rememberUpdatedState(if (pageCount > 1) (page - 1f) / (pageCount - 1) else 0f)
+        val current by rememberUpdatedState(place)
         val label = stringResource(R.string.viewer_scroller)
         val now = stringResource(R.string.viewer_page_of_long, page, pageCount)
         Box(Modifier.fillMaxHeight().fillMaxWidth().onSizeChanged { track = it.height }.onGloballyPositioned { places[0] = it }, Alignment.TopEnd) {
-            fun top() = ((held ?: resting) * (track - handle).coerceAtLeast(0)).roundToInt()
+            fun top() = ((held ?: current().fraction) * (track - handle).coerceAtLeast(0)).roundToInt()
             if (held != null) {
                 val chapter = remember(chapters, page) { Chapters.at(chapters, page - 1) }
                 FloatingSurface(
@@ -132,7 +160,7 @@ internal fun BoxScope.PageScroller(
                                 } else y
                             }
                             val began = onTrack(down.position.y)
-                            val origin = resting
+                            val origin = current().fraction
                             var moved = false
                             held = origin
                             try {
@@ -146,7 +174,7 @@ internal fun BoxScope.PageScroller(
                                     moved = true
                                     val at = (origin + by / way).coerceIn(0f, 1f)
                                     held = at
-                                    seek(pageAt(at, pageCount))
+                                    seek(current().at(at, pageCount))
                                 }
                             } finally {
                                 held = null

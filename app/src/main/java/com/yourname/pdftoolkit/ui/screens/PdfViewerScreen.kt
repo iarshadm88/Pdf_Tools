@@ -561,6 +561,13 @@ fun PdfViewerScreen(
             }
             PageScroller(
                 (showControls || recent) && toolState !is PdfTool.Edit, page, pageCount, chapters,
+                place = {
+                    when (readingMode) {
+                        PdfReadingMode.VERTICAL -> placeInList(listState, zoom, pageCount)
+                        PdfReadingMode.HORIZONTAL -> placeInPager(pagerState, 1)
+                        PdfReadingMode.DUAL -> placeInPager(pagerState, 2)
+                    }
+                },
                 onStart = ::leavingPage, onSeek = ::seek,
                 modifier = Modifier.systemBarsPadding().padding(top = 74.dp, bottom = 168.dp)
             )
@@ -863,13 +870,32 @@ fun PdfViewerScreen(
     }
 }
 
+/** The part of the list that is on screen between the bars, in the list's own measure. */
+private fun betweenBars(info: androidx.compose.foundation.lazy.LazyListLayoutInfo, zoom: ViewerZoom): Pair<Float, Float> {
+    val before = info.beforeContentPadding
+    return (before - zoom.offset.y) / zoom.scale - before to
+        (info.viewportSize.height - info.afterContentPadding - zoom.offset.y) / zoom.scale - before
+}
+
+private fun placeInList(state: androidx.compose.foundation.lazy.LazyListState, zoom: ViewerZoom, pageCount: Int): ReadingPlace {
+    val info = state.layoutInfo
+    val (start, end) = betweenBars(info, zoom)
+    return readingPlace(info.visibleItemsInfo.map { PageSpan(it.index, it.offset, it.size) }, start, end, pageCount)
+}
+
+/** Sideways, a screen is a page, or two of them. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun placeInPager(state: androidx.compose.foundation.pager.PagerState, perScreen: Int): ReadingPlace {
+    val at = (state.currentPage + state.currentPageOffsetFraction).coerceAtLeast(0f)
+    return ReadingPlace(at * perScreen, (state.pageCount - 1 - at).coerceAtLeast(0f) * perScreen)
+}
+
 /** The page shown most completely between the bars; the upper one if two fit whole. */
 private fun visiblePage(state: androidx.compose.foundation.lazy.LazyListState, zoom: ViewerZoom): Int {
     val info = state.layoutInfo
-    val before = info.beforeContentPadding
-    // The part of the list that is on screen between the bars, in the list's own measure.
-    val start = (((before - zoom.offset.y) / zoom.scale) - before).toInt().coerceAtLeast(0)
-    val end = ((info.viewportSize.height - info.afterContentPadding - zoom.offset.y) / zoom.scale).toInt() - before
+    val (from, to) = betweenBars(info, zoom)
+    val start = from.toInt().coerceAtLeast(0)
+    val end = to.toInt()
     return info.visibleItemsInfo.filter { it.size > 0 }.maxByOrNull { item ->
         val shown = minOf(item.offset + item.size, end) - maxOf(item.offset, start)
         // A page taller than the screen counts by how much of the screen it fills.

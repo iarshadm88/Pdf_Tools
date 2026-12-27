@@ -187,6 +187,23 @@ class ViewerActivityTest {
     }
 
     @Test
+    fun `the handle glides with the pages and does not hop from one to the next`() {
+        open(book()).use {
+            waitForPage(1, 1000)
+            val handle = compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller))
+            fun top() = handle.fetchSemanticsNode().boundsInRoot.top
+            val first = top()
+            handle.performTouchInput { down(center); moveBy(Offset(0f, 4000f)); up() }
+            waitForPage(1000, 1000)
+            // Let go at the end, it stays at the end
+            val way = top() - first
+            handle.performTouchInput { down(center); moveBy(Offset(0f, -way / 2)); up() }
+            compose.waitForIdle()
+            assertEquals(first + way / 2, top(), 3f)
+        }
+    }
+
+    @Test
     fun `a short PDF has no handle`() {
         open(pdf("Invoice.pdf")).use {
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).assertDoesNotExist()

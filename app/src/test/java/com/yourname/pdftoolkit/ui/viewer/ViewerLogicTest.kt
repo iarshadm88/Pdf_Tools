@@ -191,10 +191,26 @@ class ViewerLogicTest {
     }
 
     @Test
-    fun `the handle covers the first and the last page`() {
-        assertEquals(0f, pageAt(-1f, 1000), 0f)
-        assertEquals(999f, pageAt(2f, 1000), 0f)
-        assertEquals(499.5f, pageAt(0.5f, 1000), 0.01f)
+    fun `the handle moves evenly from the very top to the very bottom`() {
+        // 12 pages of 300 on a screen of 700, a few pixels at a time
+        val places = (0..(12 * 300 - 700) step 10).map { scrolled ->
+            val pages = (0 until 12).map { PageSpan(it, it * 300 - scrolled, 300) }.filter { it.offset < 900 && it.offset + it.size > -200 }
+            readingPlace(pages, 0f, 700f, 12)
+        }
+        assertEquals(0f, places.first().fraction, 0f)
+        assertEquals(1f, places.last().fraction, 0f)
+        val steps = places.zipWithNext { a, b -> b.fraction - a.fraction }
+        assertEquals(1f / 290, steps.min(), 0.0002f)
+        assertEquals(1f / 290, steps.max(), 0.0002f)
+    }
+
+    @Test
+    fun `letting go of the handle leaves it where it is`() {
+        val place = ReadingPlace(above = 3f, below = 6f)
+        assertEquals(3f, place.at(place.fraction, 12), 0.001f)
+        assertEquals(0f, place.at(-1f, 12), 0f)
+        assertEquals(12f, place.at(2f, 12), 0f)
+        assertEquals(0f, ReadingPlace(0f, 0f).fraction, 0f)
     }
 
     @Test
