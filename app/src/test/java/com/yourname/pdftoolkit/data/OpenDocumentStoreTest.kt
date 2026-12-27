@@ -59,12 +59,14 @@ class OpenDocumentStoreTest {
         sender(uri, error = SecurityException("no grant"))
         val refused = explain(uri).failure!!
         assertEquals(OpenFailure.Reason.ACCESS, refused.reason)
-        assertEquals("some.files, SecurityException", refused.detail)
+        assertEquals("some.files, SecurityException, no grant", refused.detail)
         assertFalse(refused.allowHelps)
         sender(uri, content = "")
         assertEquals(OpenFailure.Reason.EMPTY, explain(uri).failure!!.reason)
         sender(uri, error = java.io.FileNotFoundException("x"))
         assertEquals(OpenFailure.Reason.GONE, explain(uri).failure!!.reason)
+        sender(uri, error = java.io.FileNotFoundException("No content provider: $uri"))
+        assertEquals(OpenFailure.Reason.HIDDEN, explain(uri).failure!!.reason)
         sender(uri, error = java.io.IOException("reset"))
         assertEquals(OpenFailure.Reason.INTERRUPTED, explain(uri).failure!!.reason)
     }
@@ -77,6 +79,17 @@ class OpenDocumentStoreTest {
         sender(uri, error = SecurityException("the grant ended"))
         assertEquals(first.file, explain(uri, reopened = true).document!!.file)
         assertNull(explain(uri).document)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `a file named by its folder opens even if the sender cannot be reached`() {
+        val folder = File(android.os.Environment.getExternalStorageDirectory(), "Download").apply { mkdirs() }
+        File(folder, "Rent.pdf").writeText("%PDF-1.4 rent")
+        val uri = Uri.parse("content://some.files/root/Download/Rent.pdf")
+        sender(uri, error = java.io.FileNotFoundException("No content provider: $uri"))
+        assertEquals("%PDF-1.4 rent", explain(uri).document!!.file.readText())
+        assertNull(placeOnPhone(Uri.parse("content://some.files/root/Download/Other.pdf")))
     }
 
     @Test

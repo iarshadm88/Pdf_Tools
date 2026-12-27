@@ -32,6 +32,7 @@ fun OpenFailedScreen(failure: OpenFailure, onRetry: () -> Unit, onLeave: () -> U
         title = stringResource(R.string.viewer_open_failed_title),
         text = stringResource(
             if (failure.allowHelps) R.string.viewer_open_failed_allow else when (failure.reason) {
+                Reason.HIDDEN -> R.string.viewer_open_failed_hidden
                 Reason.ACCESS -> R.string.viewer_open_failed_access
                 Reason.GONE -> R.string.viewer_open_failed_gone
                 Reason.EMPTY -> R.string.viewer_open_failed_empty

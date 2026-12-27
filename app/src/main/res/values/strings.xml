@@ -754,6 +754,7 @@ Saved to: %1$s</string>
     <string name="viewer_open_failed_nothing">The other app did not say which file to open. Go back and open it again.</string>
     <string name="viewer_open_failed_access">The other app did not give Folix permission to read it. Go back and open it again.</string>
     <string name="viewer_open_failed_allow">It is in your phone\'s storage, where Folix may not read yet. Allow access, then come back here.</string>
+    <string name="viewer_open_failed_hidden">Android does not let Folix reach the app that sent it. Share the file to Folix instead, or find it in Files under On this phone.</string>
     <string name="viewer_open_failed_gone">The other app says where it is, but there is no file there. It may have been moved or deleted.</string>
     <string name="viewer_open_failed_empty">The other app sent an empty file. If it is stored online, download it first.</string>
     <string name="viewer_open_failed_full">Folix works on a copy, and your phone has no space left for it. Free some space and try again.</string>

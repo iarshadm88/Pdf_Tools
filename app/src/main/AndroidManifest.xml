@@ -26,6 +26,25 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
 
+    <!--
+        From Android 11 an app cannot reach another app it does not know about, and "No content
+        provider" is all it hears. A sender that grants access becomes known by that; some file
+        managers do not grant it. This makes the apps known that can hand over files.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+        </intent>
+        <package android:name="com.mixplorer" />
+        <package android:name="com.mixplorer.silver" />
+        <package android:name="pl.solidexplorer2" />
+        <provider android:authorities="com.mixplorer.file" />
+    </queries>
+
     <application
         android:largeHeap="true"
         android:name=".PdfToolkitApplication"

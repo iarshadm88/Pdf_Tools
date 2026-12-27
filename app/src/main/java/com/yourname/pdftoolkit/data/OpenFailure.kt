@@ -11,11 +11,11 @@ import java.io.FileNotFoundException
 /**
  * Why a document from another app could not be copied in.
  *
- * @property detail who sent it and what went wrong, without the name or the place of the file.
+ * @property detail who sent it and what went wrong, in Android's words. Only shown, never stored or sent.
  * @property allowHelps the file is on the phone, and access to files would let Folix read it.
  */
 data class OpenFailure(val reason: Reason, val detail: String, val allowHelps: Boolean = false) {
-    enum class Reason { ACCESS, GONE, EMPTY, FULL, INTERRUPTED }
+    enum class Reason { HIDDEN, ACCESS, GONE, EMPTY, FULL, INTERRUPTED }
 
     companion object {
         fun of(context: Context, source: Uri, error: Exception?): OpenFailure {
@@ -26,13 +26,14 @@ data class OpenFailure(val reason: Reason, val detail: String, val allowHelps: B
                 number == OsConstants.ENOSPC || number == OsConstants.EDQUOT -> Reason.FULL
                 causes.any { it is SecurityException } || number == OsConstants.EACCES || number == OsConstants.EPERM ||
                     causes.any { it.message.orEmpty().contains("Permission denied", ignoreCase = true) } -> Reason.ACCESS
+                error is FileNotFoundException && error.message.orEmpty().startsWith("No content provider") -> Reason.HIDDEN
                 error is FileNotFoundException -> Reason.GONE
                 else -> Reason.INTERRUPTED
             }
             val sender = source.authority?.takeIf { it.isNotEmpty() } ?: source.scheme.orEmpty()
             return OpenFailure(
-                reason, listOfNotNull(sender, error?.javaClass?.simpleName).joinToString(", "),
-                allowHelps = reason in setOf(Reason.ACCESS, Reason.GONE) && placeOnPhone(source) != null && !DevicePdfs.hasAccess(context)
+                reason, listOfNotNull(sender, error?.javaClass?.simpleName, error?.message?.take(200)).joinToString(", "),
+                allowHelps = reason in setOf(Reason.HIDDEN, Reason.ACCESS, Reason.GONE) && placeOnPhone(source) != null && !DevicePdfs.hasAccess(context)
             )
         }
     }
@@ -48,11 +49,17 @@ class Imported(val document: StoredDocument?, val failure: OpenFailure?)
 internal fun placeOnPhone(uri: Uri): File? {
     val path = uri.path ?: return null
     val document = uri.lastPathSegment.orEmpty()
+    @Suppress("DEPRECATION") val shared = Environment.getExternalStorageDirectory()
+    val parts = uri.pathSegments
     val file = when {
         uri.authority == "com.android.externalstorage.documents" && document.startsWith("primary:") ->
-            @Suppress("DEPRECATION") File(Environment.getExternalStorageDirectory(), document.removePrefix("primary:"))
+            File(shared, document.removePrefix("primary:"))
         "/storage/" in path -> File(path.substring(path.indexOf("/storage/")))
+        // "/root/Download/a.pdf", where the first part is the sender's own word for the storage.
+        uri.scheme == "content" && parts.size >= 3 ->
+            File(shared, parts.drop(1).joinToString("/")).takeIf { it.isFile } ?: return null
         else -> return null
     }
-    return file.takeIf { runCatching { it.canonicalPath }.getOrNull()?.startsWith("/storage/") == true }
+    val roots = listOf("/storage/", runCatching { shared.canonicalPath }.getOrDefault("/storage") + "/")
+    return file.takeIf { runCatching { it.canonicalPath }.getOrNull()?.let { path -> roots.any(path::startsWith) } == true }
 }
