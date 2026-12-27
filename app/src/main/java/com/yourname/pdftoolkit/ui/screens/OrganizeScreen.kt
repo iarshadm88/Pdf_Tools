@@ -4,6 +4,7 @@ import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,7 +61,7 @@ fun OrganizeScreen(
     var resultUri by remember { mutableStateOf<Uri?>(null) }
 
     val insertExternalPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = PickFile()
     ) { extUri ->
         val file = selectedFile ?: return@rememberLauncherForActivityResult
         if (extUri != null) {
@@ -121,7 +122,7 @@ fun OrganizeScreen(
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     

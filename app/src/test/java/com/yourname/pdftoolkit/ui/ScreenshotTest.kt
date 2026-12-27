@@ -280,6 +280,17 @@ class ScreenshotTest {
             }
         }
         context.getSharedPreferences("pdf_viewer_prefs", android.content.Context.MODE_PRIVATE).edit().remove("page_tint").commit()
+        @Suppress("DEPRECATION")
+        val papers = File(android.os.Environment.getExternalStorageDirectory(), "Papers").apply { mkdirs() }
+        listOf("Lease 2026.pdf", "Gas bill.pdf", "Riverside survey.pdf").forEach { File(papers, it).writeText("%PDF-1.4 $it") }
+        for (several in listOf(false, true)) ActivityScenario.launch<com.yourname.pdftoolkit.ui.picker.PickerActivity>(
+            com.yourname.pdftoolkit.ui.picker.PickerActivity.intent(context, arrayOf("application/pdf"), several)
+        ).use { app ->
+            compose.waitUntil(20_000) { compose.onAllNodesWithText("Gas bill").fetchSemanticsNodes().isNotEmpty() }
+            if (several) listOf("Gas bill", "Lease 2026").forEach { compose.onNodeWithText(it).performClick() }
+            app.shoot("$theme-l${if (several) 1 else 0}-picker")
+        }
+        papers.deleteRecursively()
         val shared = (1..3).map { n ->
             File(context.filesDir, "Photo $n.jpg").also { file ->
                 val bitmap = android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888)

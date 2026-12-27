@@ -1083,4 +1083,16 @@ Saved to: %1$s</string>
         <item quantity="one">%1$d file did not arrive.</item>
         <item quantity="other">%1$d files did not arrive.</item>
     </plurals>
+    <string name="picker_pdf">Choose a PDF</string>
+    <string name="picker_word">Choose a Word file</string>
+    <string name="picker_file">Choose a file</string>
+    <string name="picker_files">Choose files</string>
+    <string name="picker_none">No files to choose here</string>
+    <string name="picker_other">Other places</string>
+    <string name="picker_other_pictures">Pictures and other places</string>
+    <string name="picker_no_other">This phone has no other app to choose files with.</string>
+    <plurals name="picker_add">
+        <item quantity="one">Use %1$d file</item>
+        <item quantity="other">Use %1$d files</item>
+    </plurals>
 </resources>

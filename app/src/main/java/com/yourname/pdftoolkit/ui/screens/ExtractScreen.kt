@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 import com.yourname.pdftoolkit.util.safeLaunch
+import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,7 +86,7 @@ fun ExtractScreen(
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     

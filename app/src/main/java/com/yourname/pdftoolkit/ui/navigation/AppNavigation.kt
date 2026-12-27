@@ -44,6 +44,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.ui.design.FloatingSurface
 import com.yourname.pdftoolkit.ui.design.LightboxIcons
@@ -144,10 +145,10 @@ fun AppNavigation(
     val open: (Uri, String?) -> Unit = { uri, name -> navigateToPdfViewer(navController, uri, name) }
 
     // The viewer copies the document in at once, so this access is only needed for a moment.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picker = rememberLauncherForActivityResult(PickFile()) { uri ->
         if (uri != null) open(uri, OpenDocumentStore.queryName(context, uri))
     }
-    val editPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val editPicker = rememberLauncherForActivityResult(PickFile()) { uri ->
         if (uri != null) navigateToPdfViewer(navController, uri, OpenDocumentStore.queryName(context, uri), editText = true)
     }
     val pick: () -> Unit = { picker.safeLaunch(OPENABLE, context) }

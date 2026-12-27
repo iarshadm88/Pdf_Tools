@@ -34,6 +34,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OperationType
@@ -124,7 +125,7 @@ fun DocToPdfScreen(
     var converterWebView by remember { mutableStateOf<WebView?>(null) }
 
     val pickDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = PickFile()
     ) { uri ->
         uri?.let {
             scope.launch(Dispatchers.IO) {

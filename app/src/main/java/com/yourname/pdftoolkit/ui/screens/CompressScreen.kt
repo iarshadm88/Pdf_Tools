@@ -7,6 +7,7 @@ import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -111,7 +112,7 @@ fun CompressScreen(
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     
@@ -290,7 +291,7 @@ fun CompressScreen(
         bottom = {
             if (isProcessing) OperationProgress(progress, stringResource(R.string.compress_progress))
             else if (file == null) MainButton(
-                stringResource(R.string.action_select_pdf), { pickPdfLauncher.safeLaunch("application/pdf", context) }
+                stringResource(R.string.action_select_pdf), { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
             ) else {
                 SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
                 MainButton(stringResource(R.string.tool_compress_pdf), {
@@ -303,7 +304,7 @@ fun CompressScreen(
         if (file == null) {
             EmptyState(LightboxIcons.Compress, stringResource(R.string.tool_choose_pdf), stringResource(R.string.compress_no_pdf_subtitle))
         } else {
-            ToolFile(file.name, stringResource(R.string.compress_now, file.formattedSize)) { pickPdfLauncher.safeLaunch("application/pdf", context) }
+            ToolFile(file.name, stringResource(R.string.compress_now, file.formattedSize)) { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
             ToolCard(stringResource(R.string.compress_how)) {
                 ChoiceWithNote(
                     stringResource(R.string.compress_by_quality), stringResource(R.string.compress_by_quality_note),

@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.yourname.pdftoolkit.BuildConfig
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.OpenFailure
 import com.yourname.pdftoolkit.data.SafUriManager
@@ -107,7 +108,7 @@ fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, 
     val context = LocalContext.current
     // Chosen by hand after the one that was handed over did not open.
     var chosen by rememberSaveable(source) { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) chosen = uri.toString() }
+    val picker = rememberLauncherForActivityResult(PickFile()) { uri -> if (uri != null) chosen = uri.toString() }
     // Remembered across tools and rotation, so the document is only copied in once.
     var storedUri by rememberSaveable(source) { mutableStateOf<String?>(null) }
     var document by remember(source) {

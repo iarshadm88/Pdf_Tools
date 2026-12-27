@@ -32,6 +32,7 @@ data class DevicePdf(val path: String, val name: String, val folder: String, val
 object DevicePdfs {
     private const val TAG = "DevicePdfs"
     private const val MAX_DEPTH = 14
+    private val PDF = setOf("pdf")
 
     fun hasAccess(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) try {
@@ -49,13 +50,13 @@ object DevicePdfs {
         )
 
     /** Newest first. Android's own index comes at once; files it has not noticed yet follow. */
-    fun list(context: Context): Flow<List<DevicePdf>> = flow {
+    fun list(context: Context, extensions: Set<String> = PDF): Flow<List<DevicePdf>> = flow {
         val found = LinkedHashMap<String, DevicePdf>()
-        indexed(context).forEach { found[it.path] = it }
+        indexed(context, extensions).forEach { found[it.path] = it }
         emit(sorted(found.values))
         val before = found.size
         roots(context).forEach { root ->
-            walk(root) {
+            walk(root, extensions) {
                 currentCoroutineContextActive()
                 found.getOrPut(it.path) { describe(it) }
             }
@@ -75,7 +76,7 @@ object DevicePdfs {
 
     private fun plain(text: String) = text.lowercase().replace('_', ' ').replace('-', ' ')
 
-    private fun indexed(context: Context): List<DevicePdf> {
+    private fun indexed(context: Context, extensions: Set<String>): List<DevicePdf> {
         val files = MediaStore.Files.getContentUri("external")
         @Suppress("DEPRECATION")
         val columns = arrayOf(
@@ -86,7 +87,8 @@ object DevicePdfs {
         try {
             context.contentResolver.query(
                 files, columns,
-                "${MediaStore.Files.FileColumns.MIME_TYPE} = ? OR ${columns[1]} LIKE ?", arrayOf("application/pdf", "%.pdf"), null
+                extensions.joinToString(" OR ") { "${columns[1]} LIKE ?" } + (if ("pdf" in extensions) " OR ${MediaStore.Files.FileColumns.MIME_TYPE} = ?" else ""),
+                extensions.map { "%.$it" }.plus(listOfNotNull("application/pdf".takeIf { "pdf" in extensions })).toTypedArray(), null
             )?.use { rows ->
                 while (rows.moveToNext()) {
                     val path = rows.getString(1) ?: continue
@@ -142,7 +144,7 @@ object DevicePdfs {
     }
 
     /** Visits the PDFs under [root]. Leaves out what belongs to other apps, which Android keeps closed anyway. */
-    internal suspend fun walk(root: File, onPdf: suspend (File) -> Unit) {
+    internal suspend fun walk(root: File, extensions: Set<String> = PDF, onPdf: suspend (File) -> Unit) {
         suspend fun visit(folder: File, depth: Int) {
             val children = folder.listFiles() ?: return
             for (file in children) when {
@@ -150,11 +152,18 @@ object DevicePdfs {
                     depth < MAX_DEPTH && !(folder.name == "Android" && file.name in setOf("data", "obb")) &&
                     !file.name.startsWith(".")
                 ) visit(file, depth + 1)
-                file.extension.equals("pdf", true) && file.length() > 0 -> onPdf(file)
+                file.extension.lowercase() in extensions && file.length() > 0 -> onPdf(file)
             }
         }
         visit(root, 0)
     }
+
+    /**
+     * The address a tool gets for a chosen file. By folder and name, so its real name and kind are
+     * known everywhere. It only works inside the app.
+     */
+    fun shareable(context: Context, file: DevicePdf): Uri =
+        runCatching { OpenDocumentStore.uriFor(context, File(file.path)) }.getOrDefault(file.uri)
 
     private fun describe(file: File) = DevicePdf(
         file.path, file.name, file.parentFile?.name.orEmpty(), file.length(), file.lastModified(), Uri.fromFile(file)

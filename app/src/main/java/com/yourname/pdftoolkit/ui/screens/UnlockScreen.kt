@@ -5,6 +5,7 @@ import com.yourname.pdftoolkit.ui.design.MainButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import android.net.Uri
@@ -80,7 +81,7 @@ fun UnlockScreen(
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     

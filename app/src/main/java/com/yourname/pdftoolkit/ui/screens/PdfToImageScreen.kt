@@ -4,6 +4,7 @@ import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.content.ContentValues
 import android.content.Intent
@@ -107,7 +108,7 @@ fun PdfToImageScreen(
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     

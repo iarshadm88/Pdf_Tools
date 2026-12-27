@@ -178,6 +178,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Folix's own list to choose a file from. Only the app itself can ask it. -->
+        <activity
+            android:name=".ui.picker.PickerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PDFToolkit"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
         <!-- FileProvider for secure file sharing -->
         <provider
             android:name="androidx.core.content.FileProvider"

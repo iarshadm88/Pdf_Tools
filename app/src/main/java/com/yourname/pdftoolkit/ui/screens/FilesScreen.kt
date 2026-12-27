@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -265,7 +266,7 @@ private fun HistoryRow(entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?)
 }
 
 @Composable
-private fun SortButton(sort: FileSort, onSort: (FileSort) -> Unit) {
+internal fun SortButton(sort: FileSort, onSort: (FileSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         LightboxIconButton(LightboxIcons.Sort, stringResource(R.string.files_sort), { open = true })
@@ -302,22 +303,28 @@ private fun AllowPhone(onAllow: () -> Unit) = Column(
 }
 
 /** Rows that touch form one card: only its outer corners are round. */
-private fun rowShape(index: Int, count: Int): Shape {
+internal fun rowShape(index: Int, count: Int): Shape {
     val top = if (index == 0) 26.dp else 4.dp
     val bottom = if (index == count - 1) 26.dp else 4.dp
     return RoundedCornerShape(top, top, bottom, bottom)
 }
 
 @Composable
-private fun FileRow(
+internal fun FileRow(
     icon: ImageVector, title: String, detail: String, shape: Shape,
-    danger: Boolean = false, note: String? = null, onClick: (() -> Unit)?,
+    danger: Boolean = false, note: String? = null,
+    /** For choosing several: the place among the chosen ones, from 0, or -1. */
+    place: Int? = null, onClick: (() -> Unit)?,
     menu: (@Composable (dismiss: () -> Unit) -> Unit)?
 ) {
     var open by remember { mutableStateOf(false) }
     Row(
         Modifier.padding(bottom = 2.dp).fillMaxWidth().clip(shape).background(Lightbox.colors.surface)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                if (onClick == null) Modifier
+                else if (place != null) Modifier.toggleable(place >= 0, role = Role.Checkbox) { onClick() }
+                else Modifier.clickable(role = Role.Button, onClick = onClick)
+            )
             .heightIn(min = 72.dp).padding(start = 18.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -327,6 +334,11 @@ private fun FileRow(
             Text(detail, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (place != null) Box(
+            Modifier.padding(end = 14.dp).size(32.dp)
+                .background(if (place >= 0) Lightbox.colors.accent else Lightbox.colors.ground, CircleShape),
+            Alignment.Center
+        ) { if (place >= 0) Text("${place + 1}", style = MaterialTheme.typography.labelLarge, color = androidx.compose.ui.graphics.Color.White) }
         if (menu != null) Box {
             LightboxIconButton(LightboxIcons.More, stringResource(R.string.cd_more_options), { open = true }, tint = Lightbox.colors.muted)
             DropdownMenu(open, { open = false }, Modifier.background(Lightbox.colors.surface)) { menu { open = false } }
@@ -340,6 +352,6 @@ internal fun MenuItem(text: Int, icon: ImageVector, onClick: () -> Unit) = Dropd
 )
 
 @Composable
-private fun ago(time: Long): String = if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) {
+internal fun ago(time: Long): String = if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) {
     stringResource(R.string.files_just_now)
 } else DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()

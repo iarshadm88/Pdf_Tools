@@ -1,6 +1,7 @@
 package com.yourname.pdftoolkit.ui.navigation
 
 import android.net.Uri
+import com.yourname.pdftoolkit.ui.picker.PickFiles
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -57,7 +58,7 @@ fun SharedRoute(sent: Share, onLeave: () -> Unit) {
     LaunchedEffect(attempt) { if (received == null) received = SharedFiles.receive(context, share) { arrived = it } }
 
     // When the sender keeps them out of reach, the person can still point at them.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val picker = rememberLauncherForActivityResult(PickFiles()) { uris ->
         if (uris.isNotEmpty()) {
             share = Share(uris, null, emptyList(), null, emptySet())
             arrived = 0

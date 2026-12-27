@@ -3,6 +3,7 @@ package com.yourname.pdftoolkit.ui.screens
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import androidx.compose.ui.res.stringResource
 
@@ -105,7 +106,7 @@ fun MetadataScreen(
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     

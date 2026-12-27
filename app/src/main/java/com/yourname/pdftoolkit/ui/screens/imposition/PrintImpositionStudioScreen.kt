@@ -2,6 +2,7 @@
 package com.yourname.pdftoolkit.ui.screens.imposition
 
 import com.yourname.pdftoolkit.ui.components.SurfaceDialog
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,7 +70,7 @@ fun PrintImpositionStudioScreen(
         if (initialUri != null && uiState.fileUri == null) onPdfPicked(initialUri)
     }
     val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
 
@@ -105,7 +106,7 @@ fun PrintImpositionStudioScreen(
                 },
                 actions = {
                     FilledTonalButton(
-                        onClick = { pdfPickerLauncher.launch("application/pdf") },
+                        onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -296,7 +297,7 @@ fun PrintImpositionStudioScreen(
                             )
                             Spacer(Modifier.height(16.dp))
                             Button(
-                                onClick = { pdfPickerLauncher.launch("application/pdf") }
+                                onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
                             ) {
                                 Icon(Icons.Default.FileOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))

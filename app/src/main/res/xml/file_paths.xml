@@ -10,5 +10,7 @@
     <!-- Output folder for saved PDFs -->
     <external-files-path name="output_folder" path="Documents/PDF Toolkit" />
     <external-files-path name="output_folder_folix" path="Documents/Folix" />
+    <!-- Memory cards, for files chosen in the app's own picker -->
+    <root-path name="storage" path="storage/" />
 </paths>
 

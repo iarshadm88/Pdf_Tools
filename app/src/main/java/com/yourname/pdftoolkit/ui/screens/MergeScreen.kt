@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFiles
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OperationType
@@ -81,7 +82,7 @@ fun MergeScreen(
 
     // Launcher for selecting multiple PDFs or Images
     val pickFilesLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
+        contract = PickFiles()
     ) { uris ->
         if (uris.isNotEmpty()) {
             viewModel.addFiles(context, uris)

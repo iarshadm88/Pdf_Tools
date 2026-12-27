@@ -8,6 +8,7 @@ import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -200,7 +201,7 @@ fun FillFormsScreen(
         if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)
     }
     val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = PickFile(),
         onResult = onPdfPicked
     )
     
