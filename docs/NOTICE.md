@@ -28,6 +28,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - underline, strikethrough, shapes and stamps moved from their own screen into the viewer
 - opened documents are kept by `data/OpenDocumentStore.kt`
 - page colours, bookmarks, reading aloud, pinned files, sorting, and previews of what a tool will do
+- compressing to a size no longer mixes up two attempts made in the same millisecond
 - the PDF tool screens accept the PDF that is open in the viewer
 
 Files that were modified say so at the top or are listed by

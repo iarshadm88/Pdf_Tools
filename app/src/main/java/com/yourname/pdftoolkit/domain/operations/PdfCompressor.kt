@@ -507,7 +507,7 @@ class PdfCompressor {
         onProgress: (Float) -> Unit
     ): File? {
         var document: PDDocument? = null
-        val outputFile = File(context.cacheDir, "opt_${System.currentTimeMillis()}.pdf")
+        val outputFile = File(context.cacheDir, "opt_${java.util.UUID.randomUUID()}.pdf")
         
         return try {
             // Use MemoryUsageSetting to enable temp file buffering instead of full memory load
@@ -736,7 +736,7 @@ class PdfCompressor {
         var outputDocument: PDDocument? = null
         var androidRenderer: android.graphics.pdf.PdfRenderer? = null
         var pfd: android.os.ParcelFileDescriptor? = null
-        val outputFile = File(context.cacheDir, "rerender_${System.currentTimeMillis()}.pdf")
+        val outputFile = File(context.cacheDir, "rerender_${java.util.UUID.randomUUID()}.pdf")
         
         return try {
             // A. Seekable File Descriptors
