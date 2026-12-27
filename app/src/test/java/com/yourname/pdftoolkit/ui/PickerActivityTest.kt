@@ -95,9 +95,10 @@ class PickerActivityTest {
             compose.onNode(hasSetTextAction()).assertTextContains("lea")
             compose.waitUntil(20_000) {
                 compose.waitForIdle()
-                compose.onAllNodesWithText("Letter.doc").fetchSemanticsNodes().isEmpty()
+                // Compose keeps rows for reuse, and this version still lists them: what counts is what is on the screen.
+                compose.onAllNodesWithText("Letter.doc").fetchSemanticsNodes().none { row -> row.layoutInfo.isPlaced }
             }
-            compose.onNodeWithText("Lease").assertExists()
+            compose.onNodeWithText("Lease").assertIsDisplayed()
         }
     }
 

@@ -289,6 +289,11 @@ class ScreenshotTest {
             compose.waitUntil(20_000) { compose.onAllNodesWithText("Gas bill").fetchSemanticsNodes().isNotEmpty() }
             if (several) listOf("Gas bill", "Lease 2026").forEach { compose.onNodeWithText(it).performClick() }
             app.shoot("$theme-l${if (several) 1 else 0}-picker")
+            if (!several) {
+                compose.onNode(hasSetTextAction()).performTextInput("lea")
+                compose.waitForIdle()
+                app.shoot("$theme-l2-picker-search")
+            }
         }
         papers.deleteRecursively()
         val shared = (1..3).map { n ->
