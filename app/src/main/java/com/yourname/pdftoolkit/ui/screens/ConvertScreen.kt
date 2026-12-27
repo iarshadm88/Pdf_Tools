@@ -74,7 +74,8 @@ private data class ImageInfo(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConvertScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    initialImages: List<Uri> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -141,10 +142,8 @@ fun ConvertScreen(
         cropImageIndex = -1
     }
     
-    // Image picker launcher
-    val pickImagesLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
+    // One way in for picked pictures and shared ones
+    val addImages: (List<Uri>) -> Unit = { uris ->
         if (uris.isNotEmpty()) {
             val currentSize = selectedImages.size
             val newImages = uris.mapIndexedNotNull { index, uri ->
@@ -160,6 +159,8 @@ fun ConvertScreen(
             selectedImages = selectedImages + newImages
         }
     }
+    val pickImagesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addImages(it) }
+    LaunchedEffect(Unit) { if (selectedImages.isEmpty()) addImages(initialImages) }
     
     // Save file launcher (for custom location)
     val savePdfLauncher = rememberLauncherForActivityResult(

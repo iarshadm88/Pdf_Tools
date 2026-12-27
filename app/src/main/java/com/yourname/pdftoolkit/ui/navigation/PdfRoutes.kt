@@ -1,6 +1,8 @@
 package com.yourname.pdftoolkit.ui.navigation
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,10 +29,13 @@ import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.OpenFailure
 import com.yourname.pdftoolkit.data.SafUriManager
+import com.yourname.pdftoolkit.data.Share
+import com.yourname.pdftoolkit.data.SharedFiles
 import com.yourname.pdftoolkit.data.StoredDocument
 import com.yourname.pdftoolkit.ui.screens.*
 import com.yourname.pdftoolkit.ui.screens.imposition.PrintImpositionStudioScreen
 import com.yourname.pdftoolkit.ui.theme.Lightbox
+import com.yourname.pdftoolkit.util.safeLaunch
 
 private val optionalText: androidx.navigation.NavArgumentBuilder.() -> Unit = {
     type = NavType.StringType
@@ -98,8 +103,11 @@ fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
  * every tool and every share shows that name too.
  */
 @Composable
-fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, editText: Boolean = false, reopened: Boolean = false) {
+fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, editText: Boolean = false, reopened: Boolean = false, share: Share? = null) {
     val context = LocalContext.current
+    // Chosen by hand after the one that was handed over did not open.
+    var chosen by rememberSaveable(source) { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) chosen = uri.toString() }
     // Remembered across tools and rotation, so the document is only copied in once.
     var storedUri by rememberSaveable(source) { mutableStateOf<String?>(null) }
     var document by remember(source) {
@@ -108,9 +116,12 @@ fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, 
     var failure by remember(source) { mutableStateOf<OpenFailure?>(null) }
     var attempt by remember(source) { mutableIntStateOf(0) }
 
-    LaunchedEffect(source, attempt) {
+    LaunchedEffect(source, attempt, chosen) {
         if (document != null) return@LaunchedEffect
-        val result = OpenDocumentStore.importOrExplain(context, source, name, reopened || storedUri != null)
+        failure = null
+        val picked = chosen?.let(Uri::parse)
+        val result = if (picked != null) OpenDocumentStore.importOrExplain(context, picked, null)
+        else SharedFiles.document(context, source, name, reopened || storedUri != null, share)
         val imported = result.document
         failure = result.failure
         if (imported != null) {
@@ -122,7 +133,10 @@ fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, 
 
     val open = document
     when {
-        failure != null -> OpenFailedScreen(failure!!, onRetry = { failure = null; attempt++ }, onLeave)
+        failure != null -> OpenFailedScreen(
+            failure!!, onRetry = { failure = null; attempt++ },
+            onChoose = { picker.safeLaunch(OPENABLE, context) }, onLeave = onLeave
+        )
         open == null -> Box(Modifier.fillMaxSize().background(Lightbox.colors.ground), Alignment.Center) {
             CircularProgressIndicator(color = Lightbox.colors.accentLine)
         }

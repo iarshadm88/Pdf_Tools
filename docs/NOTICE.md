@@ -29,6 +29,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - opened documents are kept by `data/OpenDocumentStore.kt`
 - page colours, bookmarks, reading aloud, pinned files, sorting, and previews of what a tool will do
 - compressing to a size no longer mixes up two attempts made in the same millisecond
+- pictures and several files shared from other apps are asked about instead of ignored
 - the PDF tool screens accept the PDF that is open in the viewer
 
 Files that were modified say so at the top or are listed by

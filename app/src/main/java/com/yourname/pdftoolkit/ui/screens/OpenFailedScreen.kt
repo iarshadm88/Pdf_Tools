@@ -15,8 +15,10 @@ import com.yourname.pdftoolkit.data.OpenFailure.Reason
 
 /** Says why a document did not open, and offers what can help. */
 @Composable
-fun OpenFailedScreen(failure: OpenFailure, onRetry: () -> Unit, onLeave: () -> Unit) {
+fun OpenFailedScreen(failure: OpenFailure, onRetry: () -> Unit, onChoose: () -> Unit, onLeave: () -> Unit) {
     val context = LocalContext.current
+    // Asking again does not change these: the file has to come another way.
+    val choose = failure.reason in setOf(Reason.HIDDEN, Reason.ACCESS, Reason.GONE)
     val visits = rememberVisits()
     // Back from the settings with access allowed: go on by itself.
     LaunchedEffect(visits) { if (failure.allowHelps && DevicePdfs.hasAccess(context)) onRetry() }
@@ -40,8 +42,8 @@ fun OpenFailedScreen(failure: OpenFailure, onRetry: () -> Unit, onLeave: () -> U
                 Reason.INTERRUPTED -> R.string.viewer_open_failed_interrupted
             }
         ),
-        button = stringResource(if (failure.allowHelps) R.string.files_phone_allow else R.string.action_retry),
-        onButton = { if (failure.allowHelps) allow() else onRetry() },
+        button = stringResource(if (failure.allowHelps) R.string.files_phone_allow else if (choose) R.string.viewer_open_choose else R.string.action_retry),
+        onButton = { if (failure.allowHelps) allow() else if (choose) onChoose() else onRetry() },
         detail = stringResource(R.string.viewer_open_failed_detail, failure.detail),
         otherButton = stringResource(R.string.action_go_back),
         onOther = onLeave

@@ -123,6 +123,17 @@ object DevicePdfs {
         return found.distinctBy { it.canonicalPath }.singleOrNull()
     }
 
+    /** The PDF with one of these [names], if there is just one. The same file kept twice counts as one. */
+    suspend fun findByName(context: Context, names: List<String>, access: Boolean = hasAccess(context)): File? {
+        val wanted = names.map { it.lowercase().removeSuffix(".pdf") }.filter { it.isNotBlank() }.toSet()
+        if (wanted.isEmpty() || !access) return null
+        val found = mutableListOf<File>()
+        roots(context).forEach { root ->
+            walk(root) { currentCoroutineContextActive(); if (it.nameWithoutExtension.lowercase() in wanted) found += it }
+        }
+        return found.takeIf { files -> files.map { it.length() }.distinct().size == 1 }?.first()
+    }
+
     private fun roots(context: Context): List<File> {
         @Suppress("DEPRECATION")
         val main = Environment.getExternalStorageDirectory()

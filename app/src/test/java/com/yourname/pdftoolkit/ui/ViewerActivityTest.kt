@@ -294,13 +294,74 @@ class ViewerActivityTest {
         }
     }
 
+    // What other apps share
+
+    private fun picture(name: String): Uri = File(context.filesDir, name).let { file ->
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+        Uri.fromFile(file)
+    }
+
+    private fun share(type: String, vararg files: Uri): ActivityScenario<ViewerActivity> = ActivityScenario.launch(
+        (if (files.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, files[0])
+        else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files.toList())))
+            .setClass(context, ViewerActivity::class.java).setType(type)
+    )
+
+    @Test
+    fun `shared pictures become a PDF, and back returns to the choice and then leaves`() {
+        share("image/jpeg", picture("Beach.jpg"), picture("Boat.jpg")).use {
+            waitFor(context.getString(R.string.shared_make_pdf))
+            compose.onNodeWithText(context.resources.getQuantityString(R.plurals.convert_pictures, 2, 2)).assertExists()
+            compose.onNodeWithText(context.getString(R.string.shared_read_text)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.shared_make_pdf)).performClick()
+            compose.waitUntil(20_000) { compose.onAllNodesWithText("Beach.jpg", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithContentDescription("Beach.jpg", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            it.back()
+            waitFor(context.getString(R.string.shared_make_pdf))
+            assertFalse(it.isLeaving())
+            it.back()
+            assertTrue(it.isLeaving())
+        }
+    }
+
+    @Test
+    fun `one shared picture opens every tool that takes pictures`() {
+        share("image/*", picture("Beach.jpg")).use {
+            for (use in listOf(R.string.shared_read_text, R.string.shared_compress, R.string.shared_resize, R.string.shared_convert, R.string.shared_clean)) {
+                waitFor(context.getString(use))
+                compose.onNodeWithText(context.getString(use)).performScrollTo().performClick()
+                compose.waitForIdle()
+                compose.onNodeWithText(context.getString(R.string.shared_make_pdf)).assertDoesNotExist()
+                it.back()
+            }
+        }
+    }
+
+    @Test
+    fun `several shared PDFs can be joined, or opened one by one`() {
+        share("application/pdf", pdf("First.pdf"), pdf("Second.pdf", pages = 2)).use {
+            waitFor(context.getString(R.string.shared_join))
+            compose.onNodeWithText("Second.pdf").performClick()
+            waitFor(context.getString(R.string.viewer_annotate))
+            it.back()
+            waitFor(context.getString(R.string.shared_join))
+            compose.onNodeWithText(context.getString(R.string.shared_join)).performClick()
+            waitFor("First.pdf")
+            waitFor("Second.pdf")
+            compose.onNodeWithText(context.getString(R.string.shared_title)).assertDoesNotExist()
+        }
+    }
+
     // The launch settings that put the sending app, not our home, underneath
 
     @Test
     fun `other apps reach the viewer and never the home activity`() {
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://chat/1"), "application/pdf")
-        val send = Intent(Intent.ACTION_SEND).setType("application/pdf")
-        for (intent in listOf(view, send)) {
+        val shares = listOf("application/pdf", "image/jpeg", "image/*", "application/msword").flatMap {
+            listOf(Intent(Intent.ACTION_SEND).setType(it), Intent(Intent.ACTION_SEND_MULTIPLE).setType(it))
+        } + Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+        for (intent in shares + view) {
             val names = context.packageManager
                 .queryIntentActivities(intent.setPackage(context.packageName), PackageManager.MATCH_DEFAULT_ONLY)
                 .map { it.activityInfo.name }.distinct()

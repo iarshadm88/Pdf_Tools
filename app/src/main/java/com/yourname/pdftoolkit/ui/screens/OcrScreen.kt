@@ -247,6 +247,7 @@ data class OcrUiState(
 fun OcrScreen(
     onNavigateBack: () -> Unit,
     initialUri: android.net.Uri? = null,
+    initialPicture: Pair<android.net.Uri, String>? = null,
     viewModel: OcrViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -273,6 +274,9 @@ fun OcrScreen(
             } ?: "Selected PDF"
             viewModel.setSourcePdf(it, name)
         }
+    }
+    LaunchedEffect(initialPicture) {
+        if (initialPicture != null && state.sourceUri == null) viewModel.setSourceImage(initialPicture.first, initialPicture.second)
     }
     LaunchedEffect(initialUri) {
         if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)

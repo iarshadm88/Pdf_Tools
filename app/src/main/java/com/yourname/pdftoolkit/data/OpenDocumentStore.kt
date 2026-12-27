@@ -143,6 +143,13 @@ object OpenDocumentStore {
         File(File(context.cacheDir, SHARED_DIR), System.nanoTime().toString()).apply { mkdirs() }
             .let { File(it, safeFileName(fileName)) }
 
+    /** The same for a picture that came in. */
+    fun newPictureFile(context: Context, fileName: String): File =
+        File(File(context.cacheDir, SHARED_DIR), System.nanoTime().toString()).apply { mkdirs() }.let {
+            val extension = fileName.substringAfterLast('.').filter(Char::isLetterOrDigit).lowercase().ifEmpty { "jpg" }
+            File(it, safeFileName(fileName.substringBeforeLast('.')).removeSuffix(".pdf") + "." + extension)
+        }
+
     fun acquire(key: String) = synchronized(leases) {
         leases[key] = (leases[key] ?: 0) + 1
     }
@@ -180,7 +187,7 @@ object OpenDocumentStore {
         }
     }
 
-    private suspend fun open(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
+    internal suspend fun open(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
         "file" -> uri.path?.let { File(it).inputStream() }
         else -> try {
             context.contentResolver.openInputStream(uri)

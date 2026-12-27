@@ -280,6 +280,24 @@ class ScreenshotTest {
             }
         }
         context.getSharedPreferences("pdf_viewer_prefs", android.content.Context.MODE_PRIVATE).edit().remove("page_tint").commit()
+        val shared = (1..3).map { n ->
+            File(context.filesDir, "Photo $n.jpg").also { file ->
+                val bitmap = android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.rgb(60 * n, 140, 220 - 40 * n))
+                file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+            }.let(Uri::fromFile)
+        }
+        for ((n, files) in listOf(shared, listOf(pdf(), shared[0])).withIndex()) ActivityScenario.launch<ViewerActivity>(
+            Intent(Intent.ACTION_SEND_MULTIPLE).setClass(context, ViewerActivity::class.java).setType("*/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
+        ).use { app ->
+            waitFor(if (n == 0) R.string.shared_make_pdf else R.string.shared_join)
+            app.shoot("$theme-k$n-shared")
+            compose.onNodeWithText(context.getString(if (n == 0) R.string.shared_make_pdf else R.string.shared_join)).performClick()
+            compose.waitForIdle()
+            Thread.sleep(1500)
+            app.shoot("$theme-k$n-shared-tool")
+        }
         listOf("content://some.explorer.files/storage/emulated/0/Download/Lease.pdf", "content://some.explorer.files/12").forEachIndexed { n, address ->
             val refused = Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java)
                 .setDataAndType(Uri.parse(address), "application/pdf")
@@ -287,7 +305,7 @@ class ScreenshotTest {
                 .registerInputStreamSupplier(Uri.parse(address)) { throw SecurityException("no grant") }
             ActivityScenario.launch<ViewerActivity>(refused).use { app ->
                 waitFor(R.string.viewer_open_failed_title)
-                compose.onNodeWithText(context.getString(if (n == 0) R.string.files_phone_allow else R.string.action_retry)).assertExists()
+                compose.onNodeWithText(context.getString(if (n == 0) R.string.files_phone_allow else R.string.viewer_open_choose)).assertExists()
                 app.shoot("$theme-i$n-refused")
             }
         }

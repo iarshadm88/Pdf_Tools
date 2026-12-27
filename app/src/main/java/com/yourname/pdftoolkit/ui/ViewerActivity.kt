@@ -11,13 +11,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.IntentCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.Share
+import com.yourname.pdftoolkit.data.SharedKind
 import com.yourname.pdftoolkit.ui.navigation.DocumentRoute
+import com.yourname.pdftoolkit.ui.navigation.SharedRoute
 import com.yourname.pdftoolkit.ui.navigation.pdfToolScreens
 import com.yourname.pdftoolkit.ui.navigation.pdfViewer
 import com.yourname.pdftoolkit.ui.screens.ViewerMessage
@@ -25,7 +27,8 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 import com.yourname.pdftoolkit.ui.theme.PDFToolkitTheme
 
 /**
- * Shows a document that another app opened with, or shared to, Folix.
+ * Shows a document that another app opened with, or shared to, Folix. For pictures, or several
+ * files at once, it asks what to do with them.
  *
  * It lives in its own task, apart from [MainActivity]: each document gets one, and finishing
  * it uncovers the app the person came from. Folix's home is never underneath, whether
@@ -36,7 +39,9 @@ class ViewerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val source = documentFrom(intent)
+        val share = Share.of(intent, referrer)
+        val source = share.sources.firstOrNull()
+        val several = share.sources.size > 1 || source != null && share.kindOf(this, source) == SharedKind.PICTURE
         val name = source?.let { nameFor(it, intent) }
         val reopened = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         setContent {
@@ -48,6 +53,8 @@ class ViewerActivity : AppCompatActivity() {
                         stringResource(R.string.action_go_back),
                         ::finish
                     )
+                } else if (several) {
+                    SharedRoute(share, ::finish)
                 } else {
                     val navController = rememberNavController()
                     NavHost(
@@ -55,7 +62,7 @@ class ViewerActivity : AppCompatActivity() {
                         modifier = Modifier.fillMaxSize().background(Lightbox.colors.ground)
                     ) {
                         // With nothing above it, the back gesture finishes the activity, like the arrow.
-                        composable(START) { DocumentRoute(source, name, navController, onLeave = ::finish, reopened = reopened) }
+                        composable(START) { DocumentRoute(source, name, navController, onLeave = ::finish, reopened = reopened, share = share) }
                         pdfToolScreens(navController)
                         pdfViewer(navController)
                     }
@@ -84,11 +91,5 @@ class ViewerActivity : AppCompatActivity() {
         private const val START = "external_document"
         private const val WORD_NEW = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         private const val WORD_OLD = "application/msword"
-
-        internal fun documentFrom(intent: Intent?): Uri? = when (intent?.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            else -> null
-        }
     }
 }

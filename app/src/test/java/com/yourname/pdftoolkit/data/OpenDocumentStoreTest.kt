@@ -72,6 +72,35 @@ class OpenDocumentStoreTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun `a shared PDF out of reach is found by the name the sender gives`() {
+        val folder = File(android.os.Environment.getExternalStorageDirectory(), "Papers").apply { mkdirs() }
+        File(folder, "Gas bill.pdf").writeText("%PDF-1.4 gas")
+        assertEquals("Gas bill.pdf", runBlocking { DevicePdfs.findByName(context, listOf("gas bill"), access = true) }?.name)
+        assertNull(runBlocking { DevicePdfs.findByName(context, listOf("Water bill.pdf"), access = true) })
+        // Two different files with that name: better to ask than to guess.
+        File(folder, "old").mkdirs()
+        File(folder, "old/Gas bill.pdf").writeText("%PDF-1.4 another gas bill")
+        assertNull(runBlocking { DevicePdfs.findByName(context, listOf("Gas bill.pdf"), access = true) })
+        folder.deleteRecursively()
+    }
+
+    @Test
+    fun `a share is read whichever way the sender fills it in`() {
+        val uri = Uri.parse("content://some.files/t/abc")
+        val list = arrayListOf(uri, Uri.parse("content://some.files/t/def"))
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf")
+        assertEquals(listOf(uri), Share.of(android.content.Intent(send).putExtra(android.content.Intent.EXTRA_STREAM, uri)).sources)
+        assertEquals(list, Share.of(android.content.Intent(send).putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, list)).sources)
+        val clip = android.content.Intent(send).putExtra(android.content.Intent.EXTRA_SUBJECT, "Lease.pdf")
+        clip.clipData = android.content.ClipData.newRawUri("files", uri)
+        assertEquals(listOf(uri), Share.of(clip).sources)
+        assertTrue("Lease.pdf" in Share.of(clip).names)
+        assertTrue(Share.of(send).sources.isEmpty())
+        assertEquals(SharedKind.PDF, Share.of(clip).kindOf(context, uri))
+    }
+
+    @Test
     fun `a document Android brings back uses the last copy, a new one does not`() {
         val uri = Uri.parse("content://some.files/2")
         sender(uri, content = "%PDF-1.4 lease")

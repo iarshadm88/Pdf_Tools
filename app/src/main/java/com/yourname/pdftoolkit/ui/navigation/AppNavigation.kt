@@ -121,7 +121,7 @@ internal fun navigateToDocViewer(
 }
 
 private val MAIN_ROUTES = listOf(Screen.Start.route, Screen.Files.route, Screen.Tools.route)
-private val OPENABLE = arrayOf(
+internal val OPENABLE = arrayOf(
     "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword"
 )
 

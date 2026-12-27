@@ -771,10 +771,10 @@ Saved to: %1$s</string>
     <string name="viewer_color_white">White</string>
     <string name="viewer_open_failed_title">This file did not open</string>
     <string name="viewer_open_failed_nothing">The other app did not say which file to open. Go back and open it again.</string>
-    <string name="viewer_open_failed_access">The other app did not give Folix permission to read it. Go back and open it again.</string>
+    <string name="viewer_open_failed_access">The other app did not give Folix permission to read it. Choose the file yourself and it will open.</string>
     <string name="viewer_open_failed_allow">It is in your phone\'s storage, where Folix may not read yet. Allow access, then come back here.</string>
-    <string name="viewer_open_failed_hidden">Android does not let Folix reach the app that sent it. Share the file to Folix instead, or find it in Files under On this phone.</string>
-    <string name="viewer_open_failed_gone">The other app says where it is, but there is no file there. It may have been moved or deleted.</string>
+    <string name="viewer_open_failed_hidden">Android does not let Folix reach the app that sent it. Choose the file yourself and it will open.</string>
+    <string name="viewer_open_failed_gone">The other app says where it is, but there is no file there. It may have been moved or deleted. You can look for it yourself.</string>
     <string name="viewer_open_failed_empty">The other app sent an empty file. If it is stored online, download it first.</string>
     <string name="viewer_open_failed_full">Folix works on a copy, and your phone has no space left for it. Free some space and try again.</string>
     <string name="viewer_open_failed_interrupted">The file stopped coming before it was complete. If it is stored online, check the connection or download it first.</string>
@@ -1066,4 +1066,21 @@ Saved to: %1$s</string>
     <string name="about_private_text">Folix has no permission to use the internet. It cannot send your files anywhere, and it changes a copy, never the original.</string>
     <string name="about_thanks">Built on</string>
     <string name="about_thanks_text">PDF Toolkit by Karna14314 and its contributors, used and changed under the Apache License 2.0.</string>
+    <string name="viewer_open_choose">Choose the file</string>
+    <string name="shared_title">What next?</string>
+    <string name="shared_arriving">Bringing in the files: %1$d of %2$d</string>
+    <string name="shared_make_pdf">Make a PDF</string>
+    <string name="shared_join">Join into one PDF</string>
+    <string name="shared_or">Or keep them as pictures</string>
+    <string name="shared_files">Tap a file to open it</string>
+    <string name="shared_read_text">Get the text out of it</string>
+    <string name="shared_compress">Make the file smaller</string>
+    <string name="shared_resize">Change the size</string>
+    <string name="shared_convert">Change the format</string>
+    <string name="shared_clean">Remove hidden details, like the place</string>
+    <string name="shared_no_word">Word files are left out when joining. Open one to turn it into a PDF first.</string>
+    <plurals name="shared_missing">
+        <item quantity="one">%1$d file did not arrive.</item>
+        <item quantity="other">%1$d files did not arrive.</item>
+    </plurals>
 </resources>

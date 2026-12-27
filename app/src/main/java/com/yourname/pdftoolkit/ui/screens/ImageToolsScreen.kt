@@ -59,7 +59,8 @@ enum class ImageOperation(val title: String, val description: String) {
 @Composable
 fun ImageToolsScreen(
     initialOperation: String = "resize",
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    initialImages: List<Uri> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -73,7 +74,7 @@ fun ImageToolsScreen(
     }
     
     // State
-    var selectedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedImages by remember { mutableStateOf(initialImages) }
     var selectedOperation by rememberSaveable { mutableStateOf(startOperation) }
     var isProcessing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
