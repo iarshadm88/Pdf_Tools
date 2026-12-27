@@ -60,7 +60,12 @@ class ScreenshotTest {
         assumeTrue(folder != null)
         TestFiles.resetFileProvider()
         PDFBoxResourceLoader.init(context)
+        // These screens are drawn without a graphics chip, where pictures kept on that chip come out black.
+        coil.Coil.setImageLoader(coil.ImageLoader.Builder(context).allowHardware(false).build())
     }
+
+    @org.junit.After
+    fun tearDown() = coil.Coil.reset()
 
     private fun pdf(): Uri = File(context.filesDir, "Riverside survey.pdf").let { file ->
         PDDocument().use { document ->
@@ -306,6 +311,12 @@ class ScreenshotTest {
         TestFiles.gallery((0 until 14).map { n ->
             TestFiles.picture(File(papers, listOf("Camera", "WhatsApp Images", "Screenshots")[n % 3] + "/Photo $n.jpg"), android.graphics.Color.HSVToColor(floatArrayOf(n * 25f, 0.5f, 0.8f)))
         })
+        TestFiles.Gallery.files[3].let { file ->
+            fun Bitmap?.about() = this?.run { "$config " + Integer.toHexString(if (config == Bitmap.Config.HARDWARE) 0 else getPixel(width / 2, height / 2)) }
+            val uri = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, 3)
+            println("PIXELS file ${android.graphics.BitmapFactory.decodeFile(file.path).about()}, small " +
+                runCatching { context.contentResolver.loadThumbnail(uri, android.util.Size(320, 320), null).about() })
+        }
         for (types in listOf(arrayOf("image/*"), arrayOf("application/pdf", "image/*"))) ActivityScenario.launch<com.yourname.pdftoolkit.ui.picker.PickerActivity>(
             com.yourname.pdftoolkit.ui.picker.PickerActivity.intent(context, types, true)
         ).use { app ->
