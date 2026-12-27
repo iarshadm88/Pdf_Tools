@@ -44,6 +44,8 @@ class MainActivityTest {
     fun setUp() {
         TestFiles.resetFileProvider()
         PDFBoxResourceLoader.init(context)
+        // The database stays open from one test to the next.
+        runBlocking { SafUriManager.clearAllRecentFiles(context) }
     }
 
     private fun text(id: Int) = context.getString(id)
