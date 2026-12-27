@@ -240,8 +240,11 @@ class PdfWatermarker {
                 // Apply rotation
                 val radians = Math.toRadians(textConfig.rotation.toDouble())
                 val rotationMatrix = Matrix()
-                rotationMatrix.translate(x, y)
+                // Turned around its middle, so that it stays where it was put. Letters stand on the
+                // line, and capitals are about 0.7 of the size high.
+                rotationMatrix.translate(x + textWidth / 2, y + textHeight / 2)
                 rotationMatrix.rotate(radians)
+                rotationMatrix.translate(-textWidth / 2, -textHeight * 0.35f)
                 contentStream.setTextMatrix(rotationMatrix)
                 
                 contentStream.showText(textConfig.content)
@@ -331,20 +334,34 @@ class PdfWatermarker {
                 while (y < pageHeight) {
                     var x = 0f
                     while (x < pageWidth) {
-                        contentStream.drawImage(pdImage, x, y, imgWidth, imgHeight)
+                        contentStream.drawTurned(pdImage, x, y, imageConfig)
                         x += spacingX
                     }
                     y += spacingY
                 }
             } else {
                 val (x, y) = calculatePosition(position, pageWidth, pageHeight, imgWidth, imgHeight)
-                contentStream.drawImage(pdImage, x, y, imgWidth, imgHeight)
+                contentStream.drawTurned(pdImage, x, y, imageConfig)
             }
         } finally {
             contentStream.close()
         }
     }
     
+    /** A picture turned around its middle, the same way as text. */
+    private fun PDPageContentStream.drawTurned(
+        image: com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject, x: Float, y: Float, config: WatermarkType.Image
+    ) {
+        val matrix = Matrix()
+        matrix.translate(x + config.width / 2, y + config.height / 2)
+        matrix.rotate(Math.toRadians(config.rotation.toDouble()))
+        matrix.translate(-config.width / 2, -config.height / 2)
+        saveGraphicsState()
+        transform(matrix)
+        drawImage(image, 0f, 0f, config.width, config.height)
+        restoreGraphicsState()
+    }
+
     /**
      * Calculate position coordinates based on position enum.
      */

@@ -261,13 +261,16 @@ fun WatermarkScreen(
     }
     
     val source = state.sourceUri
+    // Apart from the rest: this compiler takes the "no file" of one argument for granted in the next ones.
+    val shownSource = state.sourceUri
+    val preview: (@Composable (Modifier) -> Unit)? = if (shownSource == null) null else ({ place ->
+        ToolPreview(shownSource, if (state.isReady) state.config() else null, place) { input, output ->
+            state.isReady && PdfWatermarker().addWatermark(context, input, Uri.fromFile(output), state.config()).success
+        }
+    })
     ToolPage(
         stringResource(R.string.tool_add_watermark), onNavigateBack,
-        preview = if (source == null) null else ({ place ->
-            ToolPreview(source, if (state.isReady) state.config() else null, place) { input, output ->
-                state.isReady && PdfWatermarker().addWatermark(context, input, Uri.fromFile(output), state.config()).success
-            }
-        }),
+        preview = preview,
         bottom = {
             if (state.isProcessing) OperationProgress(state.progress / 100f, stringResource(R.string.watermark_working))
             else if (source == null) MainButton(

@@ -213,14 +213,17 @@ fun PageNumberScreen(
         pageCount = file?.let { PagePreviews.load(context, it.uri)?.pageCount } ?: 0
         startPage = startPage.coerceIn(1, pageCount.coerceAtLeast(1))
     }
+    // Apart from the rest: this compiler takes the "no file" of one argument for granted in the next ones.
+    val shownFile = selectedFile
+    val preview: (@Composable (Modifier) -> Unit)? = if (shownFile == null || pageCount == 0) null else ({ place ->
+        val options = PageNumberOptions(position, format, fontSize, startPage = startPage, standsFor = startPage to pageCount)
+        ToolPreview(shownFile.uri, options, place, page = startPage - 1) { input, output ->
+            output.outputStream().use { pageNumberer.addPageNumbers(context, input, it, options) }.isSuccess
+        }
+    })
     ToolPage(
         stringResource(R.string.pagenum_title), onNavigateBack,
-        preview = if (file == null || pageCount == 0) null else ({ place ->
-            val options = PageNumberOptions(position, format, fontSize, startPage = startPage, standsFor = startPage to pageCount)
-            ToolPreview(file.uri, options, place, page = startPage - 1) { input, output ->
-                output.outputStream().use { pageNumberer.addPageNumbers(context, input, it, options) }.isSuccess
-            }
-        }),
+        preview = preview,
         bottom = {
             if (isProcessing) OperationProgress(progress, stringResource(R.string.pagenum_working))
             else if (file == null) MainButton(

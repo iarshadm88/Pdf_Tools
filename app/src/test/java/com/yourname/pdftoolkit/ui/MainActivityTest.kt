@@ -153,7 +153,9 @@ class MainActivityTest {
             // With few files left, taking one off makes the list shorter
             runBlocking { SafUriManager.loadRecentFiles(context).drop(3).forEach { file -> SafUriManager.removeRecentFile(context, file.uriString) } }
             choose("File 10", R.string.home_take_off)
+            assertEquals(listOf("File 9.pdf"), shown())
             choose("File 9", R.string.home_take_off)
+            assertEquals(emptyList<String>(), shown())
             waitFor(text(R.string.home_welcome))
         }
     }

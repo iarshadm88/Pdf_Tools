@@ -173,9 +173,13 @@ fun CropPdfScreen(
     }
 
     val chosen = selectedFile
+    // Apart from the rest: this compiler takes the "no file" of one argument for granted in the next ones.
+    val shownFile = selectedFile
+    val preview: (@Composable (Modifier) -> Unit)? =
+        if (shownFile == null) null else ({ place -> CropPreview(shownFile.uri, margins, { margins = it }, place) })
     ToolPage(
         stringResource(R.string.tool_crop_pdf), onNavigateBack,
-        preview = if (chosen == null) null else ({ place -> CropPreview(chosen.uri, margins, { margins = it }, place) }),
+        preview = preview,
         bottom = {
             if (isProcessing) OperationProgress(progress, stringResource(R.string.crop_working))
             else if (chosen == null) MainButton(
