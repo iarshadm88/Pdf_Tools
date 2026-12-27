@@ -258,6 +258,17 @@ class ScreenshotTest {
             app.shoot("$theme-f-merge")
         }
         scan(theme)
+        listOf("content://some.explorer.files/storage/emulated/0/Download/Lease.pdf", "content://some.explorer.files/12").forEachIndexed { n, address ->
+            val refused = Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java)
+                .setDataAndType(Uri.parse(address), "application/pdf")
+            org.robolectric.Shadows.shadowOf(context.contentResolver)
+                .registerInputStreamSupplier(Uri.parse(address)) { throw SecurityException("no grant") }
+            ActivityScenario.launch<ViewerActivity>(refused).use { app ->
+                waitFor(R.string.viewer_open_failed_title)
+                compose.onNodeWithText(context.getString(if (n == 0) R.string.files_phone_allow else R.string.action_retry)).assertExists()
+                app.shoot("$theme-i$n-refused")
+            }
+        }
         ActivityScenario.launch(MainActivity::class.java).use { app ->
             val made = OutputFolderManager.createOutputStream(context, "Riverside survey.pdf")!!
             made.outputStream.use { out -> context.contentResolver.openInputStream(pdf())!!.use { it.copyTo(out) } }

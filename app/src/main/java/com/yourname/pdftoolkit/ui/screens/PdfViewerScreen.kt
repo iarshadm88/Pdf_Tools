@@ -883,14 +883,19 @@ private fun Scoped(content: @Composable () -> Unit) = content()
 
 /** A full-screen explanation with one way on. */
 @Composable
-fun ViewerMessage(title: String, text: String, button: String, onButton: () -> Unit) {
+fun ViewerMessage(
+    title: String, text: String, button: String, onButton: () -> Unit,
+    detail: String? = null, otherButton: String? = null, onOther: () -> Unit = {}
+) {
     Column(
         Modifier.fillMaxSize().background(Lightbox.colors.ground).systemBarsPadding().padding(28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {
         Text(title, style = MaterialTheme.typography.headlineLarge, color = Lightbox.colors.ink)
         Text(text, style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
         Spacer(Modifier.height(8.dp))
         MainButton(button, onButton, Modifier.widthIn(max = 420.dp))
+        if (otherButton != null) QuietButton(otherButton, onOther, Modifier.widthIn(max = 420.dp).fillMaxWidth())
     }
 }

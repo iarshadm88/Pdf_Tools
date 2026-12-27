@@ -44,13 +44,27 @@ object OpenDocumentStore {
 
     /** Copies [source] in, or returns the existing copy when it is already here. */
     suspend fun import(context: Context, source: Uri, displayName: String?): StoredDocument? =
+        importOrExplain(context, source, displayName).document
+
+    /**
+     * The same, with the reason when it does not work.
+     *
+     * @param reopened Android brought the document back, from the list of recent apps for example.
+     * The other app's permission has often ended by then, so the copy from last time is used.
+     */
+    suspend fun importOrExplain(context: Context, source: Uri, displayName: String?, reopened: Boolean = false): Imported =
         withContext(Dispatchers.IO) {
-            find(context, source)?.let { return@withContext it }
+            find(context, source)?.let { return@withContext Imported(it, null) }
             val root = root(context).apply { mkdirs() }
-            val incoming = File.createTempFile("incoming_", ".tmp", root)
+            var incoming: File? = null
+            fun failed(error: Exception?): Imported {
+                val kept = if (reopened) lastCopy(context, source) else null
+                return if (kept != null) Imported(kept, null) else Imported(null, OpenFailure.of(context, source, error))
+            }
             try {
+                incoming = File.createTempFile("incoming_", ".tmp", root)
                 val digest = MessageDigest.getInstance("SHA-256")
-                val input = open(context, source) ?: return@withContext null
+                val input = open(context, source) ?: throw java.io.FileNotFoundException("Nothing was sent")
                 input.use { stream ->
                     incoming.outputStream().use { out ->
                         val buffer = ByteArray(64 * 1024)
@@ -63,7 +77,7 @@ object OpenDocumentStore {
                         }
                     }
                 }
-                if (incoming.length() == 0L) return@withContext null
+                if (incoming.length() == 0L) return@withContext failed(null)
                 val key = digest.digest().take(16).joinToString("") { "%02x".format(it) }
                 val name = safeFileName(displayName ?: queryName(context, source) ?: "document.pdf")
                 val dir = File(root, key).apply { mkdirs() }
@@ -73,16 +87,33 @@ object OpenDocumentStore {
                     if (!incoming.renameTo(target)) incoming.copyTo(target, overwrite = true)
                 }
                 target.setLastModified(System.currentTimeMillis())
-                describe(context, key, target)
+                val document = describe(context, key, target)
+                rememberCopy(context, source, document)
+                Imported(document, null)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Could not copy the document", e)
-                null
+                failed(e)
             } finally {
-                incoming.delete()
+                incoming?.delete()
             }
         }
+
+    private fun copies(context: Context) = context.getSharedPreferences("opened_copies", Context.MODE_PRIVATE)
+
+    /** The address is only kept as a fingerprint. */
+    private fun fingerprint(source: Uri) = MessageDigest.getInstance("SHA-256")
+        .digest(source.toString().toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+    private fun rememberCopy(context: Context, source: Uri, document: StoredDocument) {
+        val copies = copies(context)
+        val gone = copies.all.filterValues { it !is String || find(context, Uri.parse(it)) == null }.keys
+        copies.edit().apply { gone.forEach(::remove) }.putString(fingerprint(source), document.uri.toString()).apply()
+    }
+
+    private fun lastCopy(context: Context, source: Uri): StoredDocument? =
+        copies(context).getString(fingerprint(source), null)?.let { find(context, Uri.parse(it)) }
 
     /** The stored document behind one of our own URIs, or null if it is not ours or is gone. */
     fun find(context: Context, uri: Uri): StoredDocument? {
@@ -151,7 +182,12 @@ object OpenDocumentStore {
 
     private fun open(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
         "file" -> uri.path?.let { File(it).inputStream() }
-        else -> context.contentResolver.openInputStream(uri)
+        else -> try {
+            context.contentResolver.openInputStream(uri)
+        } catch (e: Exception) {
+            // Some file managers name the file but forget the permission. With access to files that is enough.
+            placeOnPhone(uri)?.takeIf { it.isFile && it.canRead() }?.inputStream() ?: throw e
+        }
     }
 
     fun queryName(context: Context, uri: Uri): String? = try {

@@ -8,6 +8,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +25,7 @@ import androidx.navigation.navArgument
 import com.yourname.pdftoolkit.BuildConfig
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.OpenDocumentStore
+import com.yourname.pdftoolkit.data.OpenFailure
 import com.yourname.pdftoolkit.data.SafUriManager
 import com.yourname.pdftoolkit.data.StoredDocument
 import com.yourname.pdftoolkit.ui.screens.*
@@ -96,21 +98,22 @@ fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
  * every tool and every share shows that name too.
  */
 @Composable
-fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, editText: Boolean = false) {
+fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, editText: Boolean = false, reopened: Boolean = false) {
     val context = LocalContext.current
     // Remembered across tools and rotation, so the document is only copied in once.
     var storedUri by rememberSaveable(source) { mutableStateOf<String?>(null) }
     var document by remember(source) {
         mutableStateOf<StoredDocument?>(storedUri?.let { OpenDocumentStore.find(context, Uri.parse(it)) })
     }
-    var failed by remember(source) { mutableStateOf(false) }
+    var failure by remember(source) { mutableStateOf<OpenFailure?>(null) }
+    var attempt by remember(source) { mutableIntStateOf(0) }
 
-    LaunchedEffect(source) {
+    LaunchedEffect(source, attempt) {
         if (document != null) return@LaunchedEffect
-        val imported = OpenDocumentStore.import(context, source, name)
-        if (imported == null) {
-            failed = true
-        } else {
+        val result = OpenDocumentStore.importOrExplain(context, source, name, reopened || storedUri != null)
+        val imported = result.document
+        failure = result.failure
+        if (imported != null) {
             storedUri = imported.uri.toString()
             document = imported
             SafUriManager.addRecentFile(context, imported.uri, customName = imported.file.name)
@@ -119,12 +122,7 @@ fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, 
 
     val open = document
     when {
-        failed -> ViewerMessage(
-            stringResource(R.string.viewer_open_failed_title),
-            stringResource(R.string.viewer_open_failed_access),
-            stringResource(R.string.action_go_back),
-            onLeave
-        )
+        failure != null -> OpenFailedScreen(failure!!, onRetry = { failure = null; attempt++ }, onLeave)
         open == null -> Box(Modifier.fillMaxSize().background(Lightbox.colors.ground), Alignment.Center) {
             CircularProgressIndicator(color = Lightbox.colors.accentLine)
         }

@@ -38,12 +38,13 @@ class ViewerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val source = documentFrom(intent)
         val name = source?.let { nameFor(it, intent) }
+        val reopened = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         setContent {
             PDFToolkitTheme {
                 if (source == null) {
                     ViewerMessage(
                         stringResource(R.string.viewer_open_failed_title),
-                        stringResource(R.string.viewer_open_failed_access),
+                        stringResource(R.string.viewer_open_failed_nothing),
                         stringResource(R.string.action_go_back),
                         ::finish
                     )
@@ -54,7 +55,7 @@ class ViewerActivity : AppCompatActivity() {
                         modifier = Modifier.fillMaxSize().background(Lightbox.colors.ground)
                     ) {
                         // With nothing above it, the back gesture finishes the activity, like the arrow.
-                        composable(START) { DocumentRoute(source, name, navController, onLeave = ::finish) }
+                        composable(START) { DocumentRoute(source, name, navController, onLeave = ::finish, reopened = reopened) }
                         pdfToolScreens(navController)
                         pdfViewer(navController)
                     }

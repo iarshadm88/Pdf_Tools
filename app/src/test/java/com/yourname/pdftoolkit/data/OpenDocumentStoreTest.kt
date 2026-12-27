@@ -43,6 +43,49 @@ class OpenDocumentStoreTest {
         assertEquals(first.file, OpenDocumentStore.find(context, first.uri)!!.file)
     }
 
+    private fun explain(uri: Uri, reopened: Boolean = false) =
+        runBlocking { OpenDocumentStore.importOrExplain(context, uri, "Lease.pdf", reopened) }
+
+    /** Another app whose files come with [error], or with [content]. */
+    private fun sender(uri: Uri, content: String = "", error: Exception? = null) =
+        org.robolectric.Shadows.shadowOf(context.contentResolver).registerInputStreamSupplier(uri) {
+            error?.let { throw it }
+            content.byteInputStream()
+        }
+
+    @Test
+    fun `a file that does not open says why`() {
+        val uri = Uri.parse("content://some.files/1")
+        sender(uri, error = SecurityException("no grant"))
+        val refused = explain(uri).failure!!
+        assertEquals(OpenFailure.Reason.ACCESS, refused.reason)
+        assertEquals("some.files, SecurityException", refused.detail)
+        assertFalse(refused.allowHelps)
+        sender(uri, content = "")
+        assertEquals(OpenFailure.Reason.EMPTY, explain(uri).failure!!.reason)
+        sender(uri, error = java.io.FileNotFoundException("x"))
+        assertEquals(OpenFailure.Reason.GONE, explain(uri).failure!!.reason)
+        sender(uri, error = java.io.IOException("reset"))
+        assertEquals(OpenFailure.Reason.INTERRUPTED, explain(uri).failure!!.reason)
+    }
+
+    @Test
+    fun `a document Android brings back uses the last copy, a new one does not`() {
+        val uri = Uri.parse("content://some.files/2")
+        sender(uri, content = "%PDF-1.4 lease")
+        val first = explain(uri).document!!
+        sender(uri, error = SecurityException("the grant ended"))
+        assertEquals(first.file, explain(uri, reopened = true).document!!.file)
+        assertNull(explain(uri).document)
+    }
+
+    @Test
+    fun `only files in shared storage are read by their place`() {
+        assertEquals("/storage/emulated/0/Download/a b.pdf", placeOnPhone(Uri.parse("content://some.files/x/storage/emulated/0/Download/a%20b.pdf"))!!.path)
+        assertNull(placeOnPhone(Uri.parse("content://some.files/storage/../data/data/app/secret.pdf")))
+        assertNull(placeOnPhone(Uri.parse("content://some.files/42")))
+    }
+
     @Test
     fun `a document in use is never deleted, by any cleaner`() {
         val document = import("Lease.pdf")
