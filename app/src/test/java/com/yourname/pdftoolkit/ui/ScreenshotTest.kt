@@ -125,8 +125,16 @@ class ScreenshotTest {
 
     private fun tap(text: Int) = compose.onAllNodesWithText(context.getString(text)).onLast().performClick()
 
-    private fun waitFor(text: Int) = compose.waitUntil(20_000) {
-        compose.onAllNodesWithText(context.getString(text)).fetchSemanticsNodes().isNotEmpty()
+    private fun waitFor(text: Int) = try {
+        compose.waitUntil(20_000) { compose.onAllNodesWithText(context.getString(text)).fetchSemanticsNodes().isNotEmpty() }
+    } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+        // What it was busy with instead.
+        val memory = Runtime.getRuntime().run { "${(totalMemory() - freeMemory()) shr 20} of ${maxMemory() shr 20} MB" }
+        val threads = Thread.getAllStackTraces().filter { (thread, _) -> "Dispatcher" in thread.name || "main" in thread.name.lowercase() }
+            .filterValues { stack -> stack.none { "CoroutineScheduler" in it.className && "park" in it.methodName } }
+        throw AssertionError("Waited for \"${context.getString(text)}\", $memory\n" + threads.entries.joinToString("\n") { (thread, stack) ->
+            "${thread.name} ${thread.state}\n" + stack.take(14).joinToString("\n") { "    $it" }
+        }, e)
     }
 
     private fun walk(theme: String) {
