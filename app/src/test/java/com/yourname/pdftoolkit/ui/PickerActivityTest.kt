@@ -90,10 +90,14 @@ class PickerActivityTest {
     fun `Word files are listed only where they are of use, and searching narrows the list`() {
         open(pdf + word).use {
             compose.onNodeWithText("Letter.doc").assertExists()
-            compose.onNode(hasSetTextAction()).performTextInput("lea")
+            compose.onNode(hasSetTextAction()).performClick().performTextInput("lea")
             compose.waitForIdle()
+            compose.onNode(hasSetTextAction()).assertTextContains("lea")
+            compose.waitUntil(20_000) {
+                compose.waitForIdle()
+                compose.onAllNodesWithText("Letter.doc").fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithText("Lease").assertExists()
-            compose.onNodeWithText("Letter.doc").assertDoesNotExist()
         }
     }
 
