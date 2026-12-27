@@ -101,7 +101,8 @@ object SettingsPreferences {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onAbout: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -109,7 +110,6 @@ fun SettingsScreen(
     var cacheSize by remember { mutableStateOf("…") }
     var isClearing by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
-    var showAboutDialog by remember { mutableStateOf(false) }
     var showImageFormatDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showExportFolderDialog by remember { mutableStateOf(false) }
@@ -193,11 +193,11 @@ fun SettingsScreen(
             item {
                 SettingsSectionHeader(stringResource(R.string.settings_section_about))
                 SettingsCard {
-                    SettingsRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) { showAboutDialog = true }
+                    SettingsRow(stringResource(R.string.settings_about_title), stringResource(R.string.about_version, BuildConfig.VERSION_NAME), onClick = onAbout)
                     SettingsRow(stringResource(R.string.settings_licenses)) { showLicensesDialog = true }
                 }
                 Text(
-                    stringResource(R.string.settings_offline),
+                    stringResource(R.string.about_by),
                     style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 28.dp)
                 )
@@ -394,19 +394,6 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
-        )
-    }
-    
-    if (showAboutDialog) LightboxDialog(
-        stringResource(R.string.settings_about_title), { showAboutDialog = false },
-        stringResource(R.string.action_close), { showAboutDialog = false },
-        stringResource(R.string.settings_licenses), { showAboutDialog = false; showLicensesDialog = true }
-    ) {
-        Text(stringResource(R.string.settings_about_description), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.settings_about_origin), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted)
-        Text(
-            stringResource(R.string.settings_about_version_build, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-            style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
         )
     }
 }

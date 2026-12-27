@@ -11,6 +11,7 @@ This product includes software developed by third parties.
 
 This is a modified version of PDF Toolkit by its original contributors
 (https://github.com/Karna14314/Pdf_Tools), used under the Apache License 2.0.
+Folix is an app by Mohammed Arshadullah.
 Changes on the `feature/redesign` branch, from December 2026:
 
 - the app is called Folix here and has a new icon (`docs/Folix-icon.svg`)
@@ -26,6 +27,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - long PDFs: scroll handle, contents list, way back after a jump; search for PDFs on the phone
 - underline, strikethrough, shapes and stamps moved from their own screen into the viewer
 - opened documents are kept by `data/OpenDocumentStore.kt`
+- page colours, bookmarks, reading aloud, pinned files, sorting, and previews of what a tool will do
 - the PDF tool screens accept the PDF that is open in the viewer
 
 Files that were modified say so at the top or are listed by

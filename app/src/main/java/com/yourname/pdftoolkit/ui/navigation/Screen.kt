@@ -15,6 +15,7 @@ sealed class Screen(val route: String) {
     object Tools : Screen("tools")
     object Files : Screen("files")
     object Settings : Screen("settings")
+    object About : Screen("about")
     
     // PDF Viewer (native/AndroidX viewer - primary route)
     object PdfViewer : Screen("pdf_viewer?uri={uri}&name={name}&edit={edit}") {

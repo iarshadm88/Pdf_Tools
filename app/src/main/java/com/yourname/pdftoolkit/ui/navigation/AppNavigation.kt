@@ -193,7 +193,10 @@ fun AppNavigation(
             }
             composable(Screen.Files.route) { FilesScreen(open, settings, BAR_SPACE) }
             composable(Screen.Tools.route) { ToolsScreen(useTool, settings, BAR_SPACE) }
-            composable(Screen.Settings.route) { SettingsScreen(onNavigateBack = { navController.popBackStack() }) }
+            composable(Screen.Settings.route) {
+                SettingsScreen(onNavigateBack = { navController.popBackStack() }, onAbout = { safeNavigate(navController, Screen.About.route) })
+            }
+            composable(Screen.About.route) { AboutScreen(onBack = { navController.popBackStack() }) }
             // The viewer and every tool that works on an open PDF
             pdfViewer(navController)
             pdfToolScreens(navController)

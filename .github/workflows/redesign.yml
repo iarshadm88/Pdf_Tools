@@ -1,6 +1,6 @@
-name: Redesign build
+name: Folix
 
-# Builds the feature/redesign branch only. It never publishes a release:
+# Builds the release APK of the feature/redesign branch. It never publishes it:
 # read-only permissions, and the APK is kept as a workflow artifact.
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Tests, lint and test APK
+    name: Release APK, tests and lint
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -42,37 +42,49 @@ jobs:
             gradle-redesign-
             gradle-
 
-      - name: Use the fixed test signing key, if it is set up
+      # The secrets keep the names they were set up with.
+      - name: Use the signing key
         env:
           SAVED_AS_VARIABLE: ${{ vars.TEST_KEYSTORE_BASE64 != '' || vars.TEST_KEYSTORE_PASSWORD != '' }}
         run: |
           echo "Saved as a public variable by mistake: $SAVED_AS_VARIABLE"
           if [ -n "$TEST_KEYSTORE_BASE64" ]; then
-            printf '%s' "$TEST_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/test-key.jks"
-            echo "TEST_KEYSTORE_FILE=$RUNNER_TEMP/test-key.jks" >> "$GITHUB_ENV"
-            echo "::notice title=Signing::Signed with the fixed test key."
+            printf '%s' "$TEST_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/folix.jks"
+            echo "TEST_KEYSTORE_FILE=$RUNNER_TEMP/folix.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/folix.jks" >> "$GITHUB_ENV"
           else
-            echo "::warning title=Signing::TEST_KEYSTORE_BASE64 is not set. This APK will not install over an earlier one."
+            echo "::error title=Signing::TEST_KEYSTORE_BASE64 is not set, so there is nothing to sign the APK with."
+            exit 1
           fi
 
-      - name: Build the APK
+      - name: Build the release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: test
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assemblePlaystorePreview --stacktrace 2>&1 | tee build.txt || {
+          ./gradlew :app:assemblePlaystoreRelease --stacktrace 2>&1 | tee build.txt || {
             grep -E '^e: |error:|What went wrong|^> ' build.txt | sort -u | head -40 | while IFS= read -r l; do echo "::error title=Build::$l"; done
             exit 1
           }
 
-      - name: Permissions of the APK
+      - name: Check the APK and give it its name
         run: |
-          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump permissions app/build/outputs/apk/playstore/preview/*.apk
-          ls -l app/build/outputs/apk/playstore/preview/*.apk
+          VERSION=$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          mkdir -p dist && cp app/build/outputs/apk/playstore/release/*.apk "dist/Folix-$VERSION.apk"
+          TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$TOOLS/aapt2" dump badging dist/*.apk | grep -E "^package|application-label:|debuggable" || true
+          "$TOOLS/aapt2" dump permissions dist/*.apk
+          "$TOOLS/apksigner" verify --print-certs dist/*.apk | grep -E "DN|SHA-256"
+          ls -l dist
 
-      - uses: actions/upload-artifact@v4
+      # As it is, without a ZIP around it. It takes the name of the file.
+      - uses: actions/upload-artifact@v7
         with:
-          name: pdf-toolkit-test-apk
-          path: app/build/outputs/apk/playstore/preview/*.apk
+          path: dist/*.apk
+          archive: false
           retention-days: 30
 
       - name: Unit tests

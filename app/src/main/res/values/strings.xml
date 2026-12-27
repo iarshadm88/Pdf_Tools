@@ -289,10 +289,6 @@
     <string name="settings_clear_cache_message">This will delete temporary files and cached data. Your saved PDFs will not be affected.</string>
     <string name="settings_cache_cleared">Cache cleared successfully</string>
     <string name="settings_about_title">About Folix</string>
-    <string name="settings_about_description">Folix reads, edits, scans and makes PDFs on your phone. It has no access to the internet, so your files stay with you.</string>
-    <string name="settings_about_origin">Built on PDF Toolkit by Karna14314, used under the Apache License 2.0.</string>
-    <string name="settings_about_version_build">Version %1$s (%2$d)</string>
-    <string name="settings_offline">Folix cannot go online. Your files stay on this phone.</string>
     <string name="settings_folder_title">Where new files go</string>
     <string name="settings_folder_note">A folder inside Documents.</string>
     <string name="settings_folder_name">Folder name</string>
@@ -1057,4 +1053,17 @@ Saved to: %1$s</string>
         <item quantity="one">%1$d picture</item>
         <item quantity="other">%1$d pictures</item>
     </plurals>
+    <string name="about_by">An App by Mohammed Arshadullah</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_what">Everything a PDF needs, on your phone.</string>
+    <string name="about_read">Read</string>
+    <string name="about_read_text">White, warm or dark pages, bookmarks, search and reading aloud.</string>
+    <string name="about_change">Change</string>
+    <string name="about_change_text">Edit the text itself, mark it up, sign it, and move or remove pages.</string>
+    <string name="about_make">Make</string>
+    <string name="about_make_text">Scan paper, or turn photos and Word files into PDFs.</string>
+    <string name="about_private">Your files stay yours</string>
+    <string name="about_private_text">Folix has no permission to use the internet. It cannot send your files anywhere, and it changes a copy, never the original.</string>
+    <string name="about_thanks">Built on</string>
+    <string name="about_thanks_text">PDF Toolkit by Karna14314 and its contributors, used and changed under the Apache License 2.0.</string>
 </resources>

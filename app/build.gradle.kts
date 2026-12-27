@@ -35,8 +35,7 @@ android {
     }
 
     signingConfigs {
-        // Test builds only: a fixed key from the environment, so each test APK installs over
-        // the last one. Without it, the machine's own debug key is used.
+        // A fixed key from the environment for debug builds too. The release is signed below.
         val testKeystore = System.getenv("TEST_KEYSTORE_FILE")
         if (!testKeystore.isNullOrBlank()) {
             getByName("debug") {
@@ -173,15 +172,6 @@ android {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-        }
-        // What testers install: optimised like a release, because a debug build scrolls and zooms
-        // far less smoothly, but with the test name, icon, id and key of the debug build.
-        create("preview") {
-            initWith(getByName("release"))
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-test"
-            signingConfig = signingConfigs.getByName("debug")
-            matchingFallbacks += "release"
         }
     }
 
