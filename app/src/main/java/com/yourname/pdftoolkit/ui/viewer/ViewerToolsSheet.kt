@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
@@ -56,6 +58,9 @@ internal object ViewerTools {
         R.string.tools_group_read to listOf("view_pdf"),
         R.string.tools_group_make to listOf("scan_to_pdf", "image_to_pdf", "doc_to_pdf", "html_to_pdf")
     ) + groups + (R.string.tools_group_pictures to listOf("image_compress", "image_resize", "image_convert", "image_metadata"))
+
+    /** What can be done with whole pages. The list of tools shows these under one name. */
+    val pageTools = listOf("rotate", "reorder", "delete_pages", "extract")
 
     /** These read the PDF or make something else from it, so there is nothing to warn about. */
     val readOnly = setOf("pdf_to_image", "extract_text", "print_studio")
@@ -177,6 +182,7 @@ internal fun ToolCatalogue(
         val recent = remember { ViewerTools.recent(context).filter { it in offered } }
         var query by remember { mutableStateOf("") }
         var editing by remember { mutableStateOf(false) }
+        var pagesOpen by rememberSaveable { mutableStateOf(false) }
 
         Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(query, { query = it }, stringResource(R.string.viewer_find_tool), Modifier.weight(1f), fieldColor)
@@ -218,7 +224,22 @@ internal fun ToolCatalogue(
                     group("recent", R.string.viewer_group_recent, recent.mapNotNull { tools[it] }, null, showDescriptions, onTool)
                 }
                 groups.forEach { (name, ids) ->
-                    group("$name", name, ids.mapNotNull { tools[it] }, if (editing) favourites else null, showDescriptions) { tool ->
+                    // While choosing favourites each is on its own, so that each can be chosen.
+                    val together = !editing && ids.containsAll(ViewerTools.pageTools)
+                    if (together) {
+                        item(key = "title-$name", span = { GridItemSpan(maxLineSpan) }) {
+                            GroupTitle(stringResource(name), Modifier.padding(top = 16.dp))
+                        }
+                        item(key = "page-tools", span = { GridItemSpan(maxLineSpan) }) {
+                            PageToolsRow(pagesOpen, showDescriptions) { pagesOpen = !pagesOpen }
+                        }
+                        if (pagesOpen) items(ViewerTools.pageTools.mapNotNull { tools[it] }, key = { "$name-${it.id}" }) { tool ->
+                            ToolRow(tool, null, showDescriptions, Modifier.padding(start = 20.dp)) { onTool(tool) }
+                        }
+                        items(ids.filter { it !in ViewerTools.pageTools }.mapNotNull { tools[it] }, key = { "$name-${it.id}" }) { tool ->
+                            ToolRow(tool, null, showDescriptions) { onTool(tool) }
+                        }
+                    } else group("$name", name, ids.mapNotNull { tools[it] }, if (editing) favourites else null, showDescriptions) { tool ->
                         if (editing) {
                             favourites = if (tool.id in favourites) favourites - tool.id else favourites + tool.id
                             saveFavoriteToolIds(context, favourites)
@@ -270,13 +291,35 @@ private fun FavouriteRow(tools: List<ToolItem>, circle: Color, onTool: (ToolItem
     }
 }
 
+/** Opens and closes the tools for whole pages. */
+@Composable
+private fun PageToolsRow(open: Boolean, showDescription: Boolean, onClick: () -> Unit) {
+    val state = stringResource(if (open) R.string.tools_pages_open else R.string.tools_pages_closed)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = state }.heightIn(min = 52.dp).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(LightboxIcons.Pages, null)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(stringResource(R.string.tool_organize_pages), style = MaterialTheme.typography.bodyLarge)
+            if (!open || showDescription) Text(
+                stringResource(R.string.tools_pages_what), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted
+            )
+        }
+        Icon(if (open) LightboxIcons.Up else LightboxIcons.Down, null, tint = Lightbox.colors.muted)
+    }
+}
+
 /** [favourite] is null outside editing, when a tap opens the tool. */
 @Composable
-private fun ToolRow(tool: ToolItem, favourite: Boolean?, showDescription: Boolean, onClick: () -> Unit) {
+private fun ToolRow(
+    tool: ToolItem, favourite: Boolean?, showDescription: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit
+) {
     val press = if (favourite == null) Modifier.clickable(role = Role.Button, onClick = onClick)
     else Modifier.toggleable(favourite, role = Role.Checkbox) { onClick() }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).then(press).heightIn(min = 52.dp).padding(6.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).then(press).heightIn(min = 52.dp).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(ViewerTools.icon(tool.id), null)

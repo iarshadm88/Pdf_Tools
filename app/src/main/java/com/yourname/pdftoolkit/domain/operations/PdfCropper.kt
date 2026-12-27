@@ -56,10 +56,12 @@ class PdfCropper {
                 if (targetPages == null || pageNum in targetPages) {
                     val page = document.getPage(i)
                     val box = page.cropBox ?: page.mediaBox
-                    val newX = box.lowerLeftX + box.width * l
-                    val newY = box.lowerLeftY + box.height * b
-                    val newW = (box.width * (1f - l - r)).coerceAtLeast(10f)
-                    val newH = (box.height * (1f - t - b)).coerceAtLeast(10f)
+                    // The sides are those of the page as it is shown. A turned page has them elsewhere.
+                    val (left, top, right, bottom) = sidesOnPage(listOf(l, t, r, b), page.rotation)
+                    val newX = box.lowerLeftX + box.width * left
+                    val newY = box.lowerLeftY + box.height * bottom
+                    val newW = (box.width * (1f - left - right)).coerceAtLeast(10f)
+                    val newH = (box.height * (1f - top - bottom)).coerceAtLeast(10f)
                     page.cropBox = PDRectangle(newX, newY, newW, newH)
                     croppedCount++
                 }
@@ -74,6 +76,19 @@ class PdfCropper {
             CropPdfResult(false, errorMessage = e.message ?: "Failed to crop PDF")
         } finally {
             try { document?.close() } catch (_: Exception) {}
+        }
+    }
+
+    companion object {
+        /** Left, top, right and bottom of the shown page, as those of the page before it is turned clockwise. */
+        internal fun sidesOnPage(shown: List<Float>, rotation: Int): List<Float> {
+            val (left, top, right, bottom) = shown
+            return when (((rotation % 360) + 360) % 360) {
+                90 -> listOf(top, right, bottom, left)
+                180 -> listOf(right, bottom, left, top)
+                270 -> listOf(bottom, left, top, right)
+                else -> shown
+            }
         }
     }
 }

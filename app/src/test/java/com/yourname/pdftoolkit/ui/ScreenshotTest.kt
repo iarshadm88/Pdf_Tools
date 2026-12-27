@@ -19,6 +19,7 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.TestFiles
+import com.yourname.pdftoolkit.ui.viewer.PageTint
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -262,6 +263,18 @@ class ScreenshotTest {
             app.shoot("$theme-f-merge")
         }
         scan(theme)
+        for (tint in listOf(PageTint.WARM, PageTint.DARK)) {
+            context.getSharedPreferences("pdf_viewer_prefs", android.content.Context.MODE_PRIVATE).edit().putString("page_tint", tint.name).commit()
+            ActivityScenario.launch<ViewerActivity>(
+                Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java).setDataAndType(pdf(), "application/pdf")
+            ).use { app ->
+                waitFor(R.string.viewer_annotate)
+                Thread.sleep(2500)
+                compose.waitForIdle()
+                app.shoot("$theme-j-${tint.name.lowercase()}")
+            }
+        }
+        context.getSharedPreferences("pdf_viewer_prefs", android.content.Context.MODE_PRIVATE).edit().remove("page_tint").commit()
         listOf("content://some.explorer.files/storage/emulated/0/Download/Lease.pdf", "content://some.explorer.files/12").forEachIndexed { n, address ->
             val refused = Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java)
                 .setDataAndType(Uri.parse(address), "application/pdf")
@@ -291,7 +304,8 @@ class ScreenshotTest {
         if (theme == "light") for ((id, screen) in listOf(
             "split" to Screen.Split, "sign" to Screen.SignPdf, "watermark" to Screen.Watermark, "organize" to Screen.Organize,
             "reorder" to Screen.Reorder, "ocr" to Screen.Ocr, "lock" to Screen.Security, "crop" to Screen.CropPdf,
-            "rotate" to Screen.Rotate, "extract" to Screen.Extract, "images" to Screen.PdfToImage, "numbers" to Screen.PageNumber
+            "rotate" to Screen.Rotate, "extract" to Screen.Extract, "images" to Screen.PdfToImage, "numbers" to Screen.PageNumber,
+            "compress" to Screen.Compress, "unlock" to Screen.Unlock
         )) {
             ActivityScenario.launch(MainActivity::class.java).use { app ->
                 app.onActivity { activity ->
@@ -303,7 +317,9 @@ class ScreenshotTest {
                         LaunchedEffect(Unit) { navController.navigate(toolRoute(screen, stored)) }
                     }
                 }
-                Thread.sleep(700)
+                // The previews run the tool first
+                Thread.sleep(2500)
+                compose.waitForIdle()
                 app.shoot("tool-$id")
             }
         }

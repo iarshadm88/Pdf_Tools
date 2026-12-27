@@ -1,6 +1,16 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.components.EmptyState
+import com.yourname.pdftoolkit.ui.components.ToolNote
+import com.yourname.pdftoolkit.ui.components.ToolSlider
+import com.yourname.pdftoolkit.ui.components.ToolCard
+import com.yourname.pdftoolkit.ui.components.ToolFile
+import com.yourname.pdftoolkit.ui.components.CropMargins
+import com.yourname.pdftoolkit.ui.components.CropPreview
+import com.yourname.pdftoolkit.ui.components.ToolPage
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.MainButton
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,10 +59,7 @@ fun CropPdfScreen(
     val scope = rememberCoroutineScope()
 
     var selectedFile by remember { mutableStateOf<PdfFileInfo?>(null) }
-    var leftPct by remember { mutableFloatStateOf(0.05f) }
-    var topPct by remember { mutableFloatStateOf(0.05f) }
-    var rightPct by remember { mutableFloatStateOf(0.05f) }
-    var bottomPct by remember { mutableFloatStateOf(0.05f) }
+    var margins by remember { mutableStateOf(CropMargins()) }
     var useCustomLocation by remember { mutableStateOf(false) }
 
     var isProcessing by remember { mutableStateOf(false) }
@@ -88,10 +95,10 @@ fun CropPdfScreen(
                             context = context,
                             inputUri = file.uri,
                             outputStream = out,
-                            leftPct = leftPct,
-                            topPct = topPct,
-                            rightPct = rightPct,
-                            bottomPct = bottomPct,
+                            leftPct = margins.left,
+                            topPct = margins.top,
+                            rightPct = margins.right,
+                            bottomPct = margins.bottom,
                             onProgress = { progress = it }
                         )
                     }
@@ -100,7 +107,7 @@ fun CropPdfScreen(
                 if (res?.success == true) {
                     resultSuccess = true
                     resultUri = saveUri
-                    resultMessage = "Cropped ${res.pagesCropped} page(s)."
+                    resultMessage = context.getString(R.string.crop_result, res.pagesCropped)
                     HistoryManager.recordSuccess(
                         context = context,
                         operationType = OperationType.ORGANIZE,
@@ -111,7 +118,7 @@ fun CropPdfScreen(
                     )
                 } else {
                     resultSuccess = false
-                    resultMessage = res?.errorMessage ?: "Crop failed"
+                    resultMessage = res?.errorMessage ?: context.getString(R.string.viewer_failed)
                 }
                 showResult = true
             }
@@ -133,17 +140,17 @@ fun CropPdfScreen(
                     context = context,
                     inputUri = file.uri,
                     outputStream = outputResult.outputStream,
-                    leftPct = leftPct,
-                    topPct = topPct,
-                    rightPct = rightPct,
-                    bottomPct = bottomPct,
+                    leftPct = margins.left,
+                    topPct = margins.top,
+                    rightPct = margins.right,
+                    bottomPct = margins.bottom,
                     onProgress = { progress = it }
                 )
                 withContext(Dispatchers.IO) { outputResult.outputStream.close() }
                 if (res.success) {
                     resultSuccess = true
                     resultUri = outputResult.outputFile.contentUri
-                    resultMessage = "Cropped ${res.pagesCropped} page(s)."
+                    resultMessage = context.getString(R.string.crop_result, res.pagesCropped)
                     HistoryManager.recordSuccess(
                         context = context,
                         operationType = OperationType.ORGANIZE,
@@ -154,149 +161,57 @@ fun CropPdfScreen(
                     )
                 } else {
                     resultSuccess = false
-                    resultMessage = res.errorMessage ?: "Crop failed"
+                    resultMessage = res.errorMessage ?: context.getString(R.string.viewer_failed)
                 }
             } else {
                 resultSuccess = false
-                resultMessage = "Cannot create output file"
+                resultMessage = context.getString(R.string.viewer_failed)
             }
             isProcessing = false
             showResult = true
         }
     }
 
-    Scaffold(
-        topBar = {
-            ToolTopBar(
-                title = "Crop PDF",
-                onNavigateBack = onNavigateBack
-            )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            OutlinedCard(
-                onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = selectedFile?.name ?: "Select PDF to crop",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (selectedFile != null) {
-                            Text(
-                                text = selectedFile!!.formattedSize,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    TextButton(onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }) {
-                        Text(if (selectedFile == null) stringResource(R.string.action_select) else "Change")
-                    }
-                }
+    val chosen = selectedFile
+    ToolPage(
+        stringResource(R.string.tool_crop_pdf), onNavigateBack,
+        preview = if (chosen == null) null else ({ place -> CropPreview(chosen.uri, margins, { margins = it }, place) }),
+        bottom = {
+            if (isProcessing) OperationProgress(progress, stringResource(R.string.crop_working))
+            else if (chosen == null) MainButton(
+                stringResource(R.string.action_select_pdf), { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+            ) else {
+                SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
+                MainButton(stringResource(R.string.tool_crop_pdf), {
+                    if (useCustomLocation) saveLauncher.safeLaunch("${chosen.name.removeSuffix(".pdf")}.pdf", context)
+                    else cropToDefaultLocation()
+                })
             }
-
-            if (selectedFile != null) {
-                // Visual crop box preview
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text("Margin Preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Box(
-                            modifier = Modifier
-                                .width(140.dp)
-                                .height(198.dp)
-                                .background(Color.White)
-                                .border(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(
-                                        start = (140f * leftPct).dp,
-                                        top = (198f * topPct).dp,
-                                        end = (140f * rightPct).dp,
-                                        bottom = (198f * bottomPct).dp
-                                    )
-                                    .border(2.dp, MaterialTheme.colorScheme.primary)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                            )
-                        }
-                        CropSliderRow("Left", leftPct) { leftPct = it }
-                        CropSliderRow("Top", topPct) { topPct = it }
-                        CropSliderRow("Right", rightPct) { rightPct = it }
-                        CropSliderRow("Bottom", bottomPct) { bottomPct = it }
-                    }
-                }
-
-                SaveLocationSelector(
-                    useCustomLocation = useCustomLocation,
-                    onUseCustomLocationChange = { useCustomLocation = it }
+        }
+    ) {
+        if (chosen == null) {
+            EmptyState(LightboxIcons.Crop, stringResource(R.string.tool_choose_pdf), stringResource(R.string.crop_no_pdf))
+        } else {
+            ToolNote(stringResource(R.string.crop_hint))
+            ToolFile(chosen.name, chosen.formattedSize) { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+            ToolCard(stringResource(R.string.crop_cut_off)) {
+                @Composable
+                fun side(name: Int, value: Float, onValue: (Float) -> Unit) = ToolSlider(
+                    stringResource(name), stringResource(R.string.tool_percent, (value * 100).toInt()), value, 0f..CropMargins.MOST, onValue
                 )
-
-                if (isProcessing) {
-                    OperationProgress(progress = progress, message = "Cropping PDF...")
-                } else {
-                    ActionButton(
-                        text = "Crop PDF",
-                        icon = Icons.Default.Crop,
-                        onClick = {
-                            if (useCustomLocation) {
-                                val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                saveLauncher.safeLaunch("${baseName}.pdf", context)
-                            } else {
-                                cropToDefaultLocation()
-                            }
-                        },
-                        enabled = true
-                    )
-                }
+                side(R.string.side_left, margins.left) { margins = margins.copy(left = it) }
+                side(R.string.side_top, margins.top) { margins = margins.copy(top = it) }
+                side(R.string.side_right, margins.right) { margins = margins.copy(right = it) }
+                side(R.string.side_bottom, margins.bottom) { margins = margins.copy(bottom = it) }
             }
         }
     }
 
-    if (showResult) {
-        ResultDialog(
-            isSuccess = resultSuccess,
-            title = if (resultSuccess) "PDF Cropped" else "Crop Failed",
-            message = resultMessage,
-            onDismiss = { showResult = false },
-            resultUri = resultUri
-        )
-    }
-}
-
-@Composable
-private fun CropSliderRow(label: String, value: Float, onValueChange: (Float) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodySmall)
-            Text("${(value * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = 0f..0.4f
-        )
-    }
+    if (showResult) ResultDialog(
+        isSuccess = resultSuccess,
+        title = stringResource(if (resultSuccess) R.string.crop_done else R.string.tool_did_not_work),
+        message = resultMessage,
+        onDismiss = { showResult = false },
+        resultUri = resultUri
+    )
 }

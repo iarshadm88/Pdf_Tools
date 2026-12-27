@@ -1,5 +1,14 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.design.LabeledAction
+import com.yourname.pdftoolkit.ui.design.QuietButton
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.MainButton
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.pluralStringResource
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
@@ -180,17 +189,17 @@ fun ConvertScreen(
                             onSuccess = { count ->
                                 resultSuccess = true
                                 resultUri = outputUri
-                                resultMessage = "Successfully converted $count images to PDF"
+                                resultMessage = context.resources.getQuantityString(R.plurals.convert_pictures, count, count)
                                 selectedImages = emptyList()
                             },
                             onFailure = { error ->
                                 resultSuccess = false
-                                resultMessage = error.message ?: "Conversion failed"
+                                resultMessage = error.message ?: context.getString(R.string.viewer_failed)
                             }
                         )
                     } else {
                         resultSuccess = false
-                        resultMessage = "Cannot create output file"
+                        resultMessage = context.getString(R.string.viewer_failed)
                     }
                     
                     isProcessing = false
@@ -227,18 +236,18 @@ fun ConvertScreen(
                         
                         convertResult.fold(
                             onSuccess = { count ->
-                                Triple(true, "Successfully converted $count images to PDF\n\nSaved to: ${OutputFolderManager.getOutputFolderPath(context)}/${outputResult.outputFile.fileName}", outputResult.outputFile.contentUri)
+                                Triple(true, context.resources.getQuantityString(R.plurals.convert_pictures, count, count) + "\n\nSaved to: ${OutputFolderManager.getOutputFolderPath(context)}/${outputResult.outputFile.fileName}", outputResult.outputFile.contentUri)
                             },
                             onFailure = { error ->
                                 outputResult.outputFile.file.delete()
-                                Triple(false, error.message ?: "Conversion failed", null)
+                                Triple(false, error.message ?: context.getString(R.string.viewer_failed), null)
                             }
                         )
                     } else {
-                        Triple(false, "Cannot create output file", null)
+                        Triple(false, context.getString(R.string.viewer_failed), null)
                     }
                 } catch (e: Exception) {
-                    Triple(false, e.message ?: "Conversion failed", null)
+                    Triple(false, e.message ?: context.getString(R.string.viewer_failed), null)
                 }
             }
             
@@ -276,540 +285,152 @@ fun ConvertScreen(
         }
     }
     
-    Scaffold(
-        topBar = {
-            ToolTopBar(
-                title = stringResource(R.string.convert_title),
-                onNavigateBack = onNavigateBack
-            )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Content area
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                if (selectedImages.isEmpty()) {
-                    EmptyState(
-                        icon = Icons.Default.Image,
-                        title = stringResource(R.string.convert_no_images_title),
-                        subtitle = stringResource(R.string.convert_no_images_subtitle),
-                        modifier = Modifier.align(Alignment.Center)
+    fun move(from: Int, to: Int) {
+        if (from !in selectedImages.indices || to !in selectedImages.indices) return
+        selectedImages = selectedImages.toMutableList().apply { add(to, removeAt(from)) }
+        selectedItemIndex = to
+    }
+    val pick = { pickImagesLauncher.safeLaunch(arrayOf("image/*"), context) }
+    ToolPage(
+        stringResource(R.string.convert_title), onNavigateBack,
+        bottom = {
+            val chosen = selectedItemIndex?.takeIf { it in selectedImages.indices }
+            if (isProcessing) OperationProgress(progress, stringResource(R.string.convert_working))
+            else if (selectedImages.isEmpty()) MainButton(stringResource(R.string.convert_choose), pick)
+            else if (chosen != null) PictureActions(
+                first = chosen == 0, last = chosen == selectedImages.lastIndex,
+                onFirst = { move(chosen, 0) }, onBefore = { move(chosen, chosen - 1) },
+                onAfter = { move(chosen, chosen + 1) }, onLast = { move(chosen, selectedImages.lastIndex) },
+                onCrop = {
+                    cropImageIndex = chosen
+                    cropLauncher.safeLaunch(
+                        CropHelper.getCropIntent(context = context, sourceUri = selectedImages[chosen].uri, aspectRatio = null, maxSize = 2048),
+                        context
                     )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(vertical = 16.dp)
-                    ) {
-                        // Image list header
-                        item(span = { GridItemSpan(3) }) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Selected Images (${selectedImages.size})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (hasOrderChanged) {
-                                        Text(
-                                            text = "Order modified",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                
-                                Row {
-                                    if (hasOrderChanged) {
-                                        TextButton(
-                                            onClick = {
-                                                selectedImages = selectedImages.sortedBy { it.originalIndex }
-                                                selectedItemIndex = null
-                                            }
-                                        ) {
-                                            Text(stringResource(R.string.action_reset))
-                                        }
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            selectedImages = emptyList()
-                                            selectedItemIndex = null
-                                        }
-                                    ) {
-                                        Text(stringResource(R.string.action_clear_all))
-                                    }
-                                }
-                            }
-                        }
-                        
-                        // Image list
-                        itemsIndexed(
-                            items = selectedImages,
-                            key = { index, image -> "${image.uri}-${image.originalIndex}" }
-                        ) { index, image ->
-                            ImagePreviewCard(
-                                image = image,
-                                currentPosition = index + 1,
-                                isSelected = selectedItemIndex == index,
-                                canMoveUp = index > 0,
-                                canMoveDown = index < selectedImages.lastIndex,
-                                onRemove = {
-                                    selectedImages = selectedImages.toMutableList().apply {
-                                        removeAt(index)
-                                    }
-                                    if (selectedItemIndex == index) {
-                                        selectedItemIndex = null
-                                    } else if (selectedItemIndex != null && selectedItemIndex!! > index) {
-                                        selectedItemIndex = selectedItemIndex!! - 1
-                                    }
-                                },
-                                onCrop = {
-                                    // Launch crop for this image
-                                    cropImageIndex = index
-                                    val cropIntent = CropHelper.getCropIntent(
-                                        context = context,
-                                        sourceUri = image.uri,
-                                        aspectRatio = null, // Free crop
-                                        maxSize = 2048
-                                    )
-                                    cropLauncher.safeLaunch(cropIntent, context)
-                                },
-                                onSelect = {
-                                    selectedItemIndex = if (selectedItemIndex == index) null else index
-                                },
-                                onMoveUp = {
-                                    if (index > 0) {
-                                        selectedImages = selectedImages.toMutableList().apply {
-                                            val item = removeAt(index)
-                                            add(index - 1, item)
-                                        }
-                                        selectedItemIndex = index - 1
-                                    }
-                                },
-                                onMoveDown = {
-                                    if (index < selectedImages.lastIndex) {
-                                        selectedImages = selectedImages.toMutableList().apply {
-                                            val item = removeAt(index)
-                                            add(index + 1, item)
-                                        }
-                                        selectedItemIndex = index + 1
-                                    }
-                                },
-                                onMoveToFirst = {
-                                    if (index > 0) {
-                                        selectedImages = selectedImages.toMutableList().apply {
-                                            val item = removeAt(index)
-                                            add(0, item)
-                                        }
-                                        selectedItemIndex = 0
-                                    }
-                                },
-                                onMoveToLast = {
-                                    if (index < selectedImages.lastIndex) {
-                                        selectedImages = selectedImages.toMutableList().apply {
-                                            val item = removeAt(index)
-                                            add(this.size, item)
-                                        }
-                                        selectedItemIndex = selectedImages.lastIndex
-                                    }
-                                }
-                            )
-                        }
-                        
-                        // Add more button
-                        item(span = { GridItemSpan(3) }) {
-                            OutlinedButton(
-                                onClick = {
-                                    pickImagesLauncher.safeLaunch(arrayOf("image/*"), context)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.action_add_more_images))
-                            }
-                        }
-                        
-                        // Settings section
-                        item(span = { GridItemSpan(3) }) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Settings",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        
-                        // Page size selection
-                        item(span = { GridItemSpan(3) }) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp)
-                                ) {
-                                    Text(
-                                        text = "Page Size",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        PageSize.entries.forEach { size ->
-                                            FilterChip(
-                                                selected = pageSize == size,
-                                                onClick = { pageSize = size },
-                                                label = { Text(size.name.replace("_", " ")) }
-                                            )
-                                        }
-                                    }
-
-                                    if (pageSize != PageSize.FIT_IMAGE) {
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text(
-                                            text = "Orientation",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            PageOrientation.entries.forEach { orient ->
-                                                FilterChip(
-                                                    selected = pageOrientation == orient,
-                                                    onClick = { pageOrientation = orient },
-                                                    label = {
-                                                        Text(
-                                                            orient.name.lowercase().replaceFirstChar { it.uppercase() }
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        
-                        // Quality slider
-                        item(span = { GridItemSpan(3) }) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Image Quality",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "${quality.toInt()}%",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    
-                                    Slider(
-                                        value = quality,
-                                        onValueChange = { quality = it },
-                                        valueRange = 20f..100f,
-                                        steps = 7
-                                    )
-                                    
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Smaller file",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = "Better quality",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Progress overlay
-                if (isProcessing) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                OperationProgress(
-                                    progress = progress,
-                                    message = "Converting images..."
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Bottom action area
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                tonalElevation = 3.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    if (selectedImages.isEmpty()) {
-                        ActionButton(
-                            text = "Select Images",
-                            onClick = {
-                                pickImagesLauncher.safeLaunch(arrayOf("image/*"), context)
-                            },
-                            icon = Icons.Default.Image
-                        )
-                    } else {
-                        // Save location option
-                        SaveLocationSelector(
-                            useCustomLocation = useCustomLocation,
-                            onUseCustomLocationChange = { useCustomLocation = it }
-                        )
-                        
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        ActionButton(
-                            text = "Convert to PDF",
-                            onClick = {
-                                if (useCustomLocation) {
-                                    val fileName = FileManager.generateOutputFileName("Pictures")
-                                    savePdfLauncher.safeLaunch(fileName, context)
-                                } else {
-                                    convertWithDefaultLocation()
-                                }
-                            },
-                            isLoading = isProcessing,
-                            icon = Icons.Default.Transform
-                        )
-                    }
-                }
+                },
+                onRemove = {
+                    selectedImages = selectedImages.filterIndexed { index, _ -> index != chosen }
+                    selectedItemIndex = null
+                },
+                onDone = { selectedItemIndex = null }
+            ) else {
+                SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
+                MainButton(stringResource(R.string.convert_make), {
+                    if (useCustomLocation) savePdfLauncher.safeLaunch(FileManager.generateOutputFileName("Pictures"), context)
+                    else convertWithDefaultLocation()
+                })
             }
         }
-    }
-    
-    // Result dialog with View option
-    if (showResult) {
-        ResultDialog(
-            isSuccess = resultSuccess,
-            title = if (resultSuccess) "Conversion Complete" else "Conversion Failed",
-            message = resultMessage,
-            onDismiss = { 
-                showResult = false
-                resultUri = null
-            },
-            resultUri = resultUri
-        )
-    }
-}
-
-
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ImagePreviewCard(
-    image: ImageInfo,
-    currentPosition: Int,
-    isSelected: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onSelect: () -> Unit,
-    onRemove: () -> Unit,
-    onCrop: (() -> Unit)? = null,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onMoveToFirst: () -> Unit,
-    onMoveToLast: () -> Unit
-) {
-    val hasChanged = image.originalIndex + 1 != currentPosition
-
-    Card(
-        onClick = onSelect,
-        modifier = Modifier
-            .aspectRatio(1f)
-            .then(
-                if (isSelected) {
-                    Modifier.border(
-                        width = 3.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                } else Modifier
-            ),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            }
-        )
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = image.uri,
-                contentDescription = image.name,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(12.dp)),
-                contentScale = ContentScale.Crop
-            )
-            
-            // Position badge (top-left)
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp),
-                shape = CircleShape,
-                color = if (hasChanged) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
-                }
-            ) {
-                Text(
-                    text = "$currentPosition",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (hasChanged) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+        if (selectedImages.isEmpty()) {
+            EmptyState(LightboxIcons.Image, stringResource(R.string.convert_none), stringResource(R.string.convert_no_images_subtitle))
+        } else {
+            ToolCard(pluralStringResource(R.plurals.convert_pictures, selectedImages.size, selectedImages.size)) {
+                Text(stringResource(R.string.convert_hint), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted)
+                selectedImages.chunked(3).forEachIndexed { row, images ->
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                        images.forEachIndexed { column, image ->
+                            val index = row * 3 + column
+                            PictureTile(
+                                image, index + 1, index == selectedItemIndex,
+                                { selectedItemIndex = if (selectedItemIndex == index) null else index }, Modifier.weight(1f)
+                            )
+                        }
+                        repeat(3 - images.size) { Spacer(Modifier.weight(1f)) }
                     }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    QuietButton(stringResource(R.string.action_add_more_images), pick)
+                    Spacer(Modifier.weight(1f))
+                    if (hasOrderChanged) QuietButton(stringResource(R.string.action_reset), {
+                        selectedImages = selectedImages.sortedBy { it.originalIndex }
+                        selectedItemIndex = null
+                    })
+                    QuietButton(stringResource(R.string.action_clear), {
+                        selectedImages = emptyList()
+                        selectedItemIndex = null
+                    })
+                }
+            }
+            ToolCard(stringResource(R.string.convert_page)) {
+                ChoicePills(
+                    PageSize.entries.map { size ->
+                        size to stringResource(
+                            when (size) {
+                                PageSize.A4 -> R.string.page_a4
+                                PageSize.A3 -> R.string.page_a3
+                                PageSize.LETTER -> R.string.page_letter
+                                PageSize.LEGAL -> R.string.page_legal
+                                PageSize.FIT_IMAGE -> R.string.page_like_picture
+                            }
+                        )
+                    }, pageSize, { pageSize = it }
+                )
+                if (pageSize != PageSize.FIT_IMAGE) ChoicePills(
+                    PageOrientation.entries.map { way ->
+                        way to stringResource(
+                            when (way) {
+                                PageOrientation.AUTO -> R.string.page_auto
+                                PageOrientation.PORTRAIT -> R.string.page_upright
+                                PageOrientation.LANDSCAPE -> R.string.page_sideways
+                            }
+                        )
+                    }, pageOrientation, { pageOrientation = it }
+                )
+                ToolSlider(
+                    stringResource(R.string.convert_quality), stringResource(R.string.tool_percent, quality.toInt()),
+                    quality.coerceIn(20f, 100f), 20f..100f, { quality = it }, steps = 7,
+                    ends = stringResource(R.string.compress_smaller_file) to stringResource(R.string.compress_better_quality)
                 )
             }
-            
-            // Original page number (if different)
-            if (hasChanged) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f)
-                ) {
-                    Text(
-                        text = "was ${image.originalIndex + 1}",
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                }
-            }
-            
-            // Move controls (when selected)
-            if (isSelected) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-                        )
-                        .padding(2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Row 1: Actions
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (onCrop != null) {
-                            IconButton(onClick = onCrop, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Crop, contentDescription = stringResource(R.string.action_crop), modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_remove), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    // Row 2: Navigation
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        IconButton(onClick = onMoveToFirst, enabled = canMoveUp, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.KeyboardDoubleArrowUp, contentDescription = stringResource(R.string.action_move_first), modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = stringResource(R.string.action_move_up), modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.action_move_down), modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = onMoveToLast, enabled = canMoveDown, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.KeyboardDoubleArrowDown, contentDescription = stringResource(R.string.action_move_last), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
         }
+    }
+
+    if (showResult) ResultDialog(
+        isSuccess = resultSuccess,
+        title = stringResource(if (resultSuccess) R.string.convert_done else R.string.tool_did_not_work),
+        message = resultMessage,
+        onDismiss = {
+            showResult = false
+            resultUri = null
+        },
+        resultUri = resultUri
+    )
+}
+
+@Composable
+private fun PictureTile(image: ImageInfo, position: Int, selected: Boolean, onClick: () -> Unit, modifier: Modifier) = Box(
+    modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Lightbox.colors.ground)
+        .border(if (selected) 4.dp else 0.dp, if (selected) Lightbox.colors.accentLine else Color.Transparent, RoundedCornerShape(14.dp))
+        .selectable(selected, role = Role.RadioButton, onClick = onClick)
+) {
+    AsyncImage(image.uri, image.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    // Blue once it is no longer where it was added.
+    val moved = image.originalIndex + 1 != position
+    Text(
+        "$position", style = MaterialTheme.typography.labelMedium, color = if (moved) Lightbox.colors.onAccent else Lightbox.colors.ink,
+        modifier = Modifier.padding(6.dp).background(if (moved) Lightbox.colors.accent else Lightbox.colors.surface, CircleShape)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    )
+}
+
+/** What can be done with the chosen picture. */
+@Composable
+private fun PictureActions(
+    first: Boolean, last: Boolean, onFirst: () -> Unit, onBefore: () -> Unit, onAfter: () -> Unit, onLast: () -> Unit,
+    onCrop: () -> Unit, onRemove: () -> Unit, onDone: () -> Unit
+) = Column(Modifier.fillMaxWidth().background(Lightbox.colors.surface, RoundedCornerShape(26.dp)).padding(8.dp)) {
+    Row(Modifier.fillMaxWidth()) {
+        LabeledAction(LightboxIcons.Previous, stringResource(R.string.convert_before), onBefore, Modifier.weight(1f), enabled = !first)
+        LabeledAction(LightboxIcons.Next, stringResource(R.string.convert_after), onAfter, Modifier.weight(1f), enabled = !last)
+        LabeledAction(LightboxIcons.Crop, stringResource(R.string.action_crop), onCrop, Modifier.weight(1f))
+        LabeledAction(LightboxIcons.Delete, stringResource(R.string.action_remove), onRemove, Modifier.weight(1f))
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        Row {
+            if (!first) QuietButton(stringResource(R.string.convert_first), onFirst)
+            if (!last) QuietButton(stringResource(R.string.convert_last), onLast)
+        }
+        QuietButton(stringResource(R.string.action_done), onDone)
     }
 }

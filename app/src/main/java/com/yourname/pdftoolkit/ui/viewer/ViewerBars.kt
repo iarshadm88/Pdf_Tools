@@ -236,7 +236,10 @@ internal fun PageThumbnail(index: Int, version: Int, load: suspend (Int) -> Bitm
     val picture by produceState<Bitmap?>(null, index, version) { value = load(index) }
     val bitmap = picture?.takeIf { !it.isRecycled }
     if (bitmap != null) {
-        Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
+        Image(
+            bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier,
+            colorFilter = LocalPageTint.current.filter
+        )
     } else {
         Box(modifier.background(Lightbox.colors.paper.copy(alpha = if (Lightbox.colors.isDark) 0.2f else 0.8f)))
     }

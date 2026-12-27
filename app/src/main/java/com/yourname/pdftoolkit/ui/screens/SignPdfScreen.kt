@@ -1,5 +1,24 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.components.OperationProgress
+import com.yourname.pdftoolkit.ui.components.EmptyState
+import com.yourname.pdftoolkit.ui.components.ChoicePills
+import com.yourname.pdftoolkit.ui.components.ToolNote
+import com.yourname.pdftoolkit.ui.components.ToolStepper
+import com.yourname.pdftoolkit.ui.components.ToolSwitch
+import com.yourname.pdftoolkit.ui.components.ToolCard
+import com.yourname.pdftoolkit.ui.components.ToolFile
+import com.yourname.pdftoolkit.ui.components.ToolPage
+import com.yourname.pdftoolkit.ui.design.QuietButton
+import com.yourname.pdftoolkit.ui.design.LightboxIconButton
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.MainButton
+import com.yourname.pdftoolkit.ui.design.PaperMuted
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import com.yourname.pdftoolkit.ui.components.ResultDialog
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.ui.components.ActionButton
@@ -322,7 +341,8 @@ data class SignPdfUiState(
 private data class SignaturePagePreview(
     val bitmap: Bitmap,
     val pageWidth: Float,
-    val pageHeight: Float
+    val pageHeight: Float,
+    val pageCount: Int
 )
 
 private data class SignaturePlacementRect(
@@ -381,7 +401,8 @@ private suspend fun renderSignaturePagePreview(
         SignaturePagePreview(
             bitmap = bitmap,
             pageWidth = pageWidth,
-            pageHeight = pageHeight
+            pageHeight = pageHeight,
+            pageCount = renderer.pageCount
         )
     } catch (e: Exception) {
         null
@@ -441,8 +462,6 @@ fun SignPdfScreen(
     val scope = rememberCoroutineScope()
     var pagePreview by remember { mutableStateOf<SignaturePagePreview?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
-    var dragStart by remember { mutableStateOf<Offset?>(null) }
-    var dragEnd by remember { mutableStateOf<Offset?>(null) }
     val latestPagePreview by rememberUpdatedState(pagePreview)
     
     // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
@@ -480,15 +499,13 @@ fun SignPdfScreen(
         }
         pagePreview = null
         previewError = null
-        dragStart = null
-        dragEnd = null
 
         val sourceUri = state.sourceUri ?: return@LaunchedEffect
         val preview = renderSignaturePagePreview(context, sourceUri, state.pageIndex)
         if (preview != null) {
             pagePreview = preview
         } else {
-            previewError = "Unable to render page preview"
+            previewError = context.getString(R.string.tool_cannot_open)
         }
     }
 
@@ -500,663 +517,247 @@ fun SignPdfScreen(
         }
     }
     
-    Scaffold(
-        topBar = {
-            ToolTopBar(stringResource(R.string.tool_sign_pdf), onNavigateBack)
+    val hasSignature = state.signaturePaths.isNotEmpty() || state.selectedSavedSignature != null
+    val source = state.sourceUri
+    val pickPdf = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+    ToolPage(
+        stringResource(R.string.tool_sign_pdf), onNavigateBack,
+        bottom = {
+            if (state.isProcessing) OperationProgress(state.progress / 100f, stringResource(R.string.sign_working))
+            else if (source == null) MainButton(stringResource(R.string.action_select_pdf), pickPdf)
+            else MainButton(
+                stringResource(R.string.tool_sign_pdf),
+                { saveDocumentLauncher.safeLaunch(FileManager.keepName(state.sourceName), context) }, enabled = hasSignature
+            )
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Source PDF Selection
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        if (source == null) {
+            EmptyState(LightboxIcons.Sign, stringResource(R.string.tool_choose_pdf), stringResource(R.string.sign_no_pdf_subtitle))
+        } else {
+            state.error?.let { ToolNote(it, wrong = true) }
+            ToolFile(state.sourceName, null, pickPdf)
+            SignatureCard(state, viewModel)
+            ToolCard(stringResource(R.string.sign_place)) {
+                val preview = pagePreview
+                Text(
+                    stringResource(if (hasSignature) R.string.sign_place_hint else R.string.sign_place_first),
+                    style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
                 )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Source PDF",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    
-                    if (state.sourceUri != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.PictureAsPdf,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = state.sourceName,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            IconButton(onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }) {
-                                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_change))
-                            }
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.FileOpen, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_select_pdf))
-                        }
-                    }
+                ToolStepper(
+                    stringResource(R.string.sign_on_page), state.pageIndex + 1, 1..(preview?.pageCount ?: (state.pageIndex + 1)),
+                    { viewModel.setPageIndex(it - 1) }
+                )
+                if (preview != null) PlacementPage(preview, state, viewModel::setSignaturePlacement)
+                else Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
+                    if (previewError == null) CircularProgressIndicator(color = Lightbox.colors.accentLine)
+                    else Text(previewError.orEmpty(), color = Lightbox.colors.danger, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            
-            // Saved signatures (reuse without redrawing)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+            ToolCard(stringResource(R.string.sign_pages)) {
+                ToolSwitch(stringResource(R.string.sign_every_page), state.applyToAllPages) { viewModel.toggleApplyToAllPages() }
+                if (!state.applyToAllPages) OutlinedTextField(
+                    state.customPagesText, viewModel::setCustomPagesText, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.sign_more_pages)) },
+                    placeholder = { Text(stringResource(R.string.split_placeholder)) },
+                    singleLine = true, shape = RoundedCornerShape(16.dp)
                 )
-            ) {
-                var saveName by remember { mutableStateOf("") }
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Saved Signatures",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    if (state.savedSignatures.isEmpty()) {
-                        Text(
-                            text = "No saved signatures yet. Draw below, then tap Save to reuse it next time.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.savedSignatures.forEach { saved ->
-                                val isSelected = state.selectedSavedSignature?.id == saved.id
-                                Card(
-                                    onClick = {
-                                        viewModel.selectSavedSignature(if (isSelected) null else saved)
-                                    },
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (isSelected)
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        else
-                                            MaterialTheme.colorScheme.surface
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = isSelected,
-                                            onClick = {
-                                                viewModel.selectSavedSignature(if (isSelected) null else saved)
-                                            }
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = if (isSelected) "Selected — will be placed on the PDF" else "Tap to reuse",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = java.text.SimpleDateFormat(
-                                                    "yyyy-MM-dd HH:mm",
-                                                    java.util.Locale.getDefault()
-                                                ).format(java.util.Date(saved.createdAt)),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        IconButton(onClick = {
-                                            viewModel.deleteSavedSignature(context, saved)
-                                        }) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = "Delete saved signature"
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (state.selectedSavedSignature != null) {
-                            OutlinedButton(
-                                onClick = { viewModel.selectSavedSignature(null) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Draw, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Draw a new signature instead")
-                            }
-                        }
-                    }
-
-                    if (state.signaturePaths.isNotEmpty()) {
-                        OutlinedTextField(
-                            value = saveName,
-                            onValueChange = { saveName = it },
-                            label = { Text("Name for this signature (optional)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        FilledTonalButton(
-                            onClick = {
-                                viewModel.saveCurrentSignature(context, saveName)
-                                saveName = ""
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Save, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Save signature for reuse")
-                        }
-                    }
-                }
             }
-
-            // Signature Pad
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Draw Your Signature",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        TextButton(onClick = { viewModel.clearSignature() }) {
-                            Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.action_clear))
-                        }
-                    }
-                    
-                    // Signature Canvas
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(androidx.compose.ui.graphics.Color.White)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outline,
-                                RoundedCornerShape(8.dp)
-                            )
-                            .pointerInput(Unit) {
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        viewModel.addPathPoint(offset.x, offset.y)
-                                    },
-                                    onDrag = { change, _ ->
-                                        viewModel.addPathPoint(change.position.x, change.position.y)
-                                    },
-                                    onDragEnd = {
-                                        viewModel.finishCurrentPath()
-                                    }
-                                )
-                            }
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            // Draw completed paths
-                            for (signaturePath in state.signaturePaths) {
-                                if (signaturePath.points.size > 1) {
-                                    val path = Path()
-                                    val firstPoint = signaturePath.points.first()
-                                    path.moveTo(firstPoint.x, firstPoint.y)
-                                    
-                                    for (i in 1 until signaturePath.points.size) {
-                                        val point = signaturePath.points[i]
-                                        path.lineTo(point.x, point.y)
-                                    }
-                                    
-                                    drawPath(
-                                        path = path,
-                                        color = androidx.compose.ui.graphics.Color.Black,
-                                        style = Stroke(
-                                            width = 3f,
-                                            cap = StrokeCap.Round,
-                                            join = StrokeJoin.Round
-                                        )
-                                    )
-                                }
-                            }
-                            
-                            // Draw current path
-                            if (state.currentPath.size > 1) {
-                                val path = Path()
-                                val firstPoint = state.currentPath.first()
-                                path.moveTo(firstPoint.x, firstPoint.y)
-                                
-                                for (i in 1 until state.currentPath.size) {
-                                    val point = state.currentPath[i]
-                                    path.lineTo(point.x, point.y)
-                                }
-                                
-                                drawPath(
-                                    path = path,
-                                    color = androidx.compose.ui.graphics.Color.Black,
-                                    style = Stroke(
-                                        width = 3f,
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round
-                                    )
-                                )
-                            }
-                        }
-                        
-                        // Placeholder text
-                        if (state.signaturePaths.isEmpty() && state.currentPath.isEmpty()) {
-                            Text(
-                                text = "Sign here",
-                                modifier = Modifier.align(Alignment.Center),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
-                    }
-                }
-            }
-            
-            // Signature Placement
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Placement",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+            ToolCard(stringResource(R.string.sign_below)) {
+                ToolSwitch(stringResource(R.string.sign_date), state.addDate) { viewModel.toggleAddDate() }
+                if (state.addDate) {
+                    // Each way of writing a date shows today, which says more than its letters.
+                    val today = remember { java.util.Date() }
+                    ChoicePills(
+                        listOf("dd/MM/yyyy", "dd MMM yyyy", "MM/dd/yyyy", "yyyy-MM-dd").map {
+                            it to java.text.SimpleDateFormat(it, java.util.Locale.getDefault()).format(today)
+                        }, state.dateFormat, viewModel::setDateFormat
                     )
-                    
-                    // Page Selection
-                    OutlinedTextField(
-                        value = (state.pageIndex + 1).toString(),
-                        onValueChange = { value ->
-                            value.toIntOrNull()?.let { page ->
-                                if (page > 0) viewModel.setPageIndex(page - 1)
-                            }
+                }
+                ToolSwitch(stringResource(R.string.sign_name), state.addName) { viewModel.toggleAddName() }
+                if (state.addName) OutlinedTextField(
+                    state.signerName, viewModel::setName, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.sign_your_name)) }, singleLine = true, shape = RoundedCornerShape(16.dp)
+                )
+            }
+        }
+    }
+
+    var resultSeen by remember(state.resultUri, state.isProcessing) { mutableStateOf(false) }
+    if (state.isComplete && !state.isProcessing && !resultSeen) ResultDialog(
+        isSuccess = true,
+        title = stringResource(R.string.result_signed),
+        message = "",
+        onDismiss = { resultSeen = true },
+        resultUri = state.resultUri
+    )
+}
+
+/** Draw a signature, or take one that was kept. */
+@Composable
+private fun SignatureCard(state: SignPdfUiState, viewModel: SignPdfViewModel) = ToolCard(stringResource(R.string.sign_yours)) {
+    val context = LocalContext.current
+    if (state.savedSignatures.isNotEmpty()) Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)
+    ) {
+        state.savedSignatures.forEach { saved ->
+            val chosen = state.selectedSavedSignature?.id == saved.id
+            val picture = rememberSignature(saved)
+            val name = stringResource(
+                R.string.sign_kept_on, java.text.DateFormat.getDateInstance().format(java.util.Date(saved.createdAt))
+            )
+            Box(
+                Modifier.size(150.dp, 86.dp).clip(RoundedCornerShape(16.dp)).background(Lightbox.colors.paper)
+                    .border(
+                        if (chosen) 3.dp else 1.dp, if (chosen) Lightbox.colors.accentLine else Lightbox.colors.outline, RoundedCornerShape(16.dp)
+                    )
+                    .selectable(chosen, role = Role.RadioButton) { viewModel.selectSavedSignature(if (chosen) null else saved) }
+                    .semantics { contentDescription = name }
+            ) {
+                if (picture != null) Image(picture, null, Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
+                LightboxIconButton(
+                    LightboxIcons.Delete, stringResource(R.string.sign_forget), { viewModel.deleteSavedSignature(context, saved) },
+                    Modifier.align(Alignment.TopEnd), tint = PaperMuted
+                )
+            }
+        }
+    }
+    if (state.selectedSavedSignature == null) {
+        val pad = stringResource(R.string.sign_pad)
+        Box(
+            Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(18.dp)).background(Lightbox.colors.paper)
+                .border(1.dp, Lightbox.colors.outline, RoundedCornerShape(18.dp))
+                .semantics { contentDescription = pad }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { viewModel.addPathPoint(it.x, it.y) },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            viewModel.addPathPoint(change.position.x, change.position.y)
                         },
-                        label = { Text(stringResource(R.string.label_page_number)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) }
+                        onDragEnd = { viewModel.finishCurrentPath() },
+                        onDragCancel = { viewModel.finishCurrentPath() }
                     )
+                }
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                (state.signaturePaths + SignaturePath(state.currentPath)).forEach { drawSignature(it, 1f, Offset.Zero, 3f) }
+            }
+            if (state.signaturePaths.isEmpty() && state.currentPath.isEmpty()) Text(
+                stringResource(R.string.sign_here), Modifier.align(Alignment.Center), color = PaperMuted, style = MaterialTheme.typography.bodyLarge
+            )
+        }
+        if (state.signaturePaths.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            QuietButton(stringResource(R.string.action_clear), viewModel::clearSignature)
+            QuietButton(stringResource(R.string.sign_keep), { viewModel.saveCurrentSignature(context, "") })
+        }
+    } else QuietButton(stringResource(R.string.sign_draw_new), { viewModel.selectSavedSignature(null) })
+}
 
-                    val preview = pagePreview
-                    when {
-                        state.sourceUri == null -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(220.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surface),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Select a PDF to place the signature",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        preview == null && previewError == null -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(220.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surface),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                        previewError != null -> {
-                            Text(
-                                text = previewError.orEmpty(),
-                                color = MaterialTheme.colorScheme.error
+@Composable
+private fun rememberSignature(saved: SavedSignature?): androidx.compose.ui.graphics.ImageBitmap? {
+    val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, saved?.bitmapPath) {
+        value = saved?.let { withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(it.bitmapPath)?.asImageBitmap() } }
+    }
+    return picture
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSignature(line: SignaturePath, scale: Float, move: Offset, width: Float) {
+    if (line.points.size < 2) return
+    val path = Path()
+    line.points.forEachIndexed { index, point ->
+        val x = point.x * scale + move.x
+        val y = point.y * scale + move.y
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path, androidx.compose.ui.graphics.Color.Black, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** The page with the signature on it. Drag the signature to move it; drag anywhere else to draw a new place for it. */
+@Composable
+private fun PlacementPage(preview: SignaturePagePreview, state: SignPdfUiState, onPlace: (Float, Float, Float, Float) -> Unit) {
+    val now by rememberUpdatedState(state)
+    val place by rememberUpdatedState(onPlace)
+    val kept = rememberSignature(state.selectedSavedSignature)
+    var drawn by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    // Guard: corrupt/empty renders give height 0 -> Inf aspect crashes Constraints measurement.
+    val shape = (preview.bitmap.width.toFloat() / preview.bitmap.height).takeIf { it.isFinite() && it > 0f } ?: 1f
+    Box(Modifier.fillMaxWidth().aspectRatio(shape).clip(RoundedCornerShape(6.dp)).background(Lightbox.colors.paper)) {
+        Image(
+            preview.bitmap.asImageBitmap(), stringResource(R.string.cd_page_number, state.pageIndex + 1),
+            Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds
+        )
+        val line = Lightbox.colors.accent
+        Canvas(
+            Modifier.matchParentSize().pointerInput(preview) {
+                var moving = false
+                detectDragGestures(
+                    onDragStart = { at ->
+                        val box = pdfRectToImageRect(
+                            now.signatureX, now.signatureY, now.signatureWidth, now.signatureHeight,
+                            preview.pageWidth, preview.pageHeight, Size(size.width.toFloat(), size.height.toFloat())
+                        )
+                        moving = at.x in box.left..(box.left + box.width) && at.y in box.top..(box.top + box.height)
+                        if (!moving) drawn = at to at
+                    },
+                    onDrag = { change, by ->
+                        change.consume()
+                        if (moving) {
+                            val x = now.signatureX + by.x / size.width * preview.pageWidth
+                            val y = now.signatureY - by.y / size.height * preview.pageHeight
+                            place(
+                                x.coerceIn(0f, (preview.pageWidth - now.signatureWidth).coerceAtLeast(0f)),
+                                y.coerceIn(0f, (preview.pageHeight - now.signatureHeight).coerceAtLeast(0f)),
+                                now.signatureWidth, now.signatureHeight
+                            )
+                        } else drawn = drawn?.copy(second = change.position)
+                    },
+                    onDragEnd = {
+                        drawn?.let { (a, b) ->
+                            val left = minOf(a.x, b.x).coerceIn(0f, size.width.toFloat())
+                            val right = maxOf(a.x, b.x).coerceIn(0f, size.width.toFloat())
+                            val top = minOf(a.y, b.y).coerceIn(0f, size.height.toFloat())
+                            val bottom = maxOf(a.y, b.y).coerceIn(0f, size.height.toFloat())
+                            // Too small to be meant as a place.
+                            if (right - left > 24.dp.toPx() && bottom - top > 12.dp.toPx()) place(
+                                left / size.width * preview.pageWidth, (1f - bottom / size.height) * preview.pageHeight,
+                                (right - left) / size.width * preview.pageWidth, (bottom - top) / size.height * preview.pageHeight
                             )
                         }
-                        preview != null -> {
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outline,
-                                        RoundedCornerShape(8.dp)
-                                    )
-                            ) {
-                                // Guard: corrupt/empty renders give height 0 -> Inf aspect
-                                // crashes Constraints measurement.
-                                val aspectRatio = (preview.bitmap.width.toFloat() / preview.bitmap.height.toFloat())
-                                    .takeIf { it.isFinite() && it > 0f } ?: 1f
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(aspectRatio)
-                                ) {
-                                    Image(
-                                        bitmap = preview.bitmap.asImageBitmap(),
-                                        contentDescription = "Page ${state.pageIndex + 1}",
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.FillBounds
-                                    )
-
-                                    Canvas(
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .pointerInput(preview.pageWidth, preview.pageHeight) {
-                                                detectDragGestures(
-                                                    onDragStart = { offset ->
-                                                        dragStart = offset
-                                                        dragEnd = offset
-                                                    },
-                                                    onDrag = { change, _ ->
-                                                        change.consume()
-                                                        dragEnd = change.position
-                                                    },
-                                                    onDragEnd = {
-                                                        val start = dragStart
-                                                        val end = dragEnd
-                                                        if (start != null && end != null && size.width > 0 && size.height > 0) {
-                                                            val left = minOf(start.x, end.x).coerceIn(0f, size.width.toFloat())
-                                                            val right = maxOf(start.x, end.x).coerceIn(0f, size.width.toFloat())
-                                                            val top = minOf(start.y, end.y).coerceIn(0f, size.height.toFloat())
-                                                            val bottom = maxOf(start.y, end.y).coerceIn(0f, size.height.toFloat())
-                                                            val rectWidth = right - left
-                                                            val rectHeight = bottom - top
-
-                                                            if (rectWidth > 0f && rectHeight > 0f) {
-                                                                val pdfX = (left / size.width.toFloat()) * preview.pageWidth
-                                                                val pdfWidth = (rectWidth / size.width.toFloat()) * preview.pageWidth
-                                                                val pdfHeight = (rectHeight / size.height.toFloat()) * preview.pageHeight
-                                                                val pdfY = preview.pageHeight - ((bottom / size.height.toFloat()) * preview.pageHeight)
-
-                                                                viewModel.setSignaturePlacement(pdfX, pdfY, pdfWidth, pdfHeight)
-                                                            }
-                                                        }
-                                                        dragStart = null
-                                                        dragEnd = null
-                                                    }
-                                                )
-                                            }
-                                    ) {
-                                        val activeStart = dragStart
-                                        val activeEnd = dragEnd
-                                        val rect = if (activeStart != null && activeEnd != null) {
-                                            SignaturePlacementRect(
-                                                left = minOf(activeStart.x, activeEnd.x),
-                                                top = minOf(activeStart.y, activeEnd.y),
-                                                width = kotlin.math.abs(activeEnd.x - activeStart.x),
-                                                height = kotlin.math.abs(activeEnd.y - activeStart.y)
-                                            )
-                                        } else {
-                                            pdfRectToImageRect(
-                                                x = state.signatureX,
-                                                y = state.signatureY,
-                                                width = state.signatureWidth,
-                                                height = state.signatureHeight,
-                                                pageWidth = preview.pageWidth,
-                                                pageHeight = preview.pageHeight,
-                                                imageSize = size
-                                            )
-                                        }
-
-                                        if (rect.width > 0f && rect.height > 0f) {
-                                            drawRect(
-                                                color = androidx.compose.ui.graphics.Color(0xFF1E88E5).copy(alpha = 0.12f),
-                                                topLeft = Offset(rect.left, rect.top),
-                                                size = Size(rect.width, rect.height)
-                                            )
-                                            drawRect(
-                                                color = androidx.compose.ui.graphics.Color(0xFF1E88E5),
-                                                topLeft = Offset(rect.left, rect.top),
-                                                size = Size(rect.width, rect.height),
-                                                style = Stroke(
-                                                    width = 3f,
-                                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f), 0f)
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.TouchApp,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Page ${state.pageIndex + 1} • tap and drag to reposition",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Additional Options
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                        drawn = null
+                    },
+                    onDragCancel = { drawn = null }
                 )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Additional Info",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(stringResource(R.string.sign_add_date), modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = state.addDate,
-                            onCheckedChange = { viewModel.toggleAddDate() }
-                        )
-                    }
-
-                    AnimatedVisibility(visible = state.addDate) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy", "dd MMM yyyy").forEach { fmt ->
-                                FilterChip(
-                                    selected = state.dateFormat == fmt,
-                                    onClick = { viewModel.setDateFormat(fmt) },
-                                    label = { Text(fmt) }
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Apply to all pages", modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = state.applyToAllPages,
-                            onCheckedChange = { viewModel.toggleApplyToAllPages() }
-                        )
-                    }
-
-                    AnimatedVisibility(visible = !state.applyToAllPages) {
-                        OutlinedTextField(
-                            value = state.customPagesText,
-                            onValueChange = { viewModel.setCustomPagesText(it) },
-                            label = { Text("Pages (optional, e.g. 1, 3-5)") },
-                            placeholder = { Text("Default: page ${state.pageIndex + 1}") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                    }
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(stringResource(R.string.sign_add_name), modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = state.addName,
-                            onCheckedChange = { viewModel.toggleAddName() }
-                        )
-                    }
-                    
-                    AnimatedVisibility(visible = state.addName) {
-                        OutlinedTextField(
-                            value = state.signerName,
-                            onValueChange = { viewModel.setName(it) },
-                            label = { Text(stringResource(R.string.sign_your_name)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                    }
-                }
             }
-            
-            // Processing State
-            AnimatedVisibility(visible = state.isProcessing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(stringResource(R.string.sign_progress, state.progress))
-                        LinearProgressIndicator(
-                            progress = state.progress / 100f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-            
-            var resultSeen by remember(state.resultUri, state.isProcessing) { mutableStateOf(false) }
-            if (state.isComplete && !state.isProcessing && !resultSeen) ResultDialog(
-                isSuccess = true,
-                title = stringResource(R.string.result_signed),
-                message = "",
-                onDismiss = { resultSeen = true },
-                resultUri = state.resultUri
+        ) {
+            val box = drawn?.let { (a, b) ->
+                SignaturePlacementRect(minOf(a.x, b.x), minOf(a.y, b.y), kotlin.math.abs(b.x - a.x), kotlin.math.abs(b.y - a.y))
+            } ?: pdfRectToImageRect(
+                state.signatureX, state.signatureY, state.signatureWidth, state.signatureHeight, preview.pageWidth, preview.pageHeight, size
             )
-
-            // Error State
-            state.error?.let { error ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Error,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
+            if (box.width > 0f && box.height > 0f) {
+                drawRect(line.copy(alpha = 0.08f), Offset(box.left, box.top), Size(box.width, box.height))
+                if (kept != null) drawImage(
+                    kept, dstOffset = androidx.compose.ui.unit.IntOffset(box.left.toInt(), box.top.toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(box.width.toInt().coerceAtLeast(1), box.height.toInt().coerceAtLeast(1))
+                ) else {
+                    val points = state.signaturePaths.flatMap { it.points }
+                    if (points.size > 1) {
+                        // Fitted into its place like in the signed PDF: whole, in the middle, with a little room around it.
+                        val point = box.width / state.signatureWidth
+                        val wide = (points.maxOf { it.x } - points.minOf { it.x }).coerceAtLeast(1f)
+                        val high = (points.maxOf { it.y } - points.minOf { it.y }).coerceAtLeast(1f)
+                        val scale = minOf((box.width - 20f * point) / wide, (box.height - 20f * point) / high).coerceAtLeast(0f)
+                        val move = Offset(
+                            box.left + (box.width - wide * scale) / 2f - points.minOf { it.x } * scale,
+                            box.top + (box.height - high * scale) / 2f - points.minOf { it.y } * scale
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
+                        state.signaturePaths.forEach { drawSignature(it, scale, move, 3f * point) }
                     }
                 }
-            }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Sign Button
-            ActionButton(
-                text = stringResource(R.string.tool_sign_pdf),
-                onClick = {
-                    val fileName = FileManager.keepName(state.sourceName)
-                    saveDocumentLauncher.safeLaunch(fileName, context)
-                },
-                enabled = state.sourceUri != null &&
-                          (state.signaturePaths.isNotEmpty() || state.selectedSavedSignature != null) &&
-                          !state.isProcessing
-            )
-            
-            // Reset Button
-            if (state.isComplete) {
-                OutlinedButton(
-                    onClick = { viewModel.reset() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.sign_another_pdf))
-                }
+                drawRect(
+                    line, Offset(box.left, box.top), Size(box.width, box.height),
+                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f), 0f))
+                )
             }
         }
     }

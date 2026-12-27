@@ -4,10 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.ui.design.*
@@ -85,12 +89,22 @@ internal fun PasswordDialog(isError: Boolean, onOpen: (String) -> Unit, onCancel
 }
 
 @Composable
-internal fun ReadingModeDialog(mode: PdfReadingMode, onMode: (PdfReadingMode) -> Unit, onDismiss: () -> Unit) {
+internal fun ReadingModeDialog(
+    mode: PdfReadingMode, onMode: (PdfReadingMode) -> Unit, tint: PageTint, onTint: (PageTint) -> Unit, onDismiss: () -> Unit
+) {
     LightboxDialog(
         stringResource(R.string.viewer_reading_mode), onDismiss, stringResource(R.string.action_close), onDismiss
     ) {
-        Column {
-            PdfReadingMode.entries.forEach { ChoiceRow(stringResource(it.titleRes), it == mode, { onMode(it) }) }
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.viewer_page_colour), style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                PageTint.entries.forEach { TintChoice(it, it == tint, { onTint(it) }, Modifier.weight(1f)) }
+            }
+            Explanation(stringResource(R.string.viewer_page_colour_note))
+            Text(stringResource(R.string.viewer_page_order), style = MaterialTheme.typography.titleSmall)
+            Column {
+                PdfReadingMode.entries.forEach { ChoiceRow(stringResource(it.titleRes), it == mode, { onMode(it) }) }
+            }
         }
     }
 }
@@ -225,4 +239,20 @@ internal fun BoxScope.BusyLayer(text: String, progress: Float?) {
             }
         }
     }
+}
+
+/** A small sheet in the colour it stands for. */
+@Composable
+private fun TintChoice(tint: PageTint, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) = Column(
+    modifier.clip(RoundedCornerShape(16.dp)).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(4.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+) {
+    val (r, g, b) = tint.shown(0f, 0f, 0f)
+    Box(
+        Modifier.fillMaxWidth().height(60.dp).background(tint.paper, RoundedCornerShape(12.dp)).border(
+            if (selected) 3.dp else 1.dp, if (selected) Lightbox.colors.accentLine else Lightbox.colors.outline, RoundedCornerShape(12.dp)
+        ),
+        Alignment.Center
+    ) { Text("Aa", style = MaterialTheme.typography.titleLarge, color = Color(r, g, b)) }
+    Text(stringResource(tint.titleRes), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
 }

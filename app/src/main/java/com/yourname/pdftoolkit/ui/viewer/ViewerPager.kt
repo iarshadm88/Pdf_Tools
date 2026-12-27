@@ -142,6 +142,7 @@ internal fun ViewerPager(
     onSelectionChange: (Int, Int, Int) -> Unit,
     viewModel: PdfViewerViewModel,
     pageVersions: Map<Int, Int>,
+    bookmarks: List<Int>,
     contentPadding: PaddingValues,
     onTap: () -> Unit
 ) {
@@ -233,6 +234,10 @@ internal fun ViewerPager(
                         version = pageVersions[index] ?: 0,
                         onPageTap = onTap,
                         onPageDoubleTap = { zoom.toggle(scope, zoom.lastTouch, scroll) }
+                    )
+                    if (index in bookmarks) Icon(
+                        LightboxIcons.Bookmarked, stringResource(R.string.viewer_bookmarked),
+                        Modifier.align(Alignment.TopEnd).padding(end = 20.dp).size(30.dp), tint = Lightbox.colors.accent
                     )
                 }
             }

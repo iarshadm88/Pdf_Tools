@@ -127,7 +127,6 @@ private class Place { var at: LayoutCoordinates? = null }
 /** A sharper picture of part of a page. The edges are fractions of the page. */
 private class SharpPart(val bitmap: Bitmap, val left: Float, val top: Float, val right: Float, val bottom: Float)
 
-private val sharpPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
 @Composable
 internal fun PdfPageWithAnnotations(
@@ -263,6 +262,19 @@ internal fun PdfPageWithAnnotations(
         mover.onOpen = onOpenItem
     }
 
+    // On a page with something on it, all of it is coloured together. Otherwise only the picture.
+    val tint = LocalPageTint.current
+    val redacted by viewModel.redactions.collectAsState()
+    val whole = tint != PageTint.WHITE && (isEditMode || annotations.isNotEmpty() || pageNotes.isNotEmpty() ||
+        placed.isNotEmpty() || redacted.any { it.pageIndex == pageIndex })
+    val paper = if (whole) Lightbox.colors.paper else tint.paper
+    val pictureFilter = if (whole) null else tint.filter
+    val sharpPaint = remember(tint, whole) {
+        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+            if (!whole) tint.matrix?.let { colorFilter = android.graphics.ColorMatrixColorFilter(it) }
+        }
+    }
+
     val baseViewConfig = LocalViewConfiguration.current
     val relaxedViewConfig = remember(baseViewConfig) {
         object : ViewConfiguration by baseViewConfig {
@@ -280,13 +292,14 @@ internal fun PdfPageWithAnnotations(
                 shape = RectangleShape,
                 clip = false
             )
-            .background(Lightbox.colors.paper)
+            .background(tint.paper)
     ) {
         CompositionLocalProvider(LocalViewConfiguration provides relaxedViewConfig) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(shape)
+                .then(if (whole) Modifier.tinted(tint) else Modifier)
                 .onGloballyPositioned { place.at = it }
                 .onSizeChanged {
                     size = it
@@ -346,7 +359,8 @@ internal fun PdfPageWithAnnotations(
                         bitmap = safeBitmap.asImageBitmap(),
                         contentDescription = stringResource(R.string.cd_page_number, pageIndex + 1),
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.FillBounds
+                        contentScale = ContentScale.FillBounds,
+                        colorFilter = pictureFilter
                     )
                     sharp?.let { part ->
                         Canvas(Modifier.matchParentSize()) {
@@ -366,7 +380,7 @@ internal fun PdfPageWithAnnotations(
                 else -> {
                     // A blank sheet in the right shape, so nothing jumps when the page arrives.
                     Box(
-                        modifier = Modifier.fillMaxSize().background(Lightbox.colors.paper),
+                        modifier = Modifier.fillMaxSize().background(paper),
                         contentAlignment = Alignment.Center
                     ) {
                         if (failed) {

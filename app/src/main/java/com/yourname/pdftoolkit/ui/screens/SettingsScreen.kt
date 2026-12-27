@@ -2,6 +2,7 @@
 package com.yourname.pdftoolkit.ui.screens
 
 import com.yourname.pdftoolkit.ui.theme.Lightbox
+import com.yourname.pdftoolkit.ui.design.LightboxDialog
 import com.yourname.pdftoolkit.ui.design.Segments
 import com.yourname.pdftoolkit.ui.design.LightboxIcons
 import com.yourname.pdftoolkit.ui.components.ToolTopBar
@@ -105,7 +106,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     
-    var cacheSize by remember { mutableStateOf("Calculating...") }
+    var cacheSize by remember { mutableStateOf("…") }
     var isClearing by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -193,11 +194,10 @@ fun SettingsScreen(
                 SettingsSectionHeader(stringResource(R.string.settings_section_about))
                 SettingsCard {
                     SettingsRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME) { showAboutDialog = true }
-                    SettingsRow(stringResource(R.string.settings_privacy_policy)) { openPrivacyPolicy(context) }
                     SettingsRow(stringResource(R.string.settings_licenses)) { showLicensesDialog = true }
                 }
                 Text(
-                    stringResource(R.string.settings_made_with_love) + "\n" + stringResource(R.string.settings_copyright),
+                    stringResource(R.string.settings_offline),
                     style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 28.dp)
                 )
@@ -218,18 +218,18 @@ fun SettingsScreen(
         SurfaceDialog(
             onDismissRequest = { showExportFolderDialog = false },
             icon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
-            title = { Text("Default Export Folder") },
+            title = { Text(stringResource(R.string.settings_folder_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Files are saved inside Documents/<folder>",
+                        text = stringResource(R.string.settings_folder_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = folderInput,
                         onValueChange = { folderInput = it },
-                        label = { Text("Folder name") },
+                        label = { Text(stringResource(R.string.settings_folder_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -237,7 +237,7 @@ fun SettingsScreen(
                         onClick = { folderInput = "Folix" },
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text("Reset to default (Folix)")
+                        Text(stringResource(R.string.settings_folder_reset))
                     }
                 }
             },
@@ -266,7 +266,7 @@ fun SettingsScreen(
         SurfaceDialog(
             onDismissRequest = { showCacheLimitDialog = false },
             icon = { Icon(Icons.Default.DataUsage, contentDescription = null) },
-            title = { Text("Cache Size Limit") },
+            title = { Text(stringResource(R.string.settings_keep_at_most)) },
             text = {
                 Column {
                     options.forEach { limitMb ->
@@ -287,7 +287,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "$limitMb MB" + if (limitMb == 100L) " (Default)" else "",
+                                text = stringResource(R.string.settings_size_mb, limitMb.toInt()),
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }
@@ -338,13 +338,13 @@ fun SettingsScreen(
                                 )
                                 if (format == DefaultImageFormat.WEBP) {
                                     Text(
-                                        text = "Best compression, smaller files",
+                                        text = stringResource(R.string.settings_format_small),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
                                     Text(
-                                        text = "Universal compatibility",
+                                        text = stringResource(R.string.settings_format_anywhere),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -397,60 +397,16 @@ fun SettingsScreen(
         )
     }
     
-    // About Dialog
-    if (showAboutDialog) {
-        SurfaceDialog(
-            onDismissRequest = { showAboutDialog = false },
-            icon = { Icon(Icons.Default.Info, contentDescription = null) },
-            title = { Text(stringResource(R.string.settings_about_title)) },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(stringResource(R.string.settings_about_description))
-                    
-                    Divider()
-                    
-                    Text(
-                        text = stringResource(R.string.settings_about_features),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(stringResource(R.string.settings_about_feature_1))
-                    Text(stringResource(R.string.settings_about_feature_2))
-                    Text(stringResource(R.string.settings_about_feature_3))
-                    Text(stringResource(R.string.settings_about_feature_4))
-                    Text(stringResource(R.string.settings_about_feature_5))
-                    
-                    Divider()
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(stringResource(R.string.settings_about_version), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(BuildConfig.VERSION_NAME)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(stringResource(R.string.settings_about_build), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(BuildConfig.VERSION_CODE.toString())
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(stringResource(R.string.settings_about_made_with), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(stringResource(R.string.settings_about_kotlin_compose))
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) {
-                    Text(stringResource(R.string.action_close))
-                }
-            }
+    if (showAboutDialog) LightboxDialog(
+        stringResource(R.string.settings_about_title), { showAboutDialog = false },
+        stringResource(R.string.action_close), { showAboutDialog = false },
+        stringResource(R.string.settings_licenses), { showAboutDialog = false; showLicensesDialog = true }
+    ) {
+        Text(stringResource(R.string.settings_about_description), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.settings_about_origin), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted)
+        Text(
+            stringResource(R.string.settings_about_version_build, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+            style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
         )
     }
 }
@@ -498,9 +454,4 @@ private fun SettingsRow(title: String, value: String? = null, action: String? = 
         action != null -> Text(action, style = MaterialTheme.typography.labelLarge)
         else -> Icon(LightboxIcons.Next, null, Modifier.size(20.dp), tint = Lightbox.colors.muted)
     }
-}
-
-private fun openPrivacyPolicy(context: Context) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://karna14314.github.io/Pdf_Tools/"))
-    context.startActivity(intent)
 }

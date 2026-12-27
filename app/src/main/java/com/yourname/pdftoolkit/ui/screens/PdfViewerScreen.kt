@@ -149,6 +149,12 @@ fun PdfViewerScreen(
             PdfReadingMode.entries.firstOrNull { it.name == prefs.getString("reading_mode", null) } ?: PdfReadingMode.VERTICAL
         )
     }
+    var tint by remember { mutableStateOf(PageTint.named(prefs.getString("page_tint", null))) }
+    var bookmarks by remember(document.key) { mutableStateOf(Bookmarks.load(context, document.key)) }
+    fun toggleBookmark(index: Int) {
+        bookmarks = Bookmarks.toggled(bookmarks, index)
+        Bookmarks.save(context, document.key, bookmarks)
+    }
     var keepScreenOn by remember { mutableStateOf(prefs.getBoolean("keep_screen_on", false)) }
     val view = LocalView.current
     DisposableEffect(keepScreenOn, view) {
@@ -229,6 +235,26 @@ fun PdfViewerScreen(
         }
     }
 
+    val currentPageCount by rememberUpdatedState(pageCount)
+    val turnTo by rememberUpdatedState<(Int) -> Unit>({ index -> scope.launch { if (page != index + 1) goTo(index, animate = false) } })
+    val reader = remember {
+        ReadAloud(
+            context, scope, { currentPageCount },
+            textOf = { index -> viewModel.getPageText(index)?.chars.orEmpty().joinToString("") { it.text } },
+            onPage = { turnTo(it) },
+            onEnd = { end ->
+                val said = when (end) {
+                    ReadAloud.End.FINISHED -> null
+                    ReadAloud.End.NO_TEXT -> R.string.viewer_read_no_text
+                    ReadAloud.End.NO_VOICE -> R.string.viewer_read_no_voice
+                }
+                if (said != null) Toast.makeText(context, said, Toast.LENGTH_LONG).show()
+            }
+        )
+    }
+    DisposableEffect(reader) { onDispose { reader.stop() } }
+    val readingAloud = reader.state != ReadAloud.State.OFF
+
     LaunchedEffect(document) {
         viewModel.open(context, document, savedPage = prefs.getInt(pageKey, 0))
     }
@@ -260,7 +286,7 @@ fun PdfViewerScreen(
             }
         }
     }
-    LaunchedEffect(toolState) { showControls = true }
+    LaunchedEffect(toolState, readingAloud) { showControls = true }
 
     // endregion
 
@@ -413,6 +439,7 @@ fun PdfViewerScreen(
         isPanelOpen = panel != Panel.NONE,
         isSelectingPages = panel == Panel.PAGES && selecting,
         isSearching = toolState is PdfTool.Search,
+        isReadingAloud = readingAloud,
         isAnnotating = toolState is PdfTool.Edit,
         isItemSelected = selectedItem != null || editedLine != null,
         hasUnsavedChanges = unsaved
@@ -425,6 +452,7 @@ fun PdfViewerScreen(
             // Sharing a selection was opened from the page grid, so that is what it returns to.
             ViewerBackStep.CLOSE_PANEL -> panel = if (panel == Panel.SHARE && selecting) Panel.PAGES else Panel.NONE
             ViewerBackStep.CLOSE_SEARCH -> { viewModel.clearSearch(); viewModel.setTool(PdfTool.None) }
+            ViewerBackStep.STOP_READING -> reader.stop()
             ViewerBackStep.LET_GO -> { viewModel.selectItem(null); editedLine = null }
             ViewerBackStep.STOP_ANNOTATING -> viewModel.setTool(PdfTool.None)
             ViewerBackStep.ASK_TO_SAVE -> dialog = Dialog.Unsaved
@@ -487,7 +515,7 @@ fun PdfViewerScreen(
         }
     }
 
-    CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink) { Box(
+    CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink, LocalPageTint provides tint) { Box(
         Modifier.fillMaxSize().background(Lightbox.colors.ground).nestedScroll(scrollHidesControls).testTag("PdfViewer")
     ) {
         when (val state = uiState) {
@@ -536,6 +564,7 @@ fun PdfViewerScreen(
                 onSelectionChange = { index, from, to -> selectedPage = index; selectedFrom = from; selectedTo = to },
                 viewModel = viewModel,
                 pageVersions = pageVersions,
+                bookmarks = bookmarks,
                 contentPadding = WindowInsets.systemBars.asPaddingValues().let {
                     PaddingValues(top = it.calculateTopPadding() + 66.dp, bottom = it.calculateBottomPadding() + 170.dp)
                 },
@@ -599,7 +628,7 @@ fun PdfViewerScreen(
                 ) else ViewerTopBar(
                     title, page, pageCount,
                     onBack = ::back,
-                    onGoToPage = { if (chapters.isEmpty()) dialog = Dialog.GoToPage else panel = Panel.CHAPTERS },
+                    onGoToPage = { if (chapters.isEmpty() && bookmarks.isEmpty()) dialog = Dialog.GoToPage else panel = Panel.CHAPTERS },
                     onSearch = { viewModel.setTool(PdfTool.Search) },
                     menu = { dismiss ->
                         @Composable
@@ -609,6 +638,18 @@ fun PdfViewerScreen(
                             trailingIcon = icon?.let { { Icon(it, null) } }
                         )
                         if (unsaved) item(R.string.viewer_save_copy, LightboxIcons.Save) { saveCopy() }
+                        if (pageCount > 0) {
+                            val marked = page - 1 in bookmarks
+                            item(
+                                if (marked) R.string.viewer_bookmark_remove else R.string.viewer_bookmark_add,
+                                if (marked) LightboxIcons.Bookmarked else LightboxIcons.Bookmark
+                            ) { toggleBookmark(page - 1) }
+                            if (bookmarks.isNotEmpty()) item(R.string.viewer_bookmarks, LightboxIcons.ListRows) { panel = Panel.CHAPTERS }
+                            if (!readingAloud) item(R.string.viewer_read_aloud, LightboxIcons.Speak) {
+                                viewModel.setTool(PdfTool.None)
+                                reader.start(page - 1)
+                            }
+                        }
                         item(R.string.pdf_print, LightboxIcons.Print) {
                             withCurrentPdf { PrintUtils.printPdf(context, OpenDocumentStore.uriFor(context, it), title) }
                         }
@@ -697,7 +738,8 @@ fun PdfViewerScreen(
                         },
                         canUndo, canRedo, viewModel::undoAnnotation, viewModel::redoAnnotation
                     )
-                } else ViewerBottomBar(
+                } else if (readingAloud) ReadAloudBar(reader, page, pageCount) { reader.stop() }
+                else ViewerBottomBar(
                     page, pageCount, pageVersions, viewModel::loadThumbnail,
                     onPage = { jumpTo(it + 1) },
                     onPages = { selecting = false; selection = emptySet(); panel = Panel.PAGES },
@@ -744,7 +786,7 @@ fun PdfViewerScreen(
                 panel == Panel.SHARE, title, page, pageCount, if (selecting) selection else emptySet(), pageVersions,
                 viewModel::loadThumbnail, onDismiss = ::back, onShareFile = ::shareFile, onSharePages = ::sharePages
             )
-            ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, { panel = Panel.NONE; jumpTo(it) }, ::back)
+            ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, bookmarks, ::toggleBookmark, { panel = Panel.NONE; jumpTo(it) }, ::back)
             ViewerToolsSheet(panel == Panel.TOOLS, title, onDismiss = ::back) { tool ->
                 panel = Panel.NONE
                 openTool(tool)
@@ -772,6 +814,9 @@ fun PdfViewerScreen(
             prefs.edit().putString("reading_mode", mode.name).apply()
             close()
             scope.launch { goTo(at, animate = false) }
+        }, tint, {
+            tint = it
+            prefs.edit().putString("page_tint", it.name).apply()
         }, close)
         Dialog.Ink -> InkDialog(color, { viewModel.setColor(it); close() }, close)
         Dialog.ClearAll -> LightboxDialog(

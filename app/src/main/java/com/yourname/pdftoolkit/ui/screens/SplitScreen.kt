@@ -1,5 +1,8 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.MainButton
+import androidx.compose.ui.res.pluralStringResource
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
@@ -57,11 +60,11 @@ import kotlinx.coroutines.withContext
 /**
  * Split modes available in the UI.
  */
-private enum class SplitMode(val title: String, val description: String) {
-    EXTRACT_RANGE("Extract Range", "Extract a range of pages to a new PDF"),
-    ALL_PAGES("All Pages", "Split into individual pages (1 file per page)"),
-    SPECIFIC_PAGES("Specific Pages", "Extract specific page numbers"),
-    VISUAL_SELECT("Visual Selection", "Select specific pages visually from a preview")
+private enum class SplitMode(val title: Int, val note: Int) {
+    EXTRACT_RANGE(R.string.split_range, R.string.split_range_note),
+    SPECIFIC_PAGES(R.string.split_list, R.string.split_list_note),
+    VISUAL_SELECT(R.string.split_tap, R.string.split_tap_note),
+    ALL_PAGES(R.string.split_each, R.string.split_each_note)
 }
 
 /**
@@ -206,16 +209,16 @@ fun SplitScreen(
                         splitResult.fold(
                             onSuccess = { splitStats ->
                                 success = true
-                                message = "Successfully created ${splitStats.totalFilesCreated} PDF files"
+                                message = context.getString(R.string.split_n_files_created, splitStats.totalFilesCreated)
                             },
                             onFailure = { error ->
                                 success = false
-                                message = error.message ?: "Split failed"
+                                message = error.message ?: context.getString(R.string.viewer_failed)
                             }
                         )
                     } catch (e: Exception) {
                         success = false
-                        message = e.message ?: "Split failed"
+                        message = e.message ?: context.getString(R.string.viewer_failed)
                     }
                 }
                 
@@ -281,18 +284,18 @@ fun SplitScreen(
                             
                             splitResult.fold(
                                 onSuccess = { count ->
-                                    Triple(true, "Successfully extracted $count pages\n\nSaved to: ${OutputFolderManager.getOutputFolderPath(context)}/${outputResult.outputFile.fileName}", listOf(outputResult.outputFile.contentUri))
+                                    Triple(true, context.resources.getQuantityString(R.plurals.viewer_page_count, count, count) + "\n\nSaved to: ${OutputFolderManager.getOutputFolderPath(context)}/${outputResult.outputFile.fileName}", listOf(outputResult.outputFile.contentUri))
                                 },
                                 onFailure = { error ->
                                     outputResult.outputFile.file.delete()
-                                    Triple(false, error.message ?: "Split failed", emptyList())
+                                    Triple(false, error.message ?: context.getString(R.string.viewer_failed), emptyList())
                                 }
                             )
                         } else {
-                            Triple(false, "Cannot create output file", emptyList())
+                            Triple(false, context.getString(R.string.viewer_failed), emptyList())
                         }
                     } catch (e: Exception) {
-                        Triple(false, e.message ?: "Split failed", emptyList())
+                        Triple(false, e.message ?: context.getString(R.string.viewer_failed), emptyList())
                     }
                 }
                 
@@ -326,336 +329,113 @@ fun SplitScreen(
         }
     }
     
-    Scaffold(
-        topBar = {
-            ToolTopBar(
-                title = stringResource(R.string.tool_split_pdf),
-                onNavigateBack = onNavigateBack
-            )
+    val file = selectedFile
+    val chosenPages = when (selectedMode) {
+        SplitMode.EXTRACT_RANGE -> ((endPage.toIntOrNull() ?: 0) - (startPage.toIntOrNull() ?: 1) + 1).coerceAtLeast(0)
+        SplitMode.SPECIFIC_PAGES -> parsePageNumbers(specificPages, pageCount).size
+        SplitMode.VISUAL_SELECT -> selectedVisualPages.size
+        SplitMode.ALL_PAGES -> pageCount
+    }
+    ToolPage(
+        stringResource(R.string.tool_split_pdf), onNavigateBack,
+        bottom = {
+            if (isProcessing) OperationProgress(progress, stringResource(R.string.split_progress))
+            else if (file == null) MainButton(
+                stringResource(R.string.action_select_pdf), { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+            ) else {
+                // A file for each page cannot go into one file that is chosen by hand.
+                val oneFile = selectedMode != SplitMode.ALL_PAGES
+                if (oneFile) SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
+                MainButton(
+                    pluralStringResource(if (oneFile) R.plurals.split_take_out else R.plurals.split_make_files, chosenPages, chosenPages),
+                    {
+                        if (useCustomLocation && oneFile) savePdfLauncher.safeLaunch(FileManager.keepName(file.name, "part"), context)
+                        else splitWithDefaultLocation()
+                    },
+                    enabled = isValidInput(selectedMode, startPage, endPage, specificPages, selectedVisualPages, pageCount)
+                )
+            }
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Content area
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                if (selectedFile == null) {
-                    EmptyState(
-                        icon = Icons.Default.CallSplit,
-                        title = stringResource(R.string.metadata_no_pdf_selected),
-                        subtitle = stringResource(R.string.split_no_pdf_subtitle),
-                        modifier = Modifier.align(Alignment.Center)
+    ) {
+        if (file == null) {
+            EmptyState(LightboxIcons.Split, stringResource(R.string.tool_choose_pdf), stringResource(R.string.split_no_pdf_subtitle))
+        } else {
+            ToolFile(
+                file.name, pluralStringResource(R.plurals.viewer_page_count, pageCount, pageCount) + ", " + file.formattedSize
+            ) { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+            ToolCard(stringResource(R.string.split_what)) {
+                SplitMode.entries.forEach { mode ->
+                    ChoiceWithNote(stringResource(mode.title), stringResource(mode.note), mode == selectedMode, { selectedMode = mode })
+                }
+            }
+            when (selectedMode) {
+                SplitMode.EXTRACT_RANGE -> ToolCard(stringResource(R.string.split_range_of, pageCount)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                        PageField(startPage, { startPage = it }, stringResource(R.string.split_from), pageCount, Modifier.weight(1f))
+                        PageField(endPage, { endPage = it }, stringResource(R.string.split_to), pageCount, Modifier.weight(1f))
+                    }
+                }
+                SplitMode.SPECIFIC_PAGES -> ToolCard(stringResource(R.string.split_range_of, pageCount)) {
+                    OutlinedTextField(
+                        specificPages, { specificPages = it }, Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.split_page_numbers)) },
+                        placeholder = { Text(stringResource(R.string.split_placeholder)) },
+                        singleLine = true, shape = RoundedCornerShape(16.dp)
                     )
-                } else if (selectedMode == SplitMode.VISUAL_SELECT) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        SelectedFileHeader(
-                            selectedFile = selectedFile!!,
-                            pageCount = pageCount,
-                            onRemove = { selectedFile = null }
-                        )
-                        
-                        // Compact mode switcher row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Visual Selection",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            TextButton(
-                                onClick = { selectedMode = SplitMode.EXTRACT_RANGE },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.split_switch_mode), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        
-                        // Shortcuts Bar
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ShortcutChip(
-                                text = "All",
-                                onClick = { selectedVisualPages = (1..pageCount).toSet() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ShortcutChip(
-                                text = "Even",
-                                onClick = { selectedVisualPages = (1..pageCount).filter { it % 2 == 0 }.toSet() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ShortcutChip(
-                                text = "Odd",
-                                onClick = { selectedVisualPages = (1..pageCount).filter { it % 2 != 0 }.toSet() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ShortcutChip(
-                                text = "Clear",
-                                onClick = { selectedVisualPages = emptySet() },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        
-                        // Grid of page previews
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            PdfThumbnailGrid(
-                                uri = selectedFile!!.uri,
-                                pageCount = pageCount,
-                                selectedPages = selectedVisualPages,
-                                onPageSelected = { pageNum ->
-                                    selectedVisualPages = if (selectedVisualPages.contains(pageNum)) {
-                                        selectedVisualPages - pageNum
-                                    } else {
-                                        selectedVisualPages + pageNum
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        
-                        // Save location selector
-                        SaveLocationSelector(
-                            useCustomLocation = useCustomLocation,
-                            onUseCustomLocationChange = { useCustomLocation = it }
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(vertical = 16.dp)
-                    ) {
-                        // Selected file info
-                        item {
-                            SelectedFileHeader(
-                                selectedFile = selectedFile!!,
-                                pageCount = pageCount,
-                                onRemove = { selectedFile = null }
-                            )
-                        }
-                        
-                        // Split mode selection
-                        item {
-                            Text(
-                                text = "Split Mode",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        
-                        item {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SplitMode.entries.forEach { mode ->
-                                    SplitModeOption(
-                                        mode = mode,
-                                        isSelected = selectedMode == mode,
-                                        onClick = { selectedMode = mode }
-                                    )
-                                }
-                            }
-                        }
-                        
-                        // Mode-specific options
-                        item {
-                            when (selectedMode) {
-                                SplitMode.EXTRACT_RANGE -> {
-                                    RangeInput(
-                                        startPage = startPage,
-                                        endPage = endPage,
-                                        maxPages = pageCount,
-                                        onStartChange = { startPage = it },
-                                        onEndChange = { endPage = it }
-                                    )
-                                }
-                                SplitMode.SPECIFIC_PAGES -> {
-                                    SpecificPagesInput(
-                                        value = specificPages,
-                                        onChange = { specificPages = it },
-                                        maxPages = pageCount
-                                    )
-                                }
-                                SplitMode.ALL_PAGES -> {
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                                        )
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Info,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Text(
-                                                text = "This will create $pageCount separate PDF files, one for each page.",
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-                                        }
-                                    }
-                                }
-                                else -> {} // Should not be reached since VISUAL_SELECT is handled separately
-                            }
-                        }
-                        
-                        // Save location option
-                        item {
-                            SaveLocationSelector(
-                                useCustomLocation = useCustomLocation,
-                                onUseCustomLocationChange = { useCustomLocation = it }
-                            )
-                        }
-                    }
                 }
-                
-                // Progress overlay
-                if (isProcessing) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                OperationProgress(
-                                    progress = progress,
-                                    message = "Extracting pages..."
-                                )
-                            }
-                        }
-                    }
+                SplitMode.VISUAL_SELECT -> ToolCard {
+                    ChoicePills(
+                        listOf(
+                            (1..pageCount).toSet() to stringResource(R.string.action_select_all),
+                            (1..pageCount step 2).toSet() to stringResource(R.string.split_odd),
+                            (2..pageCount step 2).toSet() to stringResource(R.string.split_even),
+                            emptySet<Int>() to stringResource(R.string.action_select_none)
+                        ), selectedVisualPages, { selectedVisualPages = it }
+                    )
+                    // Scrolls by itself, so it needs a height of its own.
+                    PdfThumbnailGrid(
+                        uri = file.uri, pageCount = pageCount, selectedPages = selectedVisualPages,
+                        onPageSelected = {
+                            selectedVisualPages = if (it in selectedVisualPages) selectedVisualPages - it else selectedVisualPages + it
+                        },
+                        modifier = Modifier.fillMaxWidth().height(420.dp)
+                    )
                 }
-            }
-            
-            // Bottom action area
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                tonalElevation = 3.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    if (selectedFile == null) {
-                        ActionButton(
-                            text = "Select PDF",
-                            onClick = {
-                                pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context)
-                            },
-                            icon = Icons.Default.FolderOpen
-                        )
-                    } else {
-                        val pageInfo = when (selectedMode) {
-                            SplitMode.EXTRACT_RANGE -> {
-                                val start = startPage.toIntOrNull() ?: 1
-                                val end = endPage.toIntOrNull() ?: pageCount
-                                "${(end - start + 1).coerceAtLeast(0)} pages"
-                            }
-                            SplitMode.SPECIFIC_PAGES -> {
-                                "${parsePageNumbers(specificPages, pageCount).size} pages"
-                            }
-                            SplitMode.VISUAL_SELECT -> {
-                                "${selectedVisualPages.size} pages"
-                            }
-                            SplitMode.ALL_PAGES -> "$pageCount files"
-                        }
-                        
-                        ActionButton(
-                            text = "Split ($pageInfo)",
-                            onClick = {
-                                if (useCustomLocation) {
-                                    val fileName = FileManager.keepName(selectedFile?.name, "part")
-                                    savePdfLauncher.safeLaunch(fileName, context)
-                                } else {
-                                    splitWithDefaultLocation()
-                                }
-                            },
-                            enabled = isValidInput(selectedMode, startPage, endPage, specificPages, selectedVisualPages, pageCount),
-                            isLoading = isProcessing,
-                            icon = Icons.Default.CallSplit
-                        )
-                    }
-                }
+                SplitMode.ALL_PAGES -> Unit
             }
         }
     }
-    
-    // Result dialog with View option (for single output)
-    if (showResult) {
-        ResultDialog(
-            isSuccess = resultSuccess,
-            title = if (resultSuccess) "Split Complete" else "Split Failed",
-            message = resultMessage,
-            onDismiss = { 
-                showResult = false
-                resultUris = emptyList()
-            },
-            resultUri = resultUris.firstOrNull(),
-            canRename = resultUris.size == 1
-        )
-    }
-    
-    // Multi-output result screen (for ALL_PAGES mode)
-    if (showMultiOutputScreen && resultUris.isNotEmpty()) {
-        MultiOutputResultScreen(
-            title = stringResource(R.string.split_all_pages_title),
-            outputUris = resultUris,
-            isImageOutput = false,
-            onNavigateBack = { 
-                showMultiOutputScreen = false
-                resultUris = emptyList()
-                selectedFile = null
-            }
-        )
-    }
+
+    if (showResult) ResultDialog(
+        isSuccess = resultSuccess,
+        title = stringResource(if (resultSuccess) R.string.split_done else R.string.tool_did_not_work),
+        message = resultMessage,
+        onDismiss = {
+            showResult = false
+            resultUris = emptyList()
+        },
+        resultUri = resultUris.firstOrNull(),
+        canRename = resultUris.size == 1
+    )
+
+    if (showMultiOutputScreen && resultUris.isNotEmpty()) MultiOutputResultScreen(
+        title = stringResource(R.string.split_done),
+        outputUris = resultUris,
+        isImageOutput = false,
+        onNavigateBack = {
+            showMultiOutputScreen = false
+            resultUris = emptyList()
+            selectedFile = null
+        }
+    )
 }
+
+@Composable
+private fun PageField(value: String, onValue: (String) -> Unit, label: String, pageCount: Int, modifier: Modifier) = OutlinedTextField(
+    value, { onValue(it.filter(Char::isDigit).take(6)) }, modifier, label = { Text(label) },
+    isError = value.isNotEmpty() && value.toIntOrNull() !in 1..pageCount, singleLine = true, shape = RoundedCornerShape(16.dp),
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+)
 
 private fun performSplit(
     context: android.content.Context,
@@ -702,148 +482,17 @@ private fun performSplit(
             
             result.fold(
                 onSuccess = { count ->
-                    onResult(true, "Successfully extracted $count pages", listOf(outputUri))
+                    onResult(true, context.resources.getQuantityString(R.plurals.viewer_page_count, count, count), listOf(outputUri))
                 },
                 onFailure = { error ->
-                    onResult(false, error.message ?: "Split failed", emptyList())
+                    onResult(false, error.message ?: context.getString(R.string.viewer_failed), emptyList())
                 }
             )
         } else {
-            onResult(false, "Cannot create output file", emptyList())
+            onResult(false, context.getString(R.string.viewer_failed), emptyList())
         }
         
         onProcessing(false)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SplitModeOption(
-    mode: SplitMode,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            }
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(
-                selected = isSelected,
-                onClick = onClick
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(
-                    text = mode.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = mode.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RangeInput(
-    startPage: String,
-    endPage: String,
-    maxPages: Int,
-    onStartChange: (String) -> Unit,
-    onEndChange: (String) -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Page Range (1 - $maxPages)",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium
-            )
-            
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = startPage,
-                    onValueChange = onStartChange,
-                    label = { Text(stringResource(R.string.split_from)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                
-                Text("to", style = MaterialTheme.typography.bodyMedium)
-                
-                OutlinedTextField(
-                    value = endPage,
-                    onValueChange = onEndChange,
-                    label = { Text(stringResource(R.string.split_to)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpecificPagesInput(
-    value: String,
-    onChange: (String) -> Unit,
-    maxPages: Int
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onChange,
-                label = { Text(stringResource(R.string.split_page_numbers)) },
-                placeholder = { Text(stringResource(R.string.split_placeholder)) },
-                supportingText = { Text("Enter page numbers or ranges (1 - $maxPages)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-        }
     }
 }
 
@@ -901,81 +550,3 @@ private fun isValidInput(
         SplitMode.ALL_PAGES -> true
     }
 }
-
-@Composable
-private fun SelectedFileHeader(
-    selectedFile: PdfFileInfo,
-    pageCount: Int,
-    onRemove: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.PictureAsPdf,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = selectedFile.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "$pageCount pages • ${selectedFile.formattedSize}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                )
-            }
-            IconButton(onClick = onRemove) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.action_remove),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShortcutChip(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(vertical = 8.dp)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-

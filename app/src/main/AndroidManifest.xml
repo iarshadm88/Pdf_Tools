@@ -39,6 +39,10 @@
         <intent>
             <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
         </intent>
+        <!-- The phone's voice, for reading aloud -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="com.mixplorer" />
         <package android:name="com.mixplorer.silver" />
         <package android:name="pl.solidexplorer2" />

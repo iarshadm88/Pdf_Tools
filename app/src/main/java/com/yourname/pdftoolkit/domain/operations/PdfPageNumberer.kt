@@ -47,7 +47,9 @@ data class PageNumberOptions(
     val marginX: Float = 50f,
     val marginY: Float = 30f,
     val startPage: Int = 1,
-    val startNumber: Int = 1
+    val startNumber: Int = 1,
+    /** For trying the options on a copy of one page: which page it is, from 1, and of how many. */
+    val standsFor: Pair<Int, Int>? = null
 )
 
 /**
@@ -102,7 +104,8 @@ class PdfPageNumberer {
             for (pageIndex in 0 until totalPages) {
                 ensureActive()
                 // Skip pages before startPage (1-indexed)
-                if (pageIndex + 1 < options.startPage) {
+                val pageNumber = options.standsFor?.first ?: (pageIndex + 1)
+                if (pageNumber < options.startPage) {
                     continue
                 }
                 
@@ -112,8 +115,8 @@ class PdfPageNumberer {
                 val pageHeight = pageRect.height
                 
                 // Calculate current page number
-                val currentPageNum = options.startNumber + (pageIndex + 1 - options.startPage)
-                val totalDisplayPages = totalPages - options.startPage + 1
+                val currentPageNum = options.startNumber + (pageNumber - options.startPage)
+                val totalDisplayPages = (options.standsFor?.second ?: totalPages) - options.startPage + 1
                 
                 // Format the page number text
                 val pageNumberText = formatPageNumber(currentPageNum, totalDisplayPages, options.format)

@@ -204,6 +204,24 @@ class ViewerActivityTest {
     }
 
     @Test
+    fun `a page can be bookmarked and found again`() {
+        open(book()).use {
+            waitForPage(1, 1000)
+            fun menu(item: Int) {
+                compose.onNodeWithContentDescription(context.getString(R.string.cd_more_options)).performClick()
+                compose.onNodeWithText(context.getString(item)).performClick()
+                compose.waitForIdle()
+            }
+            menu(R.string.viewer_bookmark_add)
+            compose.onNodeWithContentDescription(context.getString(R.string.viewer_bookmarked)).assertExists()
+            menu(R.string.viewer_bookmarks)
+            compose.onNodeWithContentDescription(context.getString(R.string.viewer_bookmark_remove_page, 1)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.viewer_bookmarked)).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun `a short PDF has no handle`() {
         open(pdf("Invoice.pdf")).use {
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).assertDoesNotExist()

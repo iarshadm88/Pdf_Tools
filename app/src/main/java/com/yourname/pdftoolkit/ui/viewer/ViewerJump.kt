@@ -201,10 +201,11 @@ internal fun BackToPage(page: Int, onBack: () -> Unit, onDismiss: () -> Unit, mo
         }
     }
 
-/** A page number to type, and the PDF's own contents to tap. */
+/** A page number to type, and the bookmarks and the PDF's own contents to tap. */
 @Composable
 internal fun BoxScope.ChaptersSheet(
-    visible: Boolean, page: Int, pageCount: Int, chapters: List<Chapter>, onGo: (Int) -> Unit, onDismiss: () -> Unit
+    visible: Boolean, page: Int, pageCount: Int, chapters: List<Chapter>, bookmarks: List<Int>,
+    onBookmark: (Int) -> Unit, onGo: (Int) -> Unit, onDismiss: () -> Unit
 ) = LightboxSheet(visible, stringResource(R.string.viewer_go_to), onDismiss, fullHeight = true) {
     var input by remember { mutableStateOf("") }
     val chosen = input.toIntOrNull()?.takeIf { it in 1..pageCount }
@@ -222,13 +223,33 @@ internal fun BoxScope.ChaptersSheet(
         )
         MainButton(stringResource(R.string.action_go), { chosen?.let(onGo) }, Modifier.width(96.dp), enabled = chosen != null)
     }
-    Text(
-        stringResource(R.string.viewer_chapters), style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = 26.dp, top = 16.dp, bottom = 4.dp)
-    )
     val current = remember(chapters, page) { chapters.indexOf(Chapters.at(chapters, page - 1)) }
-    val list = rememberLazyListState((current - 2).coerceAtLeast(0))
+    val list = rememberLazyListState(if (bookmarks.isEmpty()) (current - 1).coerceAtLeast(0) else 0)
     LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp)) {
+        if (bookmarks.isNotEmpty()) item { ListTitle(R.string.viewer_bookmarks) }
+        items(bookmarks, key = { "mark-$it" }) { mark ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onGo(mark + 1) }
+                    .heightIn(min = 56.dp).padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(LightboxIcons.Bookmarked, null, Modifier.size(20.dp), tint = Lightbox.colors.accentLine)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Text(stringResource(R.string.cd_page_number, mark + 1), style = MaterialTheme.typography.bodyLarge)
+                    Chapters.at(chapters, mark)?.let {
+                        Text(
+                            it.title, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                LightboxIconButton(
+                    LightboxIcons.Close, stringResource(R.string.viewer_bookmark_remove_page, mark + 1), { onBookmark(mark) },
+                    tint = Lightbox.colors.muted
+                )
+            }
+        }
+        if (chapters.isNotEmpty()) item { ListTitle(R.string.viewer_chapters) }
         items(chapters.size) { index ->
             val chapter = chapters[index]
             val on = index == current
@@ -254,3 +275,9 @@ internal fun BoxScope.ChaptersSheet(
         }
     }
 }
+
+@Composable
+private fun ListTitle(text: Int) = Text(
+    stringResource(text), style = MaterialTheme.typography.titleSmall,
+    modifier = Modifier.padding(start = 14.dp, top = 16.dp, bottom = 4.dp)
+)

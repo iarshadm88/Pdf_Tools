@@ -133,7 +133,10 @@ private val BAR_SPACE = 112.dp
 fun AppNavigation(
     navController: NavHostController,
     modifier: Modifier = Modifier,
-    startDestination: String = Screen.Start.route
+    startDestination: String = Screen.Start.route,
+    /** A tool to open at once, asked for from outside. */
+    openTool: String? = null,
+    onToolOpened: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val entry by navController.currentBackStackEntryAsState()
@@ -169,6 +172,13 @@ fun AppNavigation(
     }
 
     var adding by rememberSaveable { mutableStateOf(false) }
+    // Only once there is a screen to open it on.
+    LaunchedEffect(openTool, entry != null) {
+        if (openTool != null && entry != null) {
+            onToolOpened()
+            getAllTools().firstOrNull { it.id == openTool }?.let(useTool)
+        }
+    }
 
     Box(modifier.fillMaxSize().background(Lightbox.colors.ground)) {
         NavHost(

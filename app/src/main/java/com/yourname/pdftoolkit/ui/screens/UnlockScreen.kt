@@ -1,5 +1,10 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.MainButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.stringResource
+import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.util.safeLaunch
 
 import android.net.Uri
@@ -103,34 +108,18 @@ fun UnlockScreen(
                         onSuccess = { unlockResult ->
                             resultSuccess = true
                             resultUri = saveUri
-                            resultMessage = buildString {
-                                append("PDF unlocked successfully!")
-                                unlockResult.originalPermissions?.let { perms ->
-                                    append("\n\nOriginal restrictions:")
-                                    if (!perms.canPrint) append("\n• Printing was disabled")
-                                    if (!perms.canCopy) append("\n• Copying was disabled")
-                                    if (!perms.canModify) append("\n• Editing was disabled")
-                                    if (!perms.canAnnotate) append("\n• Annotations were disabled")
-                                }
-                            }
+                            resultMessage = unlockedRights(context, unlockResult)
                             selectedFile = null
                             password = ""
                         },
                         onFailure = { error ->
                             resultSuccess = false
-                            resultMessage = when (error) {
-                                is UnlockError.IncorrectPassword -> "Incorrect password. Please try again."
-                                is UnlockError.NotEncrypted -> "This PDF is not encrypted."
-                                is UnlockError.FileNotFound -> "Cannot open the file."
-                                is UnlockError.EmptyDocument -> "The PDF has no pages."
-                                is UnlockError.GenericError -> error.message
-                                else -> error.message ?: "Failed to unlock PDF"
-                            }
+                            resultMessage = unlockProblem(context, error)
                         }
                     )
                 } ?: run {
                     resultSuccess = false
-                    resultMessage = "Cannot create output file"
+                    resultMessage = context.getString(R.string.viewer_failed)
                 }
                 
                 isProcessing = false
@@ -165,36 +154,21 @@ fun UnlockScreen(
                         
                         unlockResult.fold(
                             onSuccess = { result ->
-                                val message = buildString {
-                                    append("PDF unlocked successfully!\n\nSaved to: ${OutputFolderManager.getOutputFolderPath(context)}/${outputResult.outputFile.fileName}")
-                                    result.originalPermissions?.let { perms ->
-                                        append("\n\nOriginal restrictions:")
-                                        if (!perms.canPrint) append("\n• Printing was disabled")
-                                        if (!perms.canCopy) append("\n• Copying was disabled")
-                                        if (!perms.canModify) append("\n• Editing was disabled")
-                                        if (!perms.canAnnotate) append("\n• Annotations were disabled")
-                                    }
-                                }
+                                val message = unlockedRights(context, result) +
+                                    "\n\nSaved to: ${OutputFolderManager.getOutputFolderPath(context)}/${outputResult.outputFile.fileName}"
                                 Triple(true, message, outputResult.outputFile.contentUri)
                             },
                             onFailure = { error ->
                                 outputResult.outputFile.file.delete()
-                                val errorMsg = when (error) {
-                                    is UnlockError.IncorrectPassword -> "Incorrect password. Please try again."
-                                    is UnlockError.NotEncrypted -> "This PDF is not encrypted."
-                                    is UnlockError.FileNotFound -> "Cannot open the file."
-                                    is UnlockError.EmptyDocument -> "The PDF has no pages."
-                                    is UnlockError.GenericError -> error.message
-                                    else -> error.message ?: "Failed to unlock PDF"
-                                }
+                                val errorMsg = unlockProblem(context, error)
                                 Triple(false, errorMsg, null)
                             }
                         )
                     } else {
-                        Triple(false, "Cannot create output file", null)
+                        Triple(false, context.getString(R.string.viewer_failed), null)
                     }
                 } catch (e: Exception) {
-                    Triple(false, e.message ?: "Failed to unlock PDF", null)
+                    Triple(false, e.message ?: context.getString(R.string.viewer_failed), null)
                 }
             }
             
@@ -210,261 +184,73 @@ fun UnlockScreen(
         }
     }
     
-    Scaffold(
-        topBar = {
-            ToolTopBar(
-                title = "Unlock PDF",
-                onNavigateBack = onNavigateBack
-            )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Content area
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                if (selectedFile == null) {
-                    EmptyState(
-                        icon = Icons.Default.LockOpen,
-                        title = "No PDF Selected",
-                        subtitle = "Select a password-protected PDF to unlock",
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(vertical = 16.dp)
-                    ) {
-                        // Selected file info
-                        item {
-                            FileItemCard(
-                                fileName = selectedFile!!.name,
-                                fileSize = selectedFile!!.formattedSize,
-                                onRemove = { 
-                                    selectedFile = null
-                                    password = ""
-                                    isEncrypted = null
-                                }
-                            )
-                        }
-                        
-                        // Encryption status
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = when (isEncrypted) {
-                                        true -> MaterialTheme.colorScheme.errorContainer
-                                        false -> MaterialTheme.colorScheme.tertiaryContainer
-                                        null -> MaterialTheme.colorScheme.primaryContainer
-                                    }
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = when (isEncrypted) {
-                                            true -> Icons.Default.Lock
-                                            false -> Icons.Default.LockOpen
-                                            null -> Icons.Default.HourglassEmpty
-                                        },
-                                        contentDescription = null
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = when (isEncrypted) {
-                                                true -> "PDF is Password Protected"
-                                                false -> "PDF is Not Encrypted"
-                                                null -> "Checking encryption status..."
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        if (isEncrypted == false) {
-                                            Text(
-                                                text = "This file does not require unlocking",
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        
-                        // Password input (only show if encrypted)
-                        if (isEncrypted == true) {
-                            item {
-                                Text(
-                                    text = "Enter Password",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            
-                            item {
-                                OutlinedTextField(
-                                    value = password,
-                                    onValueChange = { password = it },
-                                    label = { Text("Password") },
-                                    placeholder = { Text("Enter PDF password") },
-                                    singleLine = true,
-                                    visualTransformation = if (passwordVisible) {
-                                        VisualTransformation.None
-                                    } else {
-                                        PasswordVisualTransformation()
-                                    },
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Password
-                                    ),
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = { passwordVisible = !passwordVisible }
-                                        ) {
-                                            Icon(
-                                                imageVector = if (passwordVisible) {
-                                                    Icons.Default.VisibilityOff
-                                                } else {
-                                                    Icons.Default.Visibility
-                                                },
-                                                contentDescription = if (passwordVisible) {
-                                                    "Hide password"
-                                                } else {
-                                                    "Show password"
-                                                }
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            
-                            item {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Info,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = "The unlocked PDF will be saved as a new file without any password protection.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Progress overlay
-                if (isProcessing) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp)
-                            .align(Alignment.Center)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            OperationProgress(
-                                progress = progress,
-                                message = "Unlocking PDF..."
-                            )
-                        }
-                    }
-                }
+    val chosen = selectedFile
+    ToolPage(
+        stringResource(R.string.tool_unlock_pdf), onNavigateBack,
+        bottom = {
+            if (isProcessing) OperationProgress(progress, stringResource(R.string.unlock_working))
+            else if (chosen == null) MainButton(
+                stringResource(R.string.action_select_pdf), { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+            ) else {
+                if (isEncrypted == true) SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
+                MainButton(stringResource(R.string.tool_unlock_pdf), {
+                    if (useCustomLocation) saveFileLauncher.safeLaunch("${chosen.name.removeSuffix(".pdf")}.pdf", context)
+                    else unlockWithDefaultLocation()
+                }, enabled = isEncrypted == true && password.isNotEmpty())
             }
-            
-            // Bottom action area
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                tonalElevation = 3.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    if (selectedFile == null) {
-                        ActionButton(
-                            text = "Select PDF",
-                            onClick = {
-                                pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context)
-                            },
-                            icon = Icons.Default.FolderOpen
+        }
+    ) {
+        if (chosen == null) {
+            EmptyState(LightboxIcons.Unlock, stringResource(R.string.tool_choose_pdf), stringResource(R.string.unlock_no_pdf))
+        } else {
+            ToolFile(chosen.name, chosen.formattedSize) { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
+            when (isEncrypted) {
+                null -> ToolNote(stringResource(R.string.unlock_checking))
+                false -> ToolNote(stringResource(R.string.unlock_not_needed))
+                true -> {
+                    ToolCard(stringResource(R.string.unlock_password_title)) {
+                        OutlinedTextField(
+                            password, { password = it }, Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.unlock_password)) }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                         )
-                    } else {
-                        // Save location option
-                        SaveLocationSelector(
-                            useCustomLocation = useCustomLocation,
-                            onUseCustomLocationChange = { useCustomLocation = it }
-                        )
-                        
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        ActionButton(
-                            text = "Unlock PDF",
-                            onClick = {
-                                if (useCustomLocation) {
-                                    val baseName = selectedFile!!.name.removeSuffix(".pdf")
-                                    saveFileLauncher.safeLaunch("${baseName}.pdf", context)
-                                } else {
-                                    unlockWithDefaultLocation()
-                                }
-                            },
-                            enabled = isEncrypted == true && password.isNotEmpty(),
-                            isLoading = isProcessing,
-                            icon = Icons.Default.LockOpen
-                        )
+                        ToolSwitch(stringResource(R.string.unlock_show), passwordVisible) { passwordVisible = it }
                     }
+                    ToolNote(stringResource(R.string.unlock_note))
                 }
             }
         }
     }
-    
-    // Result dialog with View option
-    if (showResult) {
-        ResultDialog(
-            isSuccess = resultSuccess,
-            title = if (resultSuccess) "PDF Unlocked" else "Unlock Failed",
-            message = resultMessage,
-            onDismiss = { 
-                showResult = false
-                resultUri = null
-            },
-            resultUri = resultUri
-        )
+
+    if (showResult) ResultDialog(
+        isSuccess = resultSuccess,
+        title = stringResource(if (resultSuccess) R.string.unlock_done else R.string.tool_did_not_work),
+        message = resultMessage,
+        onDismiss = {
+            showResult = false
+            resultUri = null
+        },
+        resultUri = resultUri
+    )
+}
+
+private fun unlockProblem(context: android.content.Context, error: Throwable): String = context.getString(
+    when (error) {
+        is UnlockError.IncorrectPassword -> R.string.unlock_wrong
+        is UnlockError.NotEncrypted -> R.string.unlock_not_needed
+        is UnlockError.FileNotFound -> R.string.tool_cannot_open
+        is UnlockError.EmptyDocument -> R.string.tool_no_pages
+        else -> R.string.viewer_failed
     }
+)
+
+/** What the PDF did not allow before, one on a line. */
+private fun unlockedRights(context: android.content.Context, result: com.yourname.pdftoolkit.domain.operations.UnlockResult): String {
+    val before = result.originalPermissions ?: return ""
+    val limits = listOfNotNull(
+        R.string.unlock_right_print.takeIf { !before.canPrint }, R.string.unlock_right_copy.takeIf { !before.canCopy },
+        R.string.unlock_right_edit.takeIf { !before.canModify }, R.string.unlock_right_notes.takeIf { !before.canAnnotate }
+    )
+    return if (limits.isEmpty()) "" else context.getString(R.string.unlock_now_allowed, limits.joinToString(", ") { context.getString(it) })
 }

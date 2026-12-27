@@ -57,6 +57,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
     var allowed by remember { mutableStateOf(DevicePdfs.hasAccess(context)) }
     var phone by remember { mutableStateOf<List<DevicePdf>?>(null) }
     var clearing by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(FileSort.load(context)) }
 
     suspend fun load() {
         recent = recentDocuments(context)
@@ -78,7 +79,9 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
             android.widget.Toast.makeText(context, R.string.files_phone_no_settings, android.widget.Toast.LENGTH_LONG).show()
         }
     }
-    val onPhone = remember(phone, query) { phone.orEmpty().filter { DevicePdfs.matches(it.name, query) } }
+    val onPhone = remember(phone, query, sort) {
+        sort.of(phone.orEmpty().filter { DevicePdfs.matches(it.name, query) }, { it.name }, { it.size }, { it.changed })
+    }
 
     val files = recent.orEmpty().filter {
         it.name.contains(query.trim(), true) && when (kind) {
@@ -86,7 +89,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
             FileKind.PDF -> !it.isWord
             FileKind.WORD -> it.isWord
         }
-    }
+    }.let { found -> sort.of(found, { it.title }, { it.size }, { it.lastAccessed }) }
     val entries = history.orEmpty().filter {
         listOfNotNull(it.operationName, it.outputFileName, it.inputFileName).any { text -> text.contains(query.trim(), true) }
     }
@@ -105,7 +108,13 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                         FilesTab.HISTORY to stringResource(R.string.history_title)
                     ), tab, { tab = it }
                 )
-                SearchField(query, { query = it }, stringResource(R.string.files_search), Modifier.padding(top = 10.dp))
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SearchField(query, { query = it }, stringResource(R.string.files_search), Modifier.weight(1f))
+                    if (tab != FilesTab.HISTORY) SortButton(sort) {
+                        sort = it
+                        FileSort.save(context, it)
+                    }
+                }
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (tab == FilesTab.RECENT) FileKind.entries.forEach { option ->
                         val on = kind == option
@@ -252,6 +261,25 @@ private fun HistoryRow(entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?)
             )
         }
         MenuItem(R.string.action_remove, LightboxIcons.Delete) { dismiss(); onDelete() }
+    }
+}
+
+@Composable
+private fun SortButton(sort: FileSort, onSort: (FileSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LightboxIconButton(LightboxIcons.Sort, stringResource(R.string.files_sort), { open = true })
+        DropdownMenu(open, { open = false }, Modifier.background(Lightbox.colors.surface)) {
+            FileSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    { Text(stringResource(option.titleRes), style = MaterialTheme.typography.bodyLarge) },
+                    { open = false; onSort(option) },
+                    trailingIcon = {
+                        if (option == sort) Icon(LightboxIcons.Check, stringResource(R.string.files_sort_chosen), tint = Lightbox.colors.accentLine)
+                    }
+                )
+            }
+        }
     }
 }
 
