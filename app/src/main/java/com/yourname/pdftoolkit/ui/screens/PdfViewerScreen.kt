@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yourname.pdftoolkit.ui.components.ResultDialog
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.SafUriManager
@@ -497,7 +498,7 @@ fun PdfViewerScreen(
 
     var pickPage by remember { mutableIntStateOf(-1) }
     var pickAt by remember { mutableStateOf(Offset.Zero) }
-    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val picturePicker = rememberLauncherForActivityResult(PickFile()) { uri ->
         if (uri != null && pickPage >= 0) viewModel.placePicture(context, pickPage, pickAt, uri)
     }
 

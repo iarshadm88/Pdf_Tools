@@ -53,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFiles
 import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.OperationType
@@ -307,7 +308,7 @@ fun ScanToPdfScreen(onNavigateBack: () -> Unit, viewModel: ScanToPdfViewModel = 
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera = true
         else permission.safeLaunch(Manifest.permission.CAMERA, context)
     }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { arrived(it, cleaned = false) }
+    val gallery = rememberLauncherForActivityResult(PickFiles()) { arrived(it, cleaned = false) }
     val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) arrived(SmartDocScanner.pages(result.data), cleaned = true)
     }

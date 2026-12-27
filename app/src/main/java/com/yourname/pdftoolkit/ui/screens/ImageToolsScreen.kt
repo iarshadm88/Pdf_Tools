@@ -4,6 +4,7 @@ import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFiles
 
 import android.content.ContentValues
 import android.content.Intent
@@ -102,7 +103,7 @@ fun ImageToolsScreen(
     
     // Image picker launcher
     val pickImagesLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
+        contract = PickFiles()
     ) { uris ->
         if (uris.isNotEmpty()) {
             selectedImages = uris

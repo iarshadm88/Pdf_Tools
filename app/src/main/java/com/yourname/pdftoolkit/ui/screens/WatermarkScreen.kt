@@ -250,7 +250,7 @@ fun WatermarkScreen(
     )
     
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        contract = PickFile()
     ) { uri ->
         uri?.let { viewModel.setWatermarkImage(it) }
     }

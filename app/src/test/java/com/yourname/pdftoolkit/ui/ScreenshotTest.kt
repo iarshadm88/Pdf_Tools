@@ -295,6 +295,20 @@ class ScreenshotTest {
                 app.shoot("$theme-l2-picker-search")
             }
         }
+        TestFiles.gallery((0 until 14).map { n ->
+            TestFiles.picture(File(papers, listOf("Camera", "WhatsApp Images", "Screenshots")[n % 3] + "/Photo $n.jpg"), android.graphics.Color.HSVToColor(floatArrayOf(n * 25f, 0.5f, 0.8f)))
+        })
+        for (types in listOf(arrayOf("image/*"), arrayOf("application/pdf", "image/*"))) ActivityScenario.launch<com.yourname.pdftoolkit.ui.picker.PickerActivity>(
+            com.yourname.pdftoolkit.ui.picker.PickerActivity.intent(context, types, true)
+        ).use { app ->
+            if (types.size > 1) tap(R.string.picker_tab_pictures)
+            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Photo 0.jpg", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            listOf(4, 1).forEach { compose.onNodeWithContentDescription("Photo $it.jpg", substring = true).performClick() }
+            Thread.sleep(1500)
+            compose.waitForIdle()
+            app.shoot("$theme-m${types.size}-pictures")
+        }
+        TestFiles.Gallery.files = emptyList()
         papers.deleteRecursively()
         val shared = (1..3).map { n ->
             File(context.filesDir, "Photo $n.jpg").also { file ->

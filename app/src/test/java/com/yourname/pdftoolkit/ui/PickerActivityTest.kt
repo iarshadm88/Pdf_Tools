@@ -50,7 +50,10 @@ class PickerActivityTest {
     }
 
     @After
-    fun tearDown() { folder.deleteRecursively() }
+    fun tearDown() {
+        folder.deleteRecursively()
+        TestFiles.Gallery.files = emptyList()
+    }
 
     private fun open(types: Array<String>, several: Boolean = false): ActivityScenario<PickerActivity> =
         ActivityScenario.launchActivityForResult<PickerActivity>(PickerActivity.intent(context, types, several)).also { waitFor("Papers") }
@@ -99,6 +102,49 @@ class PickerActivityTest {
                 compose.onAllNodesWithText("Letter.doc").fetchSemanticsNodes().none { row -> row.layoutInfo.isPlaced }
             }
             compose.onNodeWithText("Lease").assertIsDisplayed()
+        }
+    }
+
+    private fun waitForPicture(name: String) = compose.waitUntil(20_000) {
+        compose.onAllNodesWithContentDescription(name, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun gallery() = TestFiles.gallery(
+        listOf("Camera/Beach.jpg", "Camera/Boat.jpg", "Screenshots/Ticket.jpg").map { TestFiles.picture(File(folder, it), android.graphics.Color.RED) }
+    )
+
+    @Test
+    fun `one picture is a tap, and an album narrows the grid`() {
+        gallery()
+        ActivityScenario.launchActivityForResult<PickerActivity>(PickerActivity.intent(context, arrayOf("image/*"), several = false)).use {
+            waitForPicture("Beach.jpg")
+            compose.onNodeWithText(context.getString(R.string.files_recent)).assertDoesNotExist()
+            compose.onNodeWithText("Screenshots").performClick()
+            compose.waitUntil(20_000) {
+                compose.waitForIdle()
+                compose.onAllNodesWithContentDescription("Beach.jpg", substring = true).fetchSemanticsNodes().none { cell -> cell.layoutInfo.isPlaced }
+            }
+            compose.onNodeWithContentDescription("Ticket.jpg", substring = true).performClick()
+            val uri = PickFile().parseResult(it.result.resultCode, it.result.resultData)!!
+            assertEquals("Ticket.jpg", OpenDocumentStore.queryName(context, uri))
+            assertTrue(context.contentResolver.openInputStream(uri)!!.use { picture -> picture.readBytes() }.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `PDFs and pictures can be chosen together, in the order they were tapped`() {
+        gallery()
+        open(pdf + "image/*", several = true).use {
+            compose.onNodeWithText("Lease").performClick()
+            compose.onNodeWithText(context.getString(R.string.picker_tab_pictures)).performClick()
+            waitForPicture("Boat.jpg")
+            compose.onNodeWithContentDescription("Boat.jpg", substring = true).performClick()
+            compose.onNodeWithText(context.getString(R.string.files_phone)).performClick()
+            waitFor("Gas bill")
+            compose.onNodeWithText("Gas bill").performClick()
+            compose.onNodeWithText(context.resources.getQuantityString(R.plurals.picker_add, 3, 3)).performClick()
+            val names = PickFiles().parseResult(it.result.resultCode, it.result.resultData).map { uri -> OpenDocumentStore.queryName(context, uri) }
+            assertEquals(listOf("Lease.pdf", "Boat.jpg", "Gas bill.pdf"), names)
         }
     }
 

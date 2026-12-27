@@ -8,7 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.yourname.pdftoolkit.data.DevicePdfs
 
 /**
- * Asks for a PDF or a Word file, in place of Android's OpenDocument.
+ * Asks for a PDF, a Word file or a picture, in place of Android's OpenDocument.
  *
  * With access to files, Folix shows its own list. Without it, Android's picker opens, which needs
  * no permission at all: nothing in the app depends on that access.

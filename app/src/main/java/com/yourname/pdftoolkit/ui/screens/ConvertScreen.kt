@@ -13,6 +13,7 @@ import com.yourname.pdftoolkit.util.safeLaunch
 
 import androidx.compose.ui.res.stringResource
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.picker.PickFiles
 
 import android.app.Activity
 import android.net.Uri
@@ -159,7 +160,7 @@ fun ConvertScreen(
             selectedImages = selectedImages + newImages
         }
     }
-    val pickImagesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addImages(it) }
+    val pickImagesLauncher = rememberLauncherForActivityResult(PickFiles()) { addImages(it) }
     LaunchedEffect(Unit) { if (selectedImages.isEmpty()) addImages(initialImages) }
     
     // Save file launcher (for custom location)

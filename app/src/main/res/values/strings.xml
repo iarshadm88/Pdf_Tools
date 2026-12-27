@@ -1089,7 +1089,14 @@ Saved to: %1$s</string>
     <string name="picker_files">Choose files</string>
     <string name="picker_none">No files to choose here</string>
     <string name="picker_other">Other places</string>
-    <string name="picker_other_pictures">Pictures and other places</string>
+    <string name="picker_picture">Choose a picture</string>
+    <string name="picker_pictures">Choose pictures</string>
+    <string name="picker_tab_pictures">Pictures</string>
+    <string name="picker_no_pictures">No pictures found on this phone</string>
+    <plurals name="picker_add_pictures">
+        <item quantity="one">Use %1$d picture</item>
+        <item quantity="other">Use %1$d pictures</item>
+    </plurals>
     <string name="picker_no_other">This phone has no other app to choose files with.</string>
     <plurals name="picker_add">
         <item quantity="one">Use %1$d file</item>

@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.DevicePdf
 import com.yourname.pdftoolkit.data.DevicePdfs
+import com.yourname.pdftoolkit.data.DevicePicture
+import com.yourname.pdftoolkit.data.DevicePictures
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.data.FileSort
 import com.yourname.pdftoolkit.data.PersistedFile
@@ -39,7 +41,9 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 /** One line of the list, wherever it comes from. */
 private data class Choice(val uri: Uri, val name: String, val detail: String)
 
-/** The PDFs, and Word files where they are of use, that a tool can start from. */
+private enum class Source { PHONE, RECENT, PICTURES }
+
+/** The PDFs, Word files and pictures that a tool can start from. Only the kinds it can use are offered. */
 @Composable
 fun PickerScreen(
     extensions: Set<String>, pictures: Boolean, several: Boolean,
@@ -48,7 +52,11 @@ fun PickerScreen(
     val context = LocalContext.current
     val wantsPdf = "pdf" in extensions
     val wantsWord = extensions.any { it != "pdf" }
-    var lately by rememberSaveable { mutableStateOf(false) }
+    val onlyPictures = extensions.isEmpty()
+    var source by rememberSaveable { mutableStateOf(if (onlyPictures) Source.PICTURES else Source.PHONE) }
+    val lately = source == Source.RECENT
+    var album by rememberSaveable { mutableStateOf<String?>(null) }
+    var gallery by remember { mutableStateOf<List<DevicePicture>?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(FileSort.load(context)) }
     var phone by remember { mutableStateOf<List<DevicePdf>?>(null) }
@@ -56,7 +64,8 @@ fun PickerScreen(
     // In the order they were tapped, by address.
     var chosen by rememberSaveable { mutableStateOf(ArrayList<String>()) }
 
-    LaunchedEffect(Unit) { DevicePdfs.list(context, extensions).collect { phone = it } }
+    LaunchedEffect(Unit) { if (!onlyPictures) DevicePdfs.list(context, extensions).collect { phone = it } }
+    LaunchedEffect(Unit) { if (pictures) gallery = DevicePictures.list(context) }
     LaunchedEffect(Unit) {
         recent = recentDocuments(context).filter { it.name.substringAfterLast('.', "").lowercase() in extensions && it.toUri() != null }
     }
@@ -84,6 +93,7 @@ fun PickerScreen(
         ToolTopBar(
             stringResource(
                 when {
+                    onlyPictures -> if (several) R.string.picker_pictures else R.string.picker_picture
                     several -> R.string.picker_files
                     wantsPdf && wantsWord -> R.string.picker_file
                     wantsWord -> R.string.picker_word
@@ -91,12 +101,15 @@ fun PickerScreen(
                 }
             ), onLeave
         )
-        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+        if (!onlyPictures) Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
             Segments(
-                listOf(false to stringResource(R.string.files_phone), true to stringResource(R.string.files_recent)),
-                lately, { lately = it }
+                listOfNotNull(
+                    Source.PHONE to stringResource(R.string.files_phone), Source.RECENT to stringResource(R.string.files_recent),
+                    if (pictures) Source.PICTURES to stringResource(R.string.picker_tab_pictures) else null
+                ),
+                source, { source = it }
             )
-            Row(Modifier.padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (source != Source.PICTURES) Row(Modifier.padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchField(query, { query = it }, stringResource(R.string.files_search), Modifier.weight(1f))
                 SortButton(sort) {
                     sort = it
@@ -104,7 +117,10 @@ fun PickerScreen(
                 }
             }
         }
-        LazyColumn(
+        if (source == Source.PICTURES) PictureGrid(
+            gallery, album, { album = it }, if (several) ({ uri -> chosen.indexOf(uri.toString()) }) else null, pick,
+            Modifier.weight(1f).widthIn(max = 1000.dp).fillMaxWidth()
+        ) else LazyColumn(
             Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp)
         ) {
@@ -143,11 +159,11 @@ fun PickerScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PillButton(
-                LightboxIcons.Folder, stringResource(if (pictures) R.string.picker_other_pictures else R.string.picker_other),
+                LightboxIcons.Folder, stringResource(R.string.picker_other),
                 onElsewhere, Modifier.fillMaxWidth()
             )
             if (several && chosen.isNotEmpty()) MainButton(
-                pluralStringResource(R.plurals.picker_add, chosen.size, chosen.size), { onPicked(chosen.map(Uri::parse)) }
+                pluralStringResource(if (onlyPictures) R.plurals.picker_add_pictures else R.plurals.picker_add, chosen.size, chosen.size), { onPicked(chosen.map(Uri::parse)) }
             )
         }
     }
