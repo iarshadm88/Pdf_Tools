@@ -106,6 +106,23 @@ object DevicePdfs {
         return result
     }
 
+    /**
+     * The file a file manager means by [address], like "509!/Rent/May.pdf": the first part is its own
+     * word for a storage, the rest is the place in it. Tried in the phone's storage and any card, and
+     * then in the folders below, for when that word stands for a folder. Two matches are none.
+     */
+    suspend fun findBySender(context: Context, address: List<String>, access: Boolean = hasAccess(context)): File? {
+        val place = address.drop(1)
+        if (place.isEmpty() || ".." in place || place.size < 2 && !address.first().endsWith("!")) return null
+        val roots = roots(context)
+        val end = place.joinToString("/")
+        roots.map { File(it, end) }.firstOrNull { it.isFile && it.canRead() }?.let { return it }
+        if (place.size < 2 || !access) return null
+        val found = mutableListOf<File>()
+        roots.forEach { root -> walk(root) { currentCoroutineContextActive(); if (it.path.endsWith("/$end")) found += it } }
+        return found.distinctBy { it.canonicalPath }.singleOrNull()
+    }
+
     private fun roots(context: Context): List<File> {
         @Suppress("DEPRECATION")
         val main = Environment.getExternalStorageDirectory()

@@ -31,9 +31,16 @@ data class OpenFailure(val reason: Reason, val detail: String, val allowHelps: B
                 else -> Reason.INTERRUPTED
             }
             val sender = source.authority?.takeIf { it.isNotEmpty() } ?: source.scheme.orEmpty()
+            val named = reason in setOf(Reason.HIDDEN, Reason.ACCESS, Reason.GONE) &&
+                (placeOnPhone(source) != null || source.scheme == "content" && source.pathSegments.firstOrNull()?.endsWith("!") == true)
+            val access = DevicePdfs.hasAccess(context)
             return OpenFailure(
-                reason, listOfNotNull(sender, error?.javaClass?.simpleName, error?.message?.take(200)).joinToString(", "),
-                allowHelps = reason in setOf(Reason.HIDDEN, Reason.ACCESS, Reason.GONE) && placeOnPhone(source) != null && !DevicePdfs.hasAccess(context)
+                reason,
+                listOfNotNull(
+                    sender, error?.javaClass?.simpleName, error?.message?.take(200),
+                    if (named) "access to files " + (if (access) "on" else "off") else null
+                ).joinToString(", "),
+                allowHelps = named && !access
             )
         }
     }
@@ -50,14 +57,10 @@ internal fun placeOnPhone(uri: Uri): File? {
     val path = uri.path ?: return null
     val document = uri.lastPathSegment.orEmpty()
     @Suppress("DEPRECATION") val shared = Environment.getExternalStorageDirectory()
-    val parts = uri.pathSegments
     val file = when {
         uri.authority == "com.android.externalstorage.documents" && document.startsWith("primary:") ->
             File(shared, document.removePrefix("primary:"))
         "/storage/" in path -> File(path.substring(path.indexOf("/storage/")))
-        // "/root/Download/a.pdf", where the first part is the sender's own word for the storage.
-        uri.scheme == "content" && parts.size >= 3 ->
-            File(shared, parts.drop(1).joinToString("/")).takeIf { it.isFile } ?: return null
         else -> return null
     }
     val roots = listOf("/storage/", runCatching { shared.canonicalPath }.getOrDefault("/storage") + "/")

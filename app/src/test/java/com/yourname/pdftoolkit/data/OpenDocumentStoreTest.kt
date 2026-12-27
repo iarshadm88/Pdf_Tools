@@ -86,10 +86,24 @@ class OpenDocumentStoreTest {
     fun `a file named by its folder opens even if the sender cannot be reached`() {
         val folder = File(android.os.Environment.getExternalStorageDirectory(), "Download").apply { mkdirs() }
         File(folder, "Rent.pdf").writeText("%PDF-1.4 rent")
-        val uri = Uri.parse("content://some.files/root/Download/Rent.pdf")
+        val uri = Uri.parse("content://some.files/509!/Download/Rent.pdf")
         sender(uri, error = java.io.FileNotFoundException("No content provider: $uri"))
         assertEquals("%PDF-1.4 rent", explain(uri).document!!.file.readText())
-        assertNull(placeOnPhone(Uri.parse("content://some.files/root/Download/Other.pdf")))
+        val other = Uri.parse("content://some.files/509!/Download/Other.pdf")
+        sender(other, error = java.io.FileNotFoundException("No content provider: $other"))
+        val failure = explain(other).failure!!
+        assertTrue(failure.allowHelps)
+        assertTrue(failure.detail, failure.detail.endsWith("access to files off"))
+
+        // The sender's word can also stand for a folder. That needs access to files.
+        File(folder, "Flat/Bills").mkdirs()
+        File(folder, "Flat/Bills/May.pdf").writeText("%PDF-1.4 may")
+        fun find(vararg address: String) = runBlocking { DevicePdfs.findBySender(context, address.toList(), access = true) }
+        assertEquals("%PDF-1.4 may", find("12!", "Bills", "May.pdf")!!.readText())
+        assertNull(find("12!", "..", "May.pdf"))
+        File(folder, "Old/Bills").mkdirs()
+        File(folder, "Old/Bills/May.pdf").writeText("%PDF-1.4 other")
+        assertNull(find("12!", "Bills", "May.pdf"))
     }
 
     @Test

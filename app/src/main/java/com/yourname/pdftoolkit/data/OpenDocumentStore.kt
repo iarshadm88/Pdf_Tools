@@ -180,13 +180,15 @@ object OpenDocumentStore {
         }
     }
 
-    private fun open(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
+    private suspend fun open(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
         "file" -> uri.path?.let { File(it).inputStream() }
         else -> try {
             context.contentResolver.openInputStream(uri)
         } catch (e: Exception) {
             // Some file managers name the file but forget the permission. With access to files that is enough.
-            placeOnPhone(uri)?.takeIf { it.isFile && it.canRead() }?.inputStream() ?: throw e
+            val file = placeOnPhone(uri)?.takeIf { it.isFile && it.canRead() }
+                ?: uri.pathSegments.takeIf { uri.scheme == "content" && it.size > 1 }?.let { DevicePdfs.findBySender(context, it) }
+            file?.inputStream() ?: throw e
         }
     }
 
