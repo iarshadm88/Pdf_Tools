@@ -58,13 +58,13 @@ class LineEditorTest {
         }
     }
 
-    private fun lines(file: File) = PDDocument.load(file).use { LineReader.read(it, 0).blocks }
+    private fun lines(file: File) = PDDocument.load(file).use { LineReader.read(it, 0).lines }
 
     private fun change(file: File, from: String, to: String): File = folder.newFile().also { target ->
         PDDocument.load(file).use { document ->
-            val lines = LineReader.read(document, 0).blocks
+            val lines = LineReader.read(document, 0).lines
             val number = lines.indexOfFirst { from in it.text }
-            LineEditor(document, BundledFaces.of(context)).replace(0, number, lines[number].text, lines[number].text.replace(from, to))
+            LineEditor(document, BundledFaces.of(context)).replace(0, listOf(LineChange(number, lines[number].text, lines[number].text.replace(from, to))))
             document.save(target)
         }
     }
@@ -79,8 +79,8 @@ class LineEditorTest {
         assertEquals(old.size, new.size)
         old.zip(new).filter { (a, _) -> "Sharma" !in a.text }.forEach { (a, b) ->
             assertEquals(a.text, b.text)
-            assertEquals(a.left, b.left, 0.05f)
-            assertEquals(a.lines[0].across, b.lines[0].across, 0.05f)
+            assertEquals(a.start, b.start, 0.05f)
+            assertEquals(a.across, b.across, 0.05f)
         }
         PDDocument.load(after).use {
             assertFalse(PDFTextStripper().getText(it).contains("Sharma"))
@@ -92,8 +92,8 @@ class LineEditorTest {
     fun `amounts stay lined up on the right`() {
         val before = source()
         val after = lines(change(before, "950.00", "1,00,950.00"))
-        val right = lines(before).first { it.text == "12,500.00" }.right
-        assertEquals(right, after.first { it.text == "1,00,950.00" }.right, 0.3f)
+        val right = lines(before).first { it.text == "12,500.00" }.end
+        assertEquals(right, after.first { it.text == "1,00,950.00" }.end, 0.3f)
     }
 
     @Test
@@ -103,9 +103,9 @@ class LineEditorTest {
             val after = lines(change(before, "55", "7"))
             val old = lines(before).first { "Slanted" in it.text }
             val new = after.first { it.text == "Slanted 7" }
-            assertEquals(old.left, new.left, 0.05f)
+            assertEquals(old.start, new.start, 0.05f)
             assertEquals(old.first.alongY, new.first.alongY, 0.01f)
-            assertTrue(new.right < old.right)
+            assertTrue(new.end < old.end)
         }
     }
 
@@ -145,30 +145,123 @@ class LineEditorTest {
         "that nothing overflows."
     )
 
-    @Test
-    fun `a paragraph is one text, and wraps again when it grows`() {
-        val before = paragraph(PDType1Font.HELVETICA, *rows)
-        assertEquals(listOf(rows.joinToString(" ")), lines(before).map { it.text })
-        val after = lines(change(before, "Monday", "Wednesday the fifteenth of January in the new year")).single()
-        assertEquals(rows.joinToString(" ").replace("Monday", "Wednesday the fifteenth of January in the new year"), after.text)
-        assertTrue(after.lines.size in 3..4)
-        assertTrue(after.right <= 540.5f)
-        after.lines.zipWithNext().forEach { (a, b) -> assertEquals(15f, a.across - b.across, 0.05f) }
+    /** Gives the lines from [first] on other words, more than there are lines if need be. */
+    private fun rewrite(file: File, first: Int, count: Int, vararg typed: String, hold: Hold? = null): File = folder.newFile().also { target ->
+        PDDocument.load(file).use { document ->
+            val lines = LineReader.read(document, 0).lines
+            LineEditor(document, BundledFaces.of(context)).replace(
+                0, (0 until count).map { LineChange(first + it, lines[first + it].text, typed[it]) }, typed.drop(count), hold
+            )
+            document.save(target)
+        }
     }
 
     @Test
-    fun `rows before the change are left alone`() {
+    fun `one line changes and its neighbours do not`() {
         val before = paragraph(PDType1Font.HELVETICA, *rows)
-        val after = lines(change(before, "nothing overflows", "it all stays dry")).single()
-        assertEquals(rows[0], after.lines[0].text)
-        assertEquals(rows[1], after.lines[1].text)
-        assertEquals("that it all stays dry.", after.lines[2].text)
+        val after = lines(change(before, "enough water", "water"))
+        assertEquals(listOf(rows[0], rows[1].replace("enough water", "water"), rows[2]), after.map { it.text })
+        lines(before).zip(after).forEach { (a, b) -> assertEquals(a.start, b.start, 0.05f); assertEquals(a.across, b.across, 0.05f) }
     }
 
     @Test
-    fun `a list and an address are not a paragraph`() {
+    fun `words run on through the lines that were chosen, and no further`() {
+        val before = paragraph(PDType1Font.HELVETICA, *rows, "Thank you.")
+        val long = rows[0].replace("Monday", "Wednesday the fifteenth of January")
+        val after = lines(rewrite(before, 0, 3, long, rows[1], rows[2]))
+        assertEquals(4, after.size)
+        assertEquals((listOf(long) + rows.drop(1)).joinToString(" "), after.take(3).joinToString(" ") { it.text })
+        assertTrue(after.take(3).all { it.end <= lines(before).maxOf { line -> line.end } + 1f })
+        assertEquals("Thank you.", after[3].text)
+        // Below the last line there is another one, so there is no room for more.
+        try {
+            rewrite(before, 0, 3, long, rows[1] + " " + long, rows[2] + " " + long)
+            fail("It ran over the next line")
+        } catch (e: CannotEditException) {
+            assertEquals(CannotEditException.Reason.NO_ROOM, e.reason)
+        }
+        assertEquals(5, lines(rewrite(paragraph(PDType1Font.HELVETICA, *rows), 2, 1, rows[2], "A new line.", "And another.")).size)
+    }
+
+    private fun table(): File = paragraph(
+        PDType1Font.COURIER_BOLD,
+        "Basic Pay             |   41025.00| Pension Fund          |   4127.00",
+        "Special Allowance     |    1900.00| Income Tax            |   2300.00",
+        "SR A/C Debit          |       0.48| Prof Tax              |    200.00",
+        "                      |           | Festival Adv (1/10)   |   7300.00"
+    )
+
+    @Test
+    fun `a cell of a table changes and every other cell stays`() {
+        for ((from, to) in listOf(
+            "41025.00" to "141025.00", "41025.00" to "7.50", "Basic Pay" to "Basic Pay and Grade", "Pension Fund" to "Fund",
+            "0.48" to "12345.67", "Festival Adv (1/10)" to "Festival (2/10)", "7300.00" to "17300.00"
+        )) {
+            val before = table()
+            val old = lines(before)
+            val new = lines(change(before, from, to))
+            /** Every cell with its place, by what it says. */
+            fun cells(lines: List<EditableLine>) = lines.flatMap { line ->
+                line.stretches.map { Triple(line.chars.subList(it.first, it.last + 1).joinToString("") { c -> c.text }, line.from(it.first), line.to(it.last)) to line.across }
+            }
+            val were = cells(old)
+            val are = cells(new)
+            assertEquals("$from to $to", were.map { it.first.first.replace(from, to) }.sorted(), are.map { it.first.first }.sorted())
+            were.filter { it.first.first != from }.forEach { (cell, across) ->
+                assertTrue("${cell.first} moved for $to", are.any { (now, at) ->
+                    now.first == cell.first && kotlin.math.abs(now.second - cell.second) < 0.1f && kotlin.math.abs(at - across) < 0.1f
+                })
+            }
+            // Amounts end where they did, names begin where they did.
+            val was = were.first { it.first.first == from }.first
+            val now = are.first { it.first.first == to }.first
+            if (from[0].isDigit()) assertEquals(was.third, now.third, 0.2f) else assertEquals(was.second, now.second, 0.1f)
+        }
+    }
+
+    @Test
+    fun `text can be held by its middle or its right edge`() {
+        val before = paragraph(PDType1Font.HELVETICA_BOLD, "Annual General Meeting")
+        val old = lines(before).single()
+        val middle = lines(rewrite(before, 0, 1, "Meeting", hold = Hold.MIDDLE)).single()
+        assertEquals(old.start + old.end, middle.start + middle.end, 0.5f)
+        assertEquals(old.end, lines(rewrite(before, 0, 1, "Meeting", hold = Hold.RIGHT)).single().end, 0.3f)
+    }
+
+    @Test
+    fun `a line that is straight on both sides stays so`() {
+        val file = folder.newFile()
+        PDDocument().use { document ->
+            val page = PDPage()
+            document.addPage(page)
+            PDPageContentStream(document, page).use { cs ->
+                rows.forEachIndexed { row, text ->
+                    val spare = 440f - PDType1Font.TIMES_ROMAN.getStringWidth(text) / 1000f * 12f
+                    cs.beginText()
+                    cs.setFont(PDType1Font.TIMES_ROMAN, 12f)
+                    if (row < 2) cs.setWordSpacing(spare / text.count { it == ' ' })
+                    cs.newLineAtOffset(72f, 700f - 15 * row)
+                    cs.showText(text)
+                    cs.endText()
+                }
+                // A third straight line, so that it is not by chance.
+                cs.beginText()
+                cs.setWordSpacing((440f - PDType1Font.TIMES_ROMAN.getStringWidth(rows[0]) / 1000f * 12f) / rows[0].count { it == ' ' })
+                cs.newLineAtOffset(72f, 715f)
+                cs.showText(rows[0])
+                cs.endText()
+            }
+            document.save(file)
+        }
+        val old = lines(file)
+        val new = lines(change(file, "enough water", "plenty of water"))
+        assertEquals(old[2].end, new[2].end, 0.4f)
+        assertEquals(old[2].start, new[2].start, 0.05f)
+    }
+
+    @Test
+    fun `a list and an address are separate lines`() {
         assertEquals(3, lines(paragraph(PDType1Font.HELVETICA, "Asha Kulkarni", "Secretary", "Flat 12, Lake View")).size)
-        assertEquals(3, lines(paragraph(PDType1Font.HELVETICA, "1. Bring your card and wait", "2. Sign at the gate in blue", "3. Leave by noon at latest")).size)
     }
 
     @Test
@@ -240,23 +333,5 @@ class LineEditorTest {
         PDDocument.load(after).use { document ->
             assertEquals(setOf(true), LineReader.read(document, 0).glyphs.filter { it.text.isNotBlank() }.map { it.font.isEmbedded }.toSet())
         }
-    }
-
-    @Test
-    fun `typing begins at the end of the word that was tapped`() {
-        val page = androidx.compose.ui.geometry.Size(400f, 600f)
-        val line = LineOnPage(0, 0, "One two", PageBox(0f, 0f, 1f, 1f), List(7) { androidx.compose.ui.geometry.Offset(it * 0.1f, 0.5f) })
-        assertEquals(3, line.touchedAt(androidx.compose.ui.geometry.Offset(0.1f, 0.5f), page).caret)
-        assertEquals(7, line.touchedAt(androidx.compose.ui.geometry.Offset(0.5f, 0.5f), page).caret)
-    }
-
-    @Test
-    fun `a tap finds the nearest line within reach`() {
-        val page = androidx.compose.ui.geometry.Size(400f, 600f)
-        val lines = listOf(LineOnPage(0, 0, "One", PageBox(0.1f, 0.1f, 0.5f, 0.12f)), LineOnPage(0, 1, "Two", PageBox(0.1f, 0.14f, 0.5f, 0.16f)))
-        fun at(x: Float, y: Float) = lineAt(androidx.compose.ui.geometry.Offset(x, y), lines, page, 20f)?.text
-        assertEquals("One", at(0.2f, 0.11f))
-        assertEquals("Two", at(0.2f, 0.135f))
-        assertNull(at(0.2f, 0.5f))
     }
 }

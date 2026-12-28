@@ -23,16 +23,30 @@ import kotlin.math.abs
 
 /** Why text cannot become what was typed. */
 internal class CannotEditException(val reason: Reason, val letter: String = "") : Exception(reason.name) {
-    enum class Reason { SCRIPT, LETTER, CHANGED }
+    enum class Reason { SCRIPT, LETTER, CHANGED, NO_ROOM }
 }
+
+/** What stays where it was when text gets longer or shorter. */
+enum class Hold { LEFT, MIDDLE, RIGHT, BOTH }
+
+/** What [expected], the line with this [number], should say. */
+internal class LineChange(val number: Int, val expected: String, val typed: String)
+
+/**
+ * How text looks and how far it can go, for typing right on the page. Lengths are shares of the page's width.
+ *
+ * @property face the app's own font that is most like it
+ * @property left how far from its start it could reach to the left, and [right] to the right
+ */
+data class TypingLook(val face: String, val size: Float, val hold: Hold, val left: Float, val right: Float, val step: Float)
 
 /**
  * Changes words inside a PDF.
  *
  * The letters that change are taken out of the page's own instructions and the new ones are put in their
- * place, so the old words are really gone, and nothing else on the page moves. A paragraph wraps again from
- * the first line that changed. New letters use the text's own font whenever the file has them, and
- * otherwise a look-alike that is stored in the PDF.
+ * place, so the old words are really gone, and nothing else on the page moves: not the other lines, and not
+ * what stands further along the same line. New letters use the text's own font whenever the file has them,
+ * and otherwise a look-alike that is stored in the PDF.
  */
 internal class LineEditor(private val document: PDDocument, open: (String) -> InputStream) {
 
@@ -43,11 +57,8 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         val along: Float, val lift: Float, val em: Float,
         val length: Float,
         val isSpace: Boolean
-    )
-
-    /** Letters without a gap between them, and the gap after them. */
-    private class Word(val letters: List<Ink>, val from: LineChar?) {
-        val length = letters.sumOf { it.length.toDouble() }.toFloat()
+    ) {
+        fun longer(by: Float) = Ink(bytes, font, along, lift, em, length + by, isSpace)
     }
 
     /** What goes into one row: ink and gaps, [shift] from where the pen is, [down] below the anchor's line. */
@@ -63,20 +74,73 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
     private val known = HashMap<COSDictionary, HashMap<String, Glyph>>()
     private val choices = HashMap<COSDictionary, Face>()
 
-    fun replace(index: Int, number: Int, expected: String, typed: String) {
-        val text = typed.replace(Regex("[\\r\\n\\t]+"), " ").trim()
+    /**
+     * Gives the lines of page [index] other words. They are in reading order. What becomes too long for one
+     * line goes on in the next of [changes], and below the last if there is free space. Typed lines beyond
+     * the last one are [more].
+     *
+     * @param hold what stays in place, or null for what suits each line
+     */
+    fun replace(index: Int, changes: List<LineChange>, more: List<String> = emptyList(), hold: Hold? = null) {
         val page = document.getPage(index)
         val read = LineReader.read(document, index)
-        val block = read.blocks.getOrNull(number)?.takeIf { it.text == expected }
-            ?: throw CannotEditException(CannotEditException.Reason.CHANGED)
-        if (text == block.text) return
-        if ((block.text + text).any(::needsShaping)) throw CannotEditException(CannotEditException.Reason.SCRIPT)
+        val lines = changes.map { change ->
+            read.lines.getOrNull(change.number)?.takeIf { it.text == change.expected } ?: throw CannotEditException(CannotEditException.Reason.CHANGED)
+        }
+        fun clean(text: String) = text.replace(Regex("[\\r\\n\\t]+"), " ").trim()
+        val typed = changes.map { clean(it.typed) }
+        val below = more.map(::clean).filter { it.isNotEmpty() }
+        if (below.isEmpty() && lines.indices.all { typed[it] == lines[it].text }) return
+        if (lines.indices.any { typed[it] != lines[it].text && (lines[it].text + typed[it]).any(::needsShaping) } || below.any { it.any(::needsShaping) }) {
+            throw CannotEditException(CannotEditException.Reason.SCRIPT)
+        }
         learn(read.glyphs)
-        val change = change(block, text)
-        redraw = needsRedraw(index, block, change)
-        val plans = if (block.lines.size == 1) single(index, read, block, change) else wrapped(index, read, block, change)
+        val plans = mutableListOf<Plan>()
+        var over = ""
+        val edge = if (lines.size > 1) lines.maxOf { it.end } else null
+        lines.forEachIndexed { i, line ->
+            var text = if (over.isEmpty()) typed[i] else "$over ${typed[i]}".trim()
+            over = ""
+            if (text == line.text) return@forEachIndexed
+            val last = i == lines.lastIndex
+            var laid = lay(index, read, line, text, hold, edge)
+            // With one line chosen it has to fit. With more, the last words move on.
+            val least = if (lines.size > 1) TIGHT else NARROWEST
+            while (laid.fit < least && laid.toEnd) {
+                val cut = text.lastIndexOf(' ')
+                if (cut <= 0) break
+                over = (text.substring(cut + 1) + " " + over).trim()
+                text = text.substring(0, cut).trim()
+                laid = lay(index, read, line, text, hold, edge)
+            }
+            if (laid.fit < NARROWEST || lines.size == 1 && over.isNotEmpty()) throw CannotEditException(CannotEditException.Reason.NO_ROOM)
+            val rest = if (last) listOf(over).filter { it.isNotEmpty() } + below else emptyList()
+            if (rest.isEmpty()) plans += laid.plan else plans += under(index, read, lines, text, rest, edge)
+            if (last) over = ""
+        }
+        if (below.isNotEmpty() && typed.last() == lines.last().text && plans.none { it.anchor in lines.last().chars.mapNotNull { char -> char.glyph } }) {
+            plans += under(index, read, lines, typed.last(), below, edge)
+        }
         write(page, plans)
         faces.finish(plans.flatMap { it.rows }.flatMap { it.parts }.filterIsInstance<Ink>().map { it.font })
+    }
+
+    /** How the letters from [start] to [end] of a line look, and the room they have. */
+    fun look(index: Int, number: Int, start: Int, end: Int): TypingLook? {
+        val read = LineReader.read(document, index)
+        val line = read.lines.getOrNull(number) ?: return null
+        learn(read.glyphs)
+        val from = line.chars.indices.firstOrNull { line.textAt(it) >= start } ?: 0
+        val to = (line.chars.indices.lastOrNull { line.textAt(it) < end } ?: line.chars.lastIndex).coerceAtLeast(from)
+        val drawn = (from..to).filter { line.chars[it].glyph != null && line.chars[it].text.isNotBlank() }
+        if (drawn.isEmpty()) return null
+        val part = Part(line, drawn.first(), drawn.last() + 1)
+        val limits = limits(read, part)
+        val below = parallel(read, line).filter { it.across < line.across - line.first.size * 0.5f && it.start < line.end && it.end > line.start }.maxOfOrNull { it.across }
+        val width = PageGeometry.of(document.getPage(index)).width
+        val glyph = line.chars[drawn.first()].glyph!!
+        val step = below?.let { line.across - it }?.takeIf { it < line.first.size * 2.5f } ?: (line.first.size * 1.2f)
+        return TypingLook(choice(glyph.font).file, glyph.size / width, holdOf(read, part), (part.from - limits.farLeft) / width, (limits.farRight - part.from) / width, step / width)
     }
 
     /**
@@ -85,8 +149,8 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
      */
     private var redraw = false
 
-    private fun needsRedraw(index: Int, block: TextBlock, change: Change): Boolean {
-        val font = near(block, change).font
+    private fun needsRedraw(index: Int, line: EditableLine, change: Change): Boolean {
+        val font = near(line, change).font
         if (font.isEmbedded || font is PDType3Font) return false
         fun missing() = letters(change.typed).any { it.isNotBlank() && letter(font, it) == null }
         if (missing()) learnMore(index)
@@ -98,173 +162,183 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
     /** The first [kept] letters stay, [typed] comes next, and then the letters from [tail] on. */
     private class Change(val kept: Int, val typed: String, val tail: Int)
 
-    private fun change(block: TextBlock, text: String): Change {
-        val chars = block.chars
-        val same = block.text.commonPrefixWith(text).length
+    private fun change(line: EditableLine, text: String): Change {
+        val chars = line.chars
+        val same = line.text.commonPrefixWith(text).length
         // Whole letters only: an "fi" can be one letter in the file.
         var kept = 0
         var length = 0
-        while (kept < chars.size && length + chars[kept].first.text.length <= same) length += chars[kept++].first.text.length
+        while (kept < chars.size && length + chars[kept].text.length <= same) length += chars[kept++].text.length
         // A gap has nothing to hold on to.
-        while (kept > 0 && chars[kept - 1].first.glyph == null) length -= chars[--kept].first.text.length
+        while (kept > 0 && chars[kept - 1].glyph == null) length -= chars[--kept].text.length
         var tail = chars.size
         var tailLength = 0
-        val common = block.text.commonSuffixWith(text).length.coerceAtMost(minOf(block.text.length, text.length) - length)
-        while (tail > kept && tailLength + chars[tail - 1].first.text.length <= common) tailLength += chars[--tail].first.text.length
-        return Change(kept, text.substring(length, text.length - tailLength), tail)
+        val common = line.text.commonSuffixWith(text).length.coerceAtMost(minOf(line.text.length, text.length) - length)
+        while (tail > kept && tailLength + chars[tail - 1].text.length <= common) tailLength += chars[--tail].text.length
+        var typed = text.substring(length, text.length - tailLength)
+        // Words put behind a cell begin in the wide gap after it. They belong to the cell.
+        if (kept in 1 until chars.size && chars[kept - 1].text.isBlank() && line.stretches.none { kept in it } && typed.isNotBlank()) {
+            while (kept > 0 && chars[kept - 1].text.isBlank()) typed = chars[--kept].text + typed
+            typed = typed.trimEnd()
+        }
+        return Change(kept, typed, tail)
     }
 
     // endregion
 
     // region One line
 
-    private fun single(index: Int, read: PageLines, block: TextBlock, change: Change): List<Plan> {
-        val line = block.lines.first()
-        val gap = gap(block)
-        val near = near(block, change)
-        val typed = typed(index, change.typed, near, gap)
-        val rest = kept(line.chars, change.tail, line.chars.size, gap)
-        val everything = kept(line.chars, 0, change.kept, gap) + typed + rest
-        val length = Row(everything, 0f, 0f).length
-        val old = line.end - line.start
-        val room = room(read, block)
-        if (block.align != Align.LEFT && length <= maxOf(room, old) || everything.isEmpty()) {
-            val shift = if (block.align == Align.RIGHT) old - length else (old - length) / 2f
-            return listOf(whole(line, listOf(Row(everything, shift, 0f)), 1f))
-        }
-        if (length <= room + 0.5f || length <= old) {
-            if (change.kept == 0 || redraw) return listOf(whole(line, listOf(Row(everything, 0f, 0f)), 1f))
-            val gone = line.chars.drop(change.kept).flatMap { listOfNotNull(it.glyph) + it.shadows } + line.margins
-            return listOf(Plan(gone.toSet(), listOf(Row(typed + rest, 0f, 0f)), line.chars[change.kept - 1].glyph!!, true, 1f))
-        }
-        // Too long. A hair narrower hardly shows. Much too long goes on below, if there is space.
-        if (room / length < 0.95f) {
-            val step = line.first.size * 1.2f
-            val rows = fill(words(everything), gap, room) { room }
-            if (block.align == Align.LEFT && !isBeside(read, line) && isFree(read, block, line.across, step, rows.size - 1, line.start, line.start + room)) {
-                return listOf(whole(line, rows.mapIndexed { i, row -> Row(row, 0f, i * step) }, 1f))
-            }
-        }
-        val squeeze = (room / length).coerceIn(NARROWEST, 1f)
-        val shift = when (block.align) { Align.RIGHT -> old - length * squeeze; Align.CENTRE -> (old - length * squeeze) / 2f; else -> 0f }
-        return listOf(whole(line, listOf(Row(everything, shift, 0f)), squeeze))
+    /** The letters of a line from [start] up to [end], of which the first and last are drawn. */
+    private class Part(val line: EditableLine, val start: Int, val end: Int) {
+        val chars = line.chars.subList(start, end)
+        val from = line.from(start)
+        val to = line.to(end - 1)
+        /** The nearest letters on either side. They stay where they are. */
+        val before = (start - 1 downTo 0).firstOrNull { line.chars[it].glyph != null && line.chars[it].text.isNotBlank() }
+        val after = (end until line.chars.size).firstOrNull { line.chars[it].glyph != null && line.chars[it].text.isNotBlank() }
     }
 
-    private fun whole(line: EditableLine, rows: List<Row>, squeeze: Float) = Plan(
-        (line.chars.flatMap { listOfNotNull(it.glyph) + it.shadows } + line.margins).toSet(), rows, line.first, false, squeeze
-    )
+    /** [fit] is how much narrower the letters have to be, 1 for not at all. [toEnd] if nothing stands behind them on their line. */
+    private class Laid(val plan: Plan, val fit: Float, val toEnd: Boolean)
+
+    /** The stretch a change is in. Where two meet, the one that is changed counts, and a bar never does. */
+    private fun around(line: EditableLine, change: Change): Part? {
+        fun at(i: Int) = line.stretches.firstOrNull { i in it }
+        val beside = listOfNotNull(at(change.kept - 1), at(change.kept)).let { near -> near.firstOrNull { !line.isBar(it.first) } ?: near.firstOrNull() }
+        val left = if (change.kept < change.tail) at(change.kept) ?: at(change.kept - 1) else beside
+        val right = if (change.kept < change.tail) at(change.tail - 1) ?: at(change.tail) else beside
+        val start = minOf(change.kept, left?.first ?: change.kept)
+        val end = maxOf(change.tail, right?.last?.plus(1) ?: change.tail)
+        val drawn = (start until minOf(end, line.chars.size)).filter { line.chars[it].glyph != null && line.chars[it].text.isNotBlank() }
+        return if (drawn.isEmpty()) null else Part(line, drawn.first(), drawn.last() + 1)
+    }
+
+    private fun lay(index: Int, read: PageLines, line: EditableLine, text: String, wanted: Hold?,
+        /** Where the text the line is part of ends, if that is known. */ edge: Float?): Laid {
+        val whole = change(line, text)
+        val part = around(line, whole) ?: throw CannotEditException(CannotEditException.Reason.CHANGED)
+        val change = Change((whole.kept - part.start).coerceAtLeast(0), whole.typed, (whole.tail - part.start).coerceIn(0, part.chars.size))
+        redraw = needsRedraw(index, line, whole)
+        val gap = gap(line, wanted == Hold.BOTH || wanted == null && isStraight(read, line))
+        val typed = typed(index, change.typed, near(line, whole), gap)
+        val rest = kept(part.chars, change.tail, part.chars.size, gap)
+        var all = kept(part.chars, 0, change.kept, gap) + typed + rest
+        fun lengthOf(parts: List<Any>) = Row(parts, 0f, 0f).length
+        val old = part.to - part.from
+        val toEnd = part.after == null
+        val margins = if (toEnd) line.margins else emptyList()
+        // Longer text takes the place of spaces beside it. Left there, they would end up between its letters.
+        fun gone(from: Int, start: Float, end: Float): Set<Glyph> {
+            val covered = line.chars.indices.filter { i ->
+                (i < part.start || i >= part.end) && line.chars[i].glyph != null && line.chars[i].text.isBlank() &&
+                    line.from(i) < end && line.from(i) + line.chars[i].glyph!!.length > start + 0.01f
+            }.map { line.chars[it].glyph!! }
+            return (part.chars.drop(from).flatMap { listOfNotNull(it.glyph) + it.shadows } + margins + covered).toSet()
+        }
+        fun placed(parts: List<Any>, shift: Float, squeeze: Float) = Plan(
+            gone(0, part.from + shift, part.from + shift + lengthOf(parts) * squeeze), listOf(Row(parts, shift, 0f)), part.chars.first().glyph!!, false, squeeze
+        )
+        if (all.isEmpty()) return Laid(placed(all, 0f, 1f), 1f, toEnd)
+
+        var hold = wanted ?: holdOf(read, part)
+        var straight = false
+        if (hold == Hold.BOTH) {
+            // Straight on both sides: the gaps give or take what the words need.
+            val gaps = all.count(::isGap)
+            val each = if (gaps == 0) 0f else (old - lengthOf(all)) / gaps
+            if (gaps > 0 && each > -gap * 0.35f && each < gap * 1.5f) {
+                all = all.map { if (!isGap(it)) it else if (it is Ink) it.longer(each) else it as Float + each }
+                return Laid(placed(all, 0f, 1f), 1f, toEnd)
+            }
+            hold = Hold.LEFT
+            if (each < 0f) straight = true
+        }
+        val length = lengthOf(all)
+        val limits = limits(read, part)
+        fun between(left: Float, right: Float) = maxOf(
+            old, when (hold) {
+                Hold.RIGHT -> part.to - left
+                Hold.MIDDLE -> (part.from + part.to).let { minOf(it - 2 * left, 2 * right - it) }
+                else -> right - part.from
+            }
+        ) + 0.5f
+        val room = if (straight) old + 0.5f else if (edge != null) between(limits.left, minOf(limits.right, edge))
+        // A little narrower hardly shows. Before it does, the free space beyond the other lines is used.
+        else maxOf(between(limits.left, limits.right), minOf(length * 0.92f, between(limits.farLeft, limits.farRight)))
+        val fit = if (length <= room) 1f else room / length
+        if (hold == Hold.LEFT && fit == 1f && change.kept > 0 && !redraw && part.chars[change.kept - 1].glyph != null) {
+            return Laid(Plan(gone(change.kept, part.from, part.from + length), listOf(Row(typed + rest, 0f, 0f)), part.chars[change.kept - 1].glyph!!, true, 1f), 1f, toEnd)
+        }
+        val shift = when (hold) { Hold.RIGHT -> old - length * fit; Hold.MIDDLE -> (old - length * fit) / 2f; else -> 0f }
+        return Laid(placed(all, shift, fit), fit, toEnd)
+    }
+
+    private fun isGap(part: Any) = part is Float || (part as Ink).isSpace
+
+    /** The last line anew as [text], and [rest] in new lines below it. */
+    private fun under(index: Int, read: PageLines, lines: List<EditableLine>, text: String, rest: List<String>, edge: Float?): Plan {
+        val line = lines.last()
+        if (line.stretches.size != 1) throw CannotEditException(CannotEditException.Reason.NO_ROOM)
+        val gap = gap(line, false)
+        val near = line.first
+        val room = limits(read, Part(line, line.stretches[0].first, line.stretches[0].last + 1)).right.let { minOf(it, edge ?: it) } - line.start + 0.5f
+        val rows = mutableListOf(typed(index, text, near, gap))
+        rest.forEach { more ->
+            val row = mutableListOf<Any>()
+            more.split(' ').filter { it.isNotEmpty() }.forEach { word ->
+                val letters = typed(index, word, near, gap)
+                val length = Row(row + listOf(gap) + letters, 0f, 0f).length
+                if (row.isNotEmpty() && length > room) {
+                    rows += row.toList()
+                    row.clear()
+                }
+                if (row.isNotEmpty()) row += gap
+                row.addAll(letters)
+            }
+            rows += row
+        }
+        val step = if (lines.size > 1) (lines.first().across - line.across) / (lines.size - 1) else near.size * 1.2f
+        val widest = rows.maxOf { Row(it, 0f, 0f).length }
+        if (widest > room / NARROWEST || !isFree(read, line, step, rows.size - 1, line.start, line.start + widest)) {
+            throw CannotEditException(CannotEditException.Reason.NO_ROOM)
+        }
+        val gone = (line.chars.flatMap { listOfNotNull(it.glyph) + it.shadows } + line.margins).toSet()
+        return Plan(gone, rows.mapIndexed { i, row -> Row(row, 0f, i * step) }, line.first, false, minOf(1f, room / widest))
+    }
 
     // endregion
 
-    // region A paragraph
+    // region What stays in place
 
-    private fun wrapped(index: Int, read: PageLines, block: TextBlock, change: Change): List<Plan> {
-        val gap = gap(block)
-        val chars = block.chars
-        val near = near(block, change)
-        val from = if (redraw) 0 else chars[minOf(change.kept, chars.lastIndex)].second.let { row ->
-            // Whatever is left of a line's first word may now fit on the line before.
-            if (row > 0 && chars.take(change.kept).takeLastWhile { it.second == row }.none { it.first.text.isBlank() }) row - 1 else row
+    /**
+     * Amounts keep their right edge if a column's edge or other amounts say so, and lines that are straight on
+     * both sides stay so. Everything else keeps its beginning.
+     */
+    private fun holdOf(read: PageLines, part: Part): Hold {
+        val line = part.line
+        if (isAmount(part)) {
+            val barred = part.after?.let { line.isBar(it) && line.from(it) - part.to < line.first.size * 0.5f } == true
+            val lined = parallel(read, line).any { other ->
+                other !== line && other.stretches.any { range ->
+                    Part(other, range.first, range.last + 1).let { isAmount(it) && abs(it.to - part.to) < 1f && abs(it.from - part.from) > 1f }
+                }
+            }
+            if (barred || lined) return Hold.RIGHT
         }
-        val begin = chars.indexOfFirst { it.second == from }
-        val plain = chars.map { it.first }
-        val parts = kept(plain, begin, maxOf(begin, change.kept), gap) + typed(index, change.typed, near, gap) + kept(plain, change.tail, chars.size, gap)
-        // Where each untouched line begins: once a row starts with the same letter, the rest is as it was.
-        val starts = block.lines.withIndex().drop(from + 1).associate { (row, line) -> line.chars.first() to row }
-        val untouched = plain.drop(change.tail).toSet()
-        val words = words(parts, plain, begin, change)
-        val lines = block.lines
-        val step = (lines.first().across - lines.last().across) / (lines.size - 1)
-        fun start(row: Int) = if (block.align != Align.LEFT) block.left else if (row < lines.size) lines[row].start else lines.last().start
-
-        // Straight edges stay where they are.
-        val end = if (block.justified || block.align == Align.RIGHT) block.right else if (block.align == Align.CENTRE) block.limit * 2 - block.right else block.limit
-
-        var rows: List<List<Any>> = emptyList()
-        var upTo = lines.size
-        var squeeze = 1f
-        for (tried in listOf(1f, 0.98f, 0.96f, 0.93f, 0.9f)) {
-            upTo = lines.size
-            rows = fill(words, gap, 0f, { row, word ->
-                val meets = !redraw && word.from != null && word.from in untouched && starts[word.from] == from + row
-                if (meets) upTo = from + row
-                meets
-            }) { row -> (end - start(from + row)) / tried + 0.5f }
-            squeeze = tried
-            val extra = from + rows.size - lines.size
-            if (extra <= 0 || isFree(read, block, lines.last().across, step, extra, block.left, block.right)) break
-        }
-        fun placed(i: Int, row: List<Any>, anchor: EditableLine, down: Float): Row {
-            val at = from + i
-            val length = Row(row, 0f, 0f).length * squeeze
-            val last = i == rows.lastIndex && upTo == lines.size
-            val room = block.right - start(at)
-            val gaps = row.count { it is Float }
-            // Straight on both sides: the gaps take up what is left over.
-            val stretched = if (block.justified && !last && gaps > 0 && length < room && (room - length) / gaps < gap * 1.5f) {
-                val more = (room - length) / gaps / squeeze
-                row.map { if (it is Float) it + more else it }
-            } else row
-            val shift = when (block.align) {
-                Align.LEFT -> start(at)
-                Align.RIGHT -> block.right - length
-                Align.CENTRE -> (block.left + block.right - length) / 2f
-            } - anchor.start
-            return Row(stretched, shift, down)
-        }
-        return (from until maxOf(upTo, minOf(from + rows.size, lines.size))).filter { it < upTo }.map { at ->
-            val line = lines[at]
-            val i = at - from
-            val here = if (i < rows.size) mutableListOf(placed(i, rows[i], line, 0f)) else mutableListOf()
-            if (at == lines.lastIndex) for (more in i + 1 until rows.size) here += placed(more, rows[more], line, (more - i) * step)
-            whole(line, here, squeeze)
-        }
+        return if (part.start == 0 && part.end == line.chars.size && isStraight(read, line)) Hold.BOTH else Hold.LEFT
     }
 
-    /** Puts words into rows. [stop] is asked at the start of each row whether the rest can stay. */
-    private fun fill(
-        words: List<Word>, gap: Float, width: Float, stop: (Int, Word) -> Boolean = { _, _ -> false }, room: (Int) -> Float = { width }
-    ): List<List<Any>> {
-        val rows = mutableListOf<List<Any>>()
-        var row = mutableListOf<Any>()
-        var length = 0f
-        for (word in words) {
-            if (row.isNotEmpty() && length + gap + word.length > room(rows.size)) {
-                rows += row
-                row = mutableListOf()
-                length = 0f
-            }
-            if (row.isEmpty() && rows.isNotEmpty() && stop(rows.size, word)) return rows
-            if (row.isNotEmpty()) {
-                row += gap
-                length += gap
-            }
-            row.addAll(word.letters)
-            length += word.length
-        }
-        if (row.isNotEmpty()) rows += row
-        return rows
-    }
+    private fun isAmount(part: Part) = AMOUNT.matches(part.chars.joinToString("") { it.text }.trim())
 
-    private fun words(parts: List<Any>, chars: List<LineChar> = emptyList(), begin: Int = 0, change: Change? = null): List<Word> {
-        // Which original letter each piece of ink is, if it is one.
-        val origins = HashMap<Ink, LineChar>()
-        if (change != null) {
-            val inks = parts.filterIsInstance<Ink>()
-            val head = chars.subList(begin, maxOf(begin, change.kept)).filter { it.glyph != null }
-            val tail = chars.drop(change.tail).filter { it.glyph != null }
-            head.forEachIndexed { i, char -> origins[inks[i]] = char }
-            tail.forEachIndexed { i, char -> origins[inks[inks.size - tail.size + i]] = char }
+    /** Whether the line ends exactly where its neighbours do, as in a book. */
+    private fun isStraight(read: PageLines, line: EditableLine): Boolean {
+        if (line.stretches.size != 1 || line.text.count { it == ' ' } < 3) return false
+        val size = line.first.size
+        val near = parallel(read, line).filter {
+            it !== line && abs(it.across - line.across) < size * 7f && abs(it.end - line.end) < 0.8f && abs(it.start - line.start) < size * 4f &&
+                it.text.count { c -> c == ' ' } >= 3
         }
-        val words = mutableListOf<Word>()
-        var letters = mutableListOf<Ink>()
-        fun close() {
-            if (letters.isNotEmpty()) words += Word(letters, origins[letters.first()])
-            letters = mutableListOf()
-        }
-        parts.forEach { if (it is Ink && !it.isSpace) letters += it else close() }
-        close()
-        return words
+        return near.size >= 2 && near.any { abs(it.across - line.across) < size * 2.2f }
     }
 
     // endregion
@@ -272,11 +346,11 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
     // region Letters
 
     /** Whose style typed letters take: that of the letters they replace, or of the one before. */
-    private fun near(block: TextBlock, change: Change): Glyph {
-        val chars = block.chars.map { it.first }
+    private fun near(line: EditableLine, change: Change): Glyph {
+        val chars = line.chars
         fun List<LineChar>.solid() = firstOrNull { it.glyph != null && it.text.isNotBlank() }?.glyph
         val replaced = if (change.typed.startsWith(" ")) null else chars.subList(change.kept, change.tail).solid()
-        return replaced ?: chars.take(change.kept).asReversed().solid() ?: chars.drop(change.kept).solid() ?: block.first
+        return replaced ?: chars.take(change.kept).asReversed().solid() ?: chars.drop(change.kept).solid() ?: line.first
     }
 
     /** Letters that stay as they are, but may move. */
@@ -337,19 +411,17 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
 
     private fun em(glyph: Glyph): Float = glyph.font.getDisplacement(glyph.font.readCode(ByteArrayInputStream(glyph.bytes))).x
 
-    /** How wide the gaps between words usually are. */
-    private fun gap(block: TextBlock): Float {
-        val gaps = block.lines.flatMap { line ->
-            line.chars.indices.filter { it > 0 && it < line.chars.lastIndex && line.chars[it].text == " " }.mapNotNull {
-                val before = line.chars[it - 1].glyph ?: return@mapNotNull null
-                val after = line.chars[it + 1].glyph ?: return@mapNotNull null
-                (distance(before, after) - before.length).takeIf { gap -> gap > 0f }
-            }
+    /** How wide the gaps between words usually are. In a [stretched] line the font knows better than the line. */
+    private fun gap(line: EditableLine, stretched: Boolean): Float {
+        val gaps = line.chars.indices.filter { it > 0 && it < line.chars.lastIndex && line.chars[it].text == " " }.mapNotNull {
+            val before = line.chars[it - 1].glyph ?: return@mapNotNull null
+            val after = line.chars[it + 1].glyph ?: return@mapNotNull null
+            if (before.text.isBlank() || after.text.isBlank()) return@mapNotNull null
+            (distance(before, after) - before.length).takeIf { gap -> gap > 0f }
         }.sorted()
-        val natural = letter(block.first.font, " ")?.let { em(it) * block.first.along + block.first.onPage(block.first.charSpacing + block.first.wordSpacing) }
-        // Straight on both sides, the gaps are stretched. The font knows better.
-        if (block.justified && natural != null) return natural
-        return gaps.getOrNull(gaps.size / 2) ?: natural ?: (block.first.size * 0.26f)
+        val natural = letter(line.first.font, " ")?.let { em(it) * line.first.along + line.first.onPage(line.first.charSpacing + line.first.wordSpacing) }
+        if (stretched && natural != null) return natural
+        return gaps.getOrNull(gaps.size / 2) ?: natural ?: (line.first.size * 0.26f)
     }
 
     private fun learn(glyphs: List<Glyph>) = glyphs.forEach {
@@ -395,38 +467,37 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
 
     // region Room on the page
 
-    private fun isBeside(read: PageLines, line: EditableLine) =
-        parallel(read, line).any { it !== line && abs(it.across - line.across) < line.first.size && it.text.isNotBlank() && it.start > line.end - 0.5f }
-
     /**
-     * From the start of the line to the next thing on it, or to where the page's text ends. A line that hangs
-     * on its right edge or its middle grows the other way, or both ways.
+     * How far a part may reach to the left and to the right: up to what stands beside it, or as far as the
+     * page's text goes, and if need be to the edge of the page.
      */
-    private fun room(read: PageLines, block: TextBlock): Float {
-        val line = block.lines.first()
+    private fun limits(read: PageLines, part: Part): Limits {
+        val line = part.line
+        val air = line.first.size * 0.25f
         val beside = parallel(read, line)
-        val next = beside.filter { it !== line && abs(it.across - line.across) < line.first.size && it.start >= line.end - 0.5f }.minOfOrNull { it.start }
-        // As far from the page's edge as the text begins, or as far as any other line goes.
+        val same = beside.filter { it !== line && abs(it.across - line.across) < line.first.size * 0.9f }
         val across = read.corners.map { (x, y) -> (x * line.first.alongX + y * line.first.alongY) / line.first.along }
+        // As far from the page's edge as the text begins, or as far as any other line goes.
         val margin = maxOf(beside.maxOf { it.end }, across.max() - (beside.minOf { it.start } - across.min()))
-        val right = if (next != null) minOf(next - line.first.size * 0.3f, margin) else margin
-        val before = beside.filter { it !== line && abs(it.across - line.across) < line.first.size && it.end <= line.start + 0.5f }.maxOfOrNull { it.end }
-        val left = before?.plus(line.first.size * 0.3f) ?: beside.minOf { it.start }
-        val middle = (line.start + line.end) / 2f
-        return when (block.align) {
-            Align.LEFT -> right - line.start
-            Align.RIGHT -> line.end - left
-            Align.CENTRE -> 2f * minOf(middle - left, right - middle)
-        }
+        val next = listOfNotNull(part.after?.let { line.from(it) }, same.filter { it.start >= part.to - 0.5f }.minOfOrNull { it.start }).minOrNull()
+        val last = listOfNotNull(part.before?.let { line.to(it) }, same.filter { it.end <= part.from + 0.5f }.maxOfOrNull { it.end }).maxOrNull()
+        val left = last?.let { it + minOf(air, part.from - it) }
+        val right = next?.let { it - minOf(air, it - part.to) }
+        return Limits(
+            left ?: beside.minOf { it.start }, right?.let { minOf(it, maxOf(margin, part.to)) } ?: margin,
+            left ?: minOf(part.from, across.min() + air * 2), right ?: maxOf(part.to, across.max() - air * 2)
+        )
     }
 
-    /** Whether [rows] more rows fit under the line at [across] without touching other text or leaving the page. */
-    private fun isFree(read: PageLines, block: TextBlock, across: Float, step: Float, rows: Int, left: Float, right: Float): Boolean {
-        val line = block.lines.last()
-        val lowest = across - rows * step - line.first.size * 0.3f
+    /** [left] and [right] are where text looks right, [farLeft] and [farRight] where it would touch something or leave the page. */
+    private class Limits(val left: Float, val right: Float, val farLeft: Float, val farRight: Float)
+
+    /** Whether [rows] more rows fit under [line] without touching other text or leaving the page. */
+    private fun isFree(read: PageLines, line: EditableLine, step: Float, rows: Int, left: Float, right: Float): Boolean {
+        val lowest = line.across - rows * step - line.first.size * 0.3f
         val edge = read.corners.minOf { (x, y) -> (y * line.first.alongX - x * line.first.alongY) / line.first.along }
         return lowest > edge + line.first.size && parallel(read, line).none {
-            it !in block.lines && it.across < across - step * 0.3f && it.across + it.first.size * 0.75f > lowest && it.start < right && it.end > left
+            it !== line && it.across < line.across - step * 0.3f && it.across + it.first.size * 0.75f > lowest && it.start < right && it.end > left
         }
     }
 
@@ -613,7 +684,11 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
     // endregion
 
     companion object {
-        private const val NARROWEST = 0.75f
+        const val NARROWEST = 0.75f
+        /** Several chosen lines let words move on before they get visibly narrower. */
+        private const val TIGHT = 0.98f
+        /** Like 1,25,000.00 or (12.5) or \u20b9 408.00. Without decimals it could be a year or a number of something. */
+        private val AMOUNT = Regex("[-+(]?\\s?[\\p{Sc}A-Za-z.]{0,3}\\s?[-+]?\\d[\\d,.' ]*[.,]\\d{1,3}\\)?\\s?(%|-|[CD][rR]\\.?)?")
         private const val PAGES_TO_LEARN = 20
 
         private fun across(from: Glyph, to: Glyph) = ((to.y - from.y) * from.alongX - (to.x - from.x) * from.alongY) / from.along

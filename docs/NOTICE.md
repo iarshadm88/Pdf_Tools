@@ -31,6 +31,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - compressing to a size no longer mixes up two attempts made in the same millisecond
 - pictures and several files shared from other apps are asked about instead of ignored
 - an own list and photo grid to choose files from, where access to files is allowed
+- the PDF's own text is changed right on the page, line by line or cell by cell
 - the PDF tool screens accept the PDF that is open in the viewer
 
 Files that were modified say so at the top or are listed by

@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -332,33 +333,65 @@ internal fun EditTextBar(canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit,
     }
 }
 
-/** The words of a line, right above the keyboard, so that the line itself stays in sight. */
+/** While some of the PDF's own text is chosen, and before anything is typed. */
 @Composable
-internal fun LineBar(text: String, caret: Int, onDone: (String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
+internal fun PickBar(onEdit: () -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
     Modifier.padding(horizontal = 12.dp, vertical = 12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
 ) {
-    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(caret))) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val label = stringResource(R.string.viewer_edit_line)
-    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BasicTextField(
-            typed, { typed = it }, maxLines = 7,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Lightbox.colors.ink),
-            cursorBrush = SolidColor(Lightbox.colors.accentLine),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (typed.text.isNotBlank()) onDone(typed.text.trim()) }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label }
-                .border(2.dp, Lightbox.colors.accentLine, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 14.dp)
+    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.viewer_pick_hint), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp)
+            )
+            LightboxIconButton(LightboxIcons.Delete, stringResource(R.string.viewer_delete_line), onDelete)
+            LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_cancel), onCancel)
+        }
+        MainButton(stringResource(R.string.viewer_pick_edit), onEdit)
+    }
+}
+
+/** While typing on the page: what stays in place, and whether it fits. */
+@Composable
+internal fun TypingBar(typing: Typing, onDone: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
+    Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
+) {
+    val now = typing.hold ?: typing.look.hold
+    Column(Modifier.padding(6.dp)) {
+        val note = when {
+            typing.fit < LineEditor.NARROWEST -> R.string.viewer_typing_no_room
+            typing.fit < 0.97f -> R.string.viewer_typing_tight
+            else -> null
+        }
+        if (note != null) Text(
+            stringResource(note), style = MaterialTheme.typography.bodyMedium,
+            color = if (typing.fit < LineEditor.NARROWEST) Lightbox.colors.danger else Lightbox.colors.ink,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LightboxIconButton(LightboxIcons.Delete, stringResource(R.string.viewer_delete_line), onDelete)
+            HOLDS.filter { (hold, _, _) -> hold != Hold.BOTH || typing.look.hold == Hold.BOTH }.forEach { (hold, icon, name) ->
+                val label = stringResource(name)
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape)
+                        .background(if (hold == now) Lightbox.colors.ground else Color.Transparent)
+                        .clickable(role = Role.RadioButton) { typing.hold = hold }
+                        .semantics { contentDescription = label; selected = hold == now },
+                    contentAlignment = Alignment.Center
+                ) { Icon(icon, null, tint = if (hold == now) Lightbox.colors.accentLine else Lightbox.colors.ink) }
+            }
             Spacer(Modifier.weight(1f))
             QuietButton(stringResource(R.string.action_cancel), onCancel)
-            QuietButton(stringResource(R.string.action_done), { if (typed.text.isNotBlank()) onDone(typed.text.trim()) })
+            QuietButton(stringResource(R.string.action_done), onDone)
         }
     }
 }
+
+private val HOLDS = listOf(
+    Triple(Hold.LEFT, LightboxIcons.HoldLeft, R.string.viewer_hold_left),
+    Triple(Hold.MIDDLE, LightboxIcons.HoldMiddle, R.string.viewer_hold_middle),
+    Triple(Hold.RIGHT, LightboxIcons.HoldRight, R.string.viewer_hold_right),
+    Triple(Hold.BOTH, LightboxIcons.HoldBoth, R.string.viewer_hold_both)
+)
 
 /** What can be done with the stamp, text or picture that is selected. The same as with its handles, and easier to hit. */
 @Composable

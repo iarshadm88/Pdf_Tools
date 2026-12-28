@@ -1,83 +1,369 @@
 package com.yourname.pdftoolkit.ui.viewer
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.ui.theme.Lightbox
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.io.InputStream
-import kotlin.math.hypot
-import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
 
-/** A line or paragraph of the PDF's own text that can be changed. [number] is its place in what [LineReader] finds. */
-data class LineOnPage(
-    val page: Int, val number: Int, val text: String, val box: PageBox,
-    /** Where each character is, as shares of the page. */
-    val spots: List<Offset> = emptyList(),
-    /** Where typing begins. */
-    val caret: Int = text.length
-) {
-    /** With the caret at the end of the word at [at]: that is where a correction starts most often. */
-    fun touchedAt(at: Offset, page: Size): LineOnPage {
-        val nearest = spots.indices.minByOrNull { hypot((spots[it].x - at.x) * page.width, (spots[it].y - at.y) * page.height) } ?: return this
-        val end = text.indexOf(' ', nearest)
-        return copy(caret = if (end < 0) text.length else end)
+private fun Offset.on(size: IntSize) = Offset(x * size.width, y * size.height)
+
+/** The area of a line from character [from] up to [to], with a little air. */
+private fun LineOnPage.area(from: Int, to: Int, size: IntSize, air: Float = 0f): Path {
+    val a = spots[from].on(size)
+    val b = spots[to].on(size)
+    val up = up.on(size)
+    val run = Offset(-up.y, up.x).let { if (it.getDistance() > 0f) it / it.getDistance() * air else Offset.Zero }
+    return Path().apply {
+        (a - up * 0.32f - run).let { moveTo(it.x, it.y) }
+        listOf(b - up * 0.32f + run, b + up * 1.12f + run, a + up * 1.12f - run).forEach { lineTo(it.x, it.y) }
+        close()
     }
 }
 
-/** The line under a finger, or the nearest one within [reach]. [at] and the boxes are shares of the page. */
-internal fun lineAt(at: Offset, lines: List<LineOnPage>, page: Size, reach: Float): LineOnPage? {
-    fun away(box: PageBox) = hypot(
-        maxOf(box.left - at.x, at.x - box.right, 0f) * page.width, maxOf(box.top - at.y, at.y - box.bottom, 0f) * page.height
-    )
-    return lines.minByOrNull { away(it.box) }?.takeIf { away(it.box) <= reach }
-}
-
-/** Shows which lines can be changed. */
+/**
+ * Everything on a page while its own text is changed: a tap picks a line or a cell, the dots choose where the
+ * change begins and ends, and typing happens in the text's own place.
+ */
 @Composable
-internal fun BoxScope.EditableLines(lines: List<LineOnPage>, edited: LineOnPage?, size: IntSize, zoom: ViewerZoom, onEdit: (LineOnPage) -> Unit) {
-    val line = Lightbox.colors.accent
-    Canvas(Modifier.matchParentSize()) {
+internal fun BoxScope.EditTextLayer(
+    lines: List<LineOnPage>, editing: TextEditing, page: Int, picture: Bitmap?, size: IntSize, zoom: ViewerZoom, scope: CoroutineScope
+) {
+    val pick = editing.pick?.takeIf { it.page == page }
+    val typing = editing.typing?.takeIf { it.page == page }
+    val picking = remember(lines, size) { TextPicking(lines, Size(size.width.toFloat(), size.height.toFloat())) }
+    val rows = remember(picking, pick) { pick?.let(picking::rows).orEmpty() }
+    val haptic = LocalHapticFeedback.current
+    val colour = Lightbox.colors.accent
+    val now by rememberUpdatedState(Triple(pick, typing, picking))
+
+    fun choose(next: TextPick?) = editing.choose(next, next?.let(picking::rows).orEmpty())
+
+    Canvas(
+        Modifier.matchParentSize()
+            .pointerInput(size) {
+                detectTapGestures(
+                    onTap = { at ->
+                        val (chosen, busy, on) = now
+                        val reach = 20.dp.toPx() / zoom.scale
+                        if (busy != null) {
+                            if (!busy.finished) editing.onDone()
+                            return@detectTapGestures
+                        }
+                        if (on.isEmpty) {
+                            editing.onNothing()
+                            return@detectTapGestures
+                        }
+                        val caret = chosen?.let { on.caretIn(it, at, reach / 2f) }
+                        if (caret != null) editing.onType(caret)
+                        else on.stretchAt(at, reach).let {
+                            if (it != null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            editing.choose(it, it?.let(on::rows).orEmpty())
+                        }
+                    },
+                    onLongPress = { at ->
+                        val (_, busy, on) = now
+                        if (busy == null) on.wordAt(at, 20.dp.toPx() / zoom.scale)?.let {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            editing.choose(it, on.rows(it))
+                        }
+                    }
+                )
+            }
+            .pointerInput(size) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val (chosen, busy, _) = now
+                    if (chosen == null || busy != null) return@awaitEachGesture
+                    val ends = dots(editing.rows, size, 11.dp.toPx() / zoom.scale) ?: return@awaitEachGesture
+                    val from = (down.position - ends.first.second).getDistance()
+                    val to = (down.position - ends.second.second).getDistance()
+                    if (minOf(from, to) > 28.dp.toPx() / zoom.scale) return@awaitEachGesture
+                    val start = from < to
+                    val spot = if (start) ends.first.first else ends.second.first
+                    val held = spot - down.position
+                    down.consume()
+                    zoom.held = true
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            change.consume()
+                            val (last, _, on) = now
+                            val next = on.moved(last ?: break, start, change.position + held)
+                            if (next.from != last.from || next.to != last.to) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                editing.choose(next, on.rows(next))
+                            }
+                        }
+                    } finally {
+                        zoom.held = false
+                    }
+                }
+            }
+    ) {
+        if (typing != null) return@Canvas
         val dp = 1.dp.toPx() / zoom.scale
-        lines.forEach {
-            val corner = Offset(it.box.left * this.size.width - 2 * dp, it.box.top * this.size.height - dp)
-            val area = Size((it.box.right - it.box.left) * this.size.width + 4 * dp, (it.box.bottom - it.box.top) * this.size.height + 2 * dp)
-            val on = it.number == edited?.number
-            drawRoundRect(line.copy(alpha = if (on) 0.2f else 0.07f), corner, area, CornerRadius(3 * dp))
-            drawRoundRect(line.copy(alpha = if (on) 1f else 0.45f), corner, area, CornerRadius(3 * dp), Stroke(if (on) 2 * dp else dp))
+        lines.forEach { line ->
+            line.stretches.filter { line.hasWords(it) }.forEach { drawPath(line.area(it.first, it.last + 1, size, 1.5f * dp), colour.copy(alpha = 0.07f)) }
+        }
+        rows.forEach { drawPath(it.line.area(it.from, it.to, size), colour.copy(alpha = 0.26f)) }
+        dots(rows, size, 11 * dp)?.toList()?.forEach { (foot, middle) ->
+            drawLine(colour, foot, middle, 2 * dp)
+            drawCircle(colour, 8 * dp, middle)
         }
     }
+
     // For TalkBack: touches are handled for the page as a whole.
     val density = LocalDensity.current
     val edit = stringResource(R.string.tool_edit_text)
-    lines.forEach {
-        Box(
-            Modifier.offset { IntOffset((it.box.left * size.width).roundToInt(), (it.box.top * size.height).roundToInt()) }
-                .size(with(density) { ((it.box.right - it.box.left) * size.width).toDp() }, with(density) { ((it.box.bottom - it.box.top) * size.height).toDp() })
-                .semantics {
-                    contentDescription = it.text
-                    onClick(edit) { onEdit(it); true }
-                }
-        )
+    if (typing == null) lines.forEach { line ->
+        line.stretches.filter { line.hasWords(it) }.forEach { range ->
+            val box = remember(line, range, size) { line.area(range.first, range.last + 1, size).getBounds() }
+            Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(box.left.toInt(), box.top.toInt()) }
+                    .size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() })
+                    .semantics {
+                        contentDescription = line.text.substring(range)
+                        onClick(edit) {
+                            choose(TextPick(page, TextSpot(line.number, range.first), TextSpot(line.number, range.last + 1), range.last + 1))
+                            true
+                        }
+                    }
+            )
+        }
+    }
+    else key(typing) { TypingField(typing, picture, size, zoom, scope, editing.onDone) }
+}
+
+private fun LineOnPage.hasWords(range: IntRange) = range.any { text[it].isLetterOrDigit() }
+
+/** Where the chosen part begins and ends, each with the middle of its dot below the line. */
+private fun dots(rows: List<PickedRow>, size: IntSize, drop: Float): Pair<Pair<Offset, Offset>, Pair<Offset, Offset>>? {
+    val first = rows.firstOrNull() ?: return null
+    val last = rows.last()
+    fun dot(row: PickedRow, at: Int): Pair<Offset, Offset> {
+        val up = row.line.up.on(size)
+        val spot = row.line.spots[at].on(size)
+        return spot to spot - up * 0.3f - up / up.getDistance().coerceAtLeast(0.01f) * drop
+    }
+    return dot(first, first.from) to dot(last, last.to)
+}
+
+/** The paper and the letters of a drawn line. */
+private fun coloursOf(picture: Bitmap?, line: LineOnPage, from: Int, to: Int): Pair<Color, Color> {
+    val plain = Color.White to Color.Black
+    if (picture == null || picture.isRecycled) return plain
+    return try {
+        val box = line.area(from, to, IntSize(picture.width, picture.height)).getBounds()
+        val left = box.left.toInt().coerceIn(0, picture.width - 1)
+        val top = box.top.toInt().coerceIn(0, picture.height - 1)
+        val width = ceil(box.width).toInt().coerceIn(1, picture.width - left)
+        val height = ceil(box.height).toInt().coerceIn(1, picture.height - top)
+        val pixels = IntArray(width * height)
+        picture.getPixels(pixels, 0, width, left, top, width, height)
+        val paper = pixels.toList().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return plain
+        fun off(a: Int, shift: Int) = abs((a shr shift and 0xFF) - (paper shr shift and 0xFF))
+        Color(paper) to Color(pixels.maxByOrNull { off(it, 0) + off(it, 8) + off(it, 16) } ?: return plain)
+    } catch (e: RuntimeException) {
+        // A picture kept in graphics memory cannot be asked.
+        plain
     }
 }
+
+/** The text field in the place of the text. It is laid out as large as it looks, so that it is as sharp as any other. */
+@OptIn(ExperimentalTextApi::class)
+@Composable
+private fun BoxScope.TypingField(
+    typing: Typing, picture: Bitmap?, size: IntSize, zoom: ViewerZoom, scope: CoroutineScope, onDone: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val line = typing.rows.first().line
+    val look = typing.look
+    val k = zoom.scale
+    val accent = Lightbox.colors.accent
+    val (paper, ink) = remember { coloursOf(picture, line, typing.start, typing.end) }
+    val family = remember {
+        try {
+            FontFamily(Typeface.createFromAsset(context.assets, "text_faces/${look.face}.ttf"))
+        } catch (e: RuntimeException) {
+            FontFamily.Default
+        }
+    }
+    val measurer = rememberTextMeasurer()
+    val base = TextStyle(
+        color = ink, fontFamily = family, fontSize = with(density) { (look.size * size.width * k).toSp() },
+        lineHeight = if (typing.single) TextUnit.Unspecified else with(density) { (look.step * size.width * k).toSp() },
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
+    fun widthOf(text: String, style: TextStyle) = measurer.measure(AnnotatedString(text), style, softWrap = false).size.width.toFloat()
+
+    // As wide as the original, whatever small difference there is between the fonts.
+    val old = (line.spots[typing.end].on(size) - line.spots[typing.start].on(size)).getDistance() * k
+    val match = remember(k) {
+        val plain = widthOf(line.text.substring(typing.start, typing.end), base)
+        if (plain > 0f && old > 0f) (old / plain).coerceIn(0.6f, 1.6f) else 1f
+    }
+    val natural = remember(typing.value.text, k) { widthOf(typing.value.text, base.copy(textGeometricTransform = TextGeometricTransform(match))) }
+    val hold = typing.hold ?: look.hold
+    val page = size.width * k
+    val room = when (hold) {
+        Hold.LEFT -> look.right * page
+        Hold.RIGHT -> look.left * page + old
+        Hold.MIDDLE -> old + 2 * minOf(look.left * page, look.right * page - old)
+        Hold.BOTH -> old * 1.03f
+    }.coerceAtLeast(old)
+    val fit = if (typing.single && natural > room) room / natural else 1f
+    SideEffect { typing.fit = fit }
+    val style = base.copy(textGeometricTransform = TextGeometricTransform(match * fit.coerceAtLeast(LineEditor.NARROWEST)))
+    val laid = remember(typing.value.text, k, fit) { measurer.measure(AnnotatedString(typing.value.text), style, softWrap = false) }
+
+    val slack = with(density) { 3.dp.toPx() }
+    val width = laid.size.width + slack
+    val height = laid.size.height.toFloat()
+    val foot = laid.firstBaseline
+    val shift = when (hold) { Hold.RIGHT -> old - laid.size.width; Hold.MIDDLE -> (old - laid.size.width) / 2f; else -> 0f }
+    // Several lines share one edge: that of the one that begins first.
+    val at = remember {
+        val up = line.up.on(size)
+        val run = Offset(-up.y, up.x)
+        val start = line.spots[typing.start].on(size)
+        if (typing.single || run.getDistance() == 0f) start else {
+            val unit = run / run.getDistance()
+            start + unit * typing.rows.minOf { (it.line.spots.first().on(size) - start).let { by -> by.x * unit.x + by.y * unit.y } }
+        }
+    }
+    val turn = remember { line.up.on(size).let { Math.toDegrees(atan2(it.x, -it.y).toDouble()).toFloat() } }
+
+    Canvas(Modifier.matchParentSize()) {
+        typing.rows.forEach { row -> cover(row.line, if (typing.single) typing.start else 0, if (typing.single) typing.end else row.line.text.length, size, paper, 1.dp.toPx() / k) }
+    }
+
+    val focus = remember { FocusRequester() }
+    val label = stringResource(R.string.viewer_edit_line)
+    val marked = remember(typing) {
+        VisualTransformation { text ->
+            val end = (text.length - typing.tail.length).coerceAtLeast(typing.head.length)
+            TransformedText(
+                AnnotatedString(text.text, listOf(AnnotatedString.Range(SpanStyle(background = accent.copy(alpha = 0.13f)), typing.head.length, end))),
+                OffsetMapping.Identity
+            )
+        }
+    }
+    var here by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Box(Modifier.matchParentSize().onGloballyPositioned { here = it })
+    Box(
+        Modifier.layout { measurable, _ ->
+            val field = measurable.measure(Constraints.fixed(ceil(width).toInt().coerceAtLeast(1), ceil(height).toInt().coerceAtLeast(1)))
+            layout(0, 0) {
+                // The start of the text's foot stays on its spot, whatever the size and the angle.
+                field.placeWithLayer(0, 0) {
+                    transformOrigin = TransformOrigin(-shift / field.width, foot / field.height)
+                    translationX = at.x + shift
+                    translationY = at.y - foot
+                    scaleX = 1f / k
+                    scaleY = 1f / k
+                    rotationZ = turn
+                }
+            }
+        }
+    ) {
+        BasicTextField(
+            typing.value, { if (!typing.finished) typing.offer(it) },
+            Modifier.fillMaxSize().focusRequester(focus).semantics { contentDescription = label },
+            textStyle = style, singleLine = typing.single, visualTransformation = marked, cursorBrush = SolidColor(accent),
+            // Changing words of a document by itself is the last thing a keyboard should do here.
+            keyboardOptions = KeyboardOptions(
+                KeyboardCapitalization.None, autoCorrect = false, imeAction = if (typing.single) ImeAction.Done else ImeAction.Default
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone() })
+        )
+    }
+
+    // Large enough to read, and clear of the keyboard.
+    val keyboard by rememberUpdatedState(WindowInsets.ime.getBottom(density))
+    LaunchedEffect(typing) {
+        val began = zoom.scale
+        try {
+            try { focus.requestFocus() } catch (e: IllegalStateException) { /* It is gone again. */ }
+            val letter = look.size * size.width
+            val middle = (line.spots[typing.start].on(size) + line.spots[typing.end].on(size)) / 2f
+            val caret = line.spots[(typing.start + typing.value.selection.end).coerceAtMost(line.text.length)].on(size)
+            val target = (with(density) { 20.dp.toPx() } / letter).coerceIn(zoom.scale, maxOf(zoom.scale, 4f))
+            val fits = old / k * target < zoom.viewport.width * 0.9f
+            fun shown() = here?.takeIf { it.isAttached }?.localToRoot(if (fits) middle else caret)
+            zoom.approach(target, ::shown) { Offset(zoom.viewport.width * 0.5f, zoom.viewport.height * 0.3f) }
+            snapshotFlow { keyboard }.collectLatest { covered ->
+                delay(80)
+                val low = here?.takeIf { it.isAttached }?.localToRoot(typing.rows.last().line.spots.first().on(size))?.y ?: return@collectLatest
+                val limit = zoom.viewport.height - covered - with(density) { 170.dp.toPx() }
+                zoom.liftTo((zoom.lift + low - limit).coerceAtLeast(0f))
+            }
+        } finally {
+            zoom.release(scope, backTo = if (began <= ViewerZoom.MIN) ViewerZoom.MIN else null)
+        }
+    }
+}
+
+private fun DrawScope.cover(line: LineOnPage, from: Int, to: Int, size: IntSize, paper: Color, air: Float) = drawPath(line.area(from, to, size, air), paper)
 
 /** The look-alike fonts that come with the app. */
 internal object BundledFaces {

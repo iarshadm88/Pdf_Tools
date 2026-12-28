@@ -188,14 +188,30 @@ class ScreenshotTest {
             compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
             app.shoot("$theme-2c2-edit-line")
+            fun typeHere() {
+                tap(R.string.viewer_pick_edit)
+                compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                Thread.sleep(900)
+                compose.waitForIdle()
+            }
+            typeHere()
+            app.shoot("$theme-2c2a-typing")
             tap(R.string.action_cancel)
-            compose.onAllNodes(hasContentDescription("Water reaches", substring = true), useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.action_cancel)).performClick()
+            compose.onAllNodes(hasContentDescription("Water reaches", substring = true), useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            typeHere()
+            compose.onNode(hasSetTextAction()).performTextReplacement("Water reaches the track first at the northern and the western end of the site, where it is lower.")
+            Thread.sleep(500)
             app.shoot("$theme-2c2b-edit-more")
             tap(R.string.action_cancel)
-            compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.action_cancel)).performClick()
+            compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            typeHere()
             compose.onNode(hasSetTextAction()).performTextReplacement("1. Flood risk and road access")
+            Thread.sleep(300)
+            app.shoot("$theme-2c2c-typed")
             tap(R.string.action_done)
             compose.waitUntil(20_000) {
                 compose.onAllNodesWithContentDescription("1. Flood risk and road access", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

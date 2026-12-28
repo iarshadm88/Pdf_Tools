@@ -125,8 +125,8 @@ fun PdfViewerScreen(
     val pageVersions by viewModel.pageVersions.collectAsState()
     val unsaved by viewModel.hasUnsavedChanges.collectAsState()
     val selectedItem by viewModel.selectedItem.collectAsState()
-    var editedLine by remember { mutableStateOf<LineOnPage?>(null) }
-    LaunchedEffect(annotationTool, toolState) { editedLine = null }
+    val editing = remember { TextEditing() }
+    LaunchedEffect(annotationTool, toolState) { editing.reset() }
     val isLocked by viewModel.isLocked.collectAsState()
     val isSigned by viewModel.isSigned.collectAsState()
 
@@ -442,7 +442,7 @@ fun PdfViewerScreen(
         isSearching = toolState is PdfTool.Search,
         isReadingAloud = readingAloud,
         isAnnotating = toolState is PdfTool.Edit,
-        isItemSelected = selectedItem != null || editedLine != null,
+        isItemSelected = selectedItem != null || editing.pick != null || editing.typing != null,
         hasUnsavedChanges = unsaved
     )
 
@@ -454,7 +454,7 @@ fun PdfViewerScreen(
             ViewerBackStep.CLOSE_PANEL -> panel = if (panel == Panel.SHARE && selecting) Panel.PAGES else Panel.NONE
             ViewerBackStep.CLOSE_SEARCH -> { viewModel.clearSearch(); viewModel.setTool(PdfTool.None) }
             ViewerBackStep.STOP_READING -> reader.stop()
-            ViewerBackStep.LET_GO -> { viewModel.selectItem(null); editedLine = null }
+            ViewerBackStep.LET_GO -> { viewModel.selectItem(null); editing.letGo() }
             ViewerBackStep.STOP_ANNOTATING -> viewModel.setTool(PdfTool.None)
             ViewerBackStep.ASK_TO_SAVE -> dialog = Dialog.Unsaved
             ViewerBackStep.LEAVE -> onLeave()
@@ -468,32 +468,64 @@ fun PdfViewerScreen(
             if (item.isStamp) Dialog.Stamp(item.pageIndex, item.x, item.y, item) else Dialog.Text(item.pageIndex, item.x, item.y, item)
     }
 
-    fun changeLine(line: LineOnPage, text: String) {
-        if (busy != null || text == line.text) return
+    /** Puts other words into the PDF. [typed] stays in sight meanwhile, and also if it does not work out. */
+    fun changeText(at: Int, changes: List<LineChange>, more: List<String>, hold: Hold?, typed: Typing?) {
+        if (busy != null) return
         busy = R.string.viewer_edit_text_busy
         busyProgress = null
+        typed?.finished = true
         scope.launch {
             try {
-                viewModel.rewriteLine(context, line, text)
+                viewModel.rewriteText(context, at, changes, more, hold)
+                editing.choose(null, emptyList())
+                // If the page never comes, for want of memory say, the words must not stay for good.
+                if (typed != null) scope.launch { delay(5000); if (editing.typing === typed) editing.typing = null }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: CannotEditException) {
+            } catch (e: Throwable) {
+                typed?.finished = false
+                val reason = (e as? CannotEditException)?.reason
+                if (reason == null) android.util.Log.w("PdfViewer", "A line could not be changed", e)
                 Toast.makeText(
                     context,
-                    when (e.reason) {
+                    when (reason) {
                         CannotEditException.Reason.SCRIPT -> context.getString(R.string.viewer_edit_text_script)
-                        CannotEditException.Reason.LETTER -> context.getString(R.string.viewer_edit_text_letter, e.letter)
-                        CannotEditException.Reason.CHANGED -> context.getString(R.string.viewer_edit_text_failed)
+                        CannotEditException.Reason.LETTER -> context.getString(R.string.viewer_edit_text_letter, (e as CannotEditException).letter)
+                        CannotEditException.Reason.NO_ROOM -> context.getString(R.string.viewer_typing_no_room)
+                        else -> context.getString(R.string.viewer_edit_text_failed)
                     },
                     Toast.LENGTH_LONG
                 ).show()
-            } catch (e: Throwable) {
-                android.util.Log.w("PdfViewer", "A line could not be changed", e)
-                Toast.makeText(context, R.string.viewer_edit_text_failed, Toast.LENGTH_LONG).show()
             } finally {
                 busy = null
             }
         }
+    }
+
+    fun startTyping(caret: Int?) {
+        val pick = editing.pick ?: return
+        val rows = editing.rows
+        if (busy != null || rows.isEmpty()) return
+        scope.launch {
+            val first = rows.first()
+            val look = viewModel.typingLook(context, pick.page, first.line.number, first.from, first.to)
+            if (editing.pick != pick) return@launch
+            if (look == null) Toast.makeText(context, R.string.viewer_edit_text_failed, Toast.LENGTH_LONG).show()
+            else editing.typing = Typing(pick.page, rows, look, caret, pageVersions[pick.page] ?: 0)
+        }
+    }
+
+    fun finishTyping() {
+        val typing = editing.typing ?: return
+        if (typing.finished || busy != null) return
+        if (!typing.changed) editing.typing = null
+        else if (typing.fit < LineEditor.NARROWEST) Toast.makeText(context, R.string.viewer_typing_no_room, Toast.LENGTH_LONG).show()
+        else typing.changes().let { (changes, more) -> changeText(typing.page, changes, more, typing.hold, typing) }
+    }
+    SideEffect {
+        editing.onType = ::startTyping
+        editing.onDone = ::finishTyping
+        editing.onNothing = { Toast.makeText(context, R.string.viewer_edit_text_none, Toast.LENGTH_LONG).show() }
     }
 
     var pickPage by remember { mutableIntStateOf(-1) }
@@ -554,11 +586,7 @@ fun PdfViewerScreen(
                     picturePicker.safeLaunch(arrayOf("image/*"), context)
                 },
                 onOpenItem = ::openItem,
-                editedLine = editedLine,
-                onEditLine = { line ->
-                    if (line != null) editedLine = line
-                    else Toast.makeText(context, R.string.viewer_edit_text_none, Toast.LENGTH_LONG).show()
-                },
+                editing = editing,
                 selectPageIndex = selectedPage,
                 selectStartCharIndex = selectedFrom,
                 selectEndCharIndex = selectedTo,
@@ -684,13 +712,14 @@ fun PdfViewerScreen(
             exit = fadeOut(tween(LightboxMotion.QUICK)) + slideOutVertically(tween(LightboxMotion.SHEET)) { it }
         ) {
             Column(Modifier.navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val line = editedLine
-                if (line != null) key(line) {
-                    LineBar(
-                        line.text, line.caret, onDone = { editedLine = null; changeLine(line, it) },
-                        onDelete = { editedLine = null; changeLine(line, "") }, onCancel = { editedLine = null }
-                    )
-                } else if (toolState is PdfTool.Edit) {
+                val typing = editing.typing
+                if (typing != null) TypingBar(typing, onDone = ::finishTyping, onCancel = { editing.typing = null })
+                else if (editing.pick != null) PickBar(
+                    onEdit = { startTyping(editing.pick?.caret) },
+                    onDelete = { editing.pick?.let { changeText(it.page, Typing.without(editing.rows), emptyList(), null, null) } },
+                    onCancel = { editing.letGo() }
+                )
+                else if (toolState is PdfTool.Edit) {
                     val width = when (annotationTool) {
                         AnnotationTool.HIGHLIGHTER -> highlighterWidth
                         AnnotationTool.MARKER, AnnotationTool.RECTANGLE, AnnotationTool.CIRCLE, AnnotationTool.ARROW -> markerWidth

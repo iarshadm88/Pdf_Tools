@@ -134,8 +134,7 @@ internal fun ViewerPager(
     onAddTextTap: (Int, Float, Float) -> Unit,
     onAddImageTap: (Int, Float, Float) -> Unit,
     onOpenItem: (PlacedItem) -> Unit,
-    editedLine: LineOnPage?,
-    onEditLine: (LineOnPage?) -> Unit,
+    editing: TextEditing,
     selectPageIndex: Int,
     selectStartCharIndex: Int,
     selectEndCharIndex: Int,
@@ -153,6 +152,8 @@ internal fun ViewerPager(
     val scroll: ((Float) -> Float)? = remember(readingMode, listState) {
         if (readingMode == PdfReadingMode.VERTICAL) { by -> listState.dispatchRawDelta(by) } else null
     }
+
+    SideEffect { zoom.scroll = scroll }
 
     // Wrapper box to clip the scaled content so it doesn't bleed outside container bounds
     Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
@@ -175,7 +176,7 @@ internal fun ViewerPager(
                     scaleX = zoom.scale
                     scaleY = zoom.scale
                     translationX = zoom.offset.x
-                    translationY = zoom.offset.y
+                    translationY = zoom.offset.y - zoom.lift
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) // Top-center anchor
                 }
         ) {
@@ -220,8 +221,7 @@ internal fun ViewerPager(
                         onAddTextTap = { x, y -> onAddTextTap(index, x, y) },
                         onAddImageTap = { x, y -> onAddImageTap(index, x, y) },
                         onOpenItem = onOpenItem,
-                        editedLine = editedLine?.takeIf { it.page == index },
-                        onEditLine = onEditLine,
+                        editing = editing,
                         selectPageIndex = selectPageIndex,
                         selectStartCharIndex = selectStartCharIndex,
                         selectEndCharIndex = selectEndCharIndex,

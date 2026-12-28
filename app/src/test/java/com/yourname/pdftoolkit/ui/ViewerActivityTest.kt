@@ -395,6 +395,16 @@ class ViewerActivityTest {
             waitForLine("Meeting on Monday")
             line("Meeting on Monday").onFirst().performTouchInput { click(center) }
             compose.waitForIdle()
+            // First it is chosen, and nothing can be typed yet.
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.viewer_pick_edit)).performClick()
+            compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            // Back lets go of the typing, and then of the line.
+            it.back()
+            compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+            // A second tap in the chosen line begins typing as well, right there on the page.
+            line("Meeting on Monday").onFirst().performTouchInput { click(center) }
+            compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction()).performTextReplacement("Meeting on Friday")
             compose.onAllNodesWithText(context.getString(R.string.action_done)).onLast().performClick()
             waitForLine("Meeting on Friday")

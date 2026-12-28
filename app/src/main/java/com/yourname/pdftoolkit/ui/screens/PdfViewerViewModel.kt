@@ -6,6 +6,9 @@ package com.yourname.pdftoolkit.ui.screens
 
 import com.yourname.pdftoolkit.ui.viewer.LineEditor
 import com.yourname.pdftoolkit.ui.viewer.LineOnPage
+import com.yourname.pdftoolkit.ui.viewer.TypingLook
+import com.yourname.pdftoolkit.ui.viewer.Hold
+import com.yourname.pdftoolkit.ui.viewer.LineChange
 import com.yourname.pdftoolkit.ui.viewer.LineReader
 import com.yourname.pdftoolkit.ui.viewer.Pictures
 import com.yourname.pdftoolkit.ui.viewer.BundledFaces
@@ -784,15 +787,15 @@ open class PdfViewerViewModel : ViewModel() {
 
     private var linesFolder: File? = null
 
-    /** The lines and paragraphs of a page that can be changed, by their number. Empty for a scan, null if it cannot be read. */
+    /** The lines of a page that can be changed, by their number. Empty for a scan, null if it cannot be read. */
     suspend fun editableLines(pageIndex: Int): List<LineOnPage>? = withContext(Dispatchers.IO) {
         documentMutex.withLock {
             val doc = document ?: return@withLock null
             try {
                 val geometry = PageGeometry.of(doc.getPage(pageIndex))
-                LineReader.read(doc, pageIndex).blocks.mapIndexedNotNull { number, line ->
+                LineReader.read(doc, pageIndex).lines.mapIndexedNotNull { number, line ->
                     // Scans often carry their words invisibly. Changing those would change nothing to see.
-                    if (line.invisible) null else LineOnPage(pageIndex, number, line.text, line.box, line.spots(geometry))
+                    if (line.first.invisible) null else LineOnPage.of(pageIndex, number, line, geometry)
                 }
             } catch (e: Exception) {
                 Log.w("PdfViewerVM", "Lines of page $pageIndex cannot be read: ${e.javaClass.simpleName}")
@@ -801,11 +804,23 @@ open class PdfViewerViewModel : ViewModel() {
         }
     }
 
+    /** How a part of a line looks, for typing in its place. Null if that cannot be told. */
+    suspend fun typingLook(context: Context, page: Int, line: Int, start: Int, end: Int): TypingLook? = withContext(Dispatchers.IO) {
+        documentMutex.withLock {
+            try {
+                document?.let { LineEditor(it, BundledFaces.of(context)).look(page, line, start, end) }
+            } catch (e: Exception) {
+                Log.w("PdfViewerVM", "The look of a line cannot be told: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+    }
+
     /**
-     * Writes the PDF again with other words in [line] and shows that. Nothing the user opened is touched:
+     * Writes the PDF again with other words in some lines of [page] and shows that. Nothing the user opened is touched:
      * this is a private copy until it is saved.
      */
-    suspend fun rewriteLine(context: Context, line: LineOnPage, text: String) {
+    internal suspend fun rewriteText(context: Context, page: Int, changes: List<LineChange>, more: List<String> = emptyList(), hold: Hold? = null) {
         val stored = checkNotNull(stored) { "No document" }
         val before = _rewritten.value
         val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
@@ -814,7 +829,7 @@ open class PdfViewerViewModel : ViewModel() {
             try {
                 PDDocument.load(before ?: unlockedFile ?: stored.file, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
                     doc.isAllSecurityToBeRemoved = true
-                    LineEditor(doc, BundledFaces.of(context)).replace(line.page, line.number, line.text, text)
+                    LineEditor(doc, BundledFaces.of(context)).replace(page, changes, more, hold)
                     doc.save(target)
                 }
             } catch (e: Throwable) {
@@ -822,8 +837,8 @@ open class PdfViewerViewModel : ViewModel() {
                 throw e
             }
         }
-        showVersion(target, line.page)
-        undoStack.add(EditHistoryEntry.Line(line.page, before, target))
+        showVersion(target, page)
+        undoStack.add(EditHistoryEntry.Line(page, before, target))
         redoStack.clear()
         syncUndoRedoFlags()
     }

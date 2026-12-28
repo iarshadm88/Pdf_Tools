@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -44,6 +45,13 @@ internal class ViewerZoom {
 
     /** True while a finger moves something on a page: the pages stay put then. */
     var held = false
+
+    /** Moves the page list, in unzoomed pixels. Null where pages are turned instead. */
+    var scroll: ((Float) -> Float)? = null
+
+    /** How far everything is pushed up to clear the keyboard, on top of [offset]. */
+    var lift by mutableFloatStateOf(0f)
+        private set
 
     private var motion: Job? = null
 
@@ -91,6 +99,31 @@ internal class ViewerZoom {
     /** Double tap: in on the spot that was tapped, or back out. */
     fun toggle(scope: CoroutineScope, at: Offset, scroll: ((Float) -> Float)?) =
         glideTo(if (scale > 1.01f) MIN else DOUBLE_TAP, scope, at, scroll)
+
+    /** Zooms in to at least [target] and brings [point], asked for on screen, to [goal]. */
+    suspend fun approach(target: Float, point: () -> Offset?, goal: () -> Offset) {
+        motion?.cancel()
+        val at = point() ?: return
+        if (target > scale) animate(scale, target, animationSpec = tween(220)) { value, _ -> zoomTo(value, at, at, scroll) }
+        // The page has to be laid out again before it can be asked where it is.
+        repeat(2) { withFrameNanos { } }
+        val by = goal() - (point() ?: return)
+        var last = Offset.Zero
+        animate(0f, 1f, animationSpec = tween(180)) { value, _ ->
+            pan(by * value - last, scroll)
+            last = by * value
+        }
+    }
+
+    suspend fun liftTo(target: Float) {
+        if (target != lift) animate(lift, target, animationSpec = tween(120)) { value, _ -> lift = value }
+    }
+
+    /** Ends what [approach] and [liftTo] began. */
+    fun release(scope: CoroutineScope, backTo: Float?) {
+        lift = 0f
+        if (backTo != null && scale > backTo) glideTo(backTo, scope, Offset(viewport.width / 2f, viewport.height * 0.3f), scroll)
+    }
 
     private fun glideTo(target: Float, scope: CoroutineScope, at: Offset, scroll: ((Float) -> Float)?) {
         motion?.cancel()

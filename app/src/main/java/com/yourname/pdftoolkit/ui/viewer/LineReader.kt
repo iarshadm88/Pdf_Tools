@@ -85,12 +85,43 @@ internal class EditableLine(
 ) {
     val text = chars.joinToString("") { it.text }
     val first = chars.first { it.glyph != null }.glyph!!
+
+    /** Where the letter at [index] begins and ends along the line. Only for one that is drawn. */
+    fun from(index: Int) = chars[index].glyph!!.let { (it.x * first.alongX + it.y * first.alongY) / first.along }
+    fun to(index: Int) = from(index) + chars[index].glyph!!.let { it.length - it.onPage(it.charSpacing) }
+
+    fun isBar(index: Int) = chars[index].text in BARS
+
+    /**
+     * What stands together: a cell of a table made with spaces, or the whole of an ordinary line. Wide gaps
+     * and upright bars lie between them. A change moves nothing outside its own stretch.
+     */
+    val stretches: List<IntRange> by lazy {
+        val found = mutableListOf<IntRange>()
+        var start = -1
+        var last = -1
+        chars.indices.filter { chars[it].glyph != null && chars[it].text.isNotBlank() }.forEach { i ->
+            if (start >= 0 && (isBar(i) || isBar(last) || from(i) - to(last) > first.size * 0.9f)) {
+                found += start..last
+                start = -1
+            }
+            if (start < 0) start = i
+            last = i
+        }
+        if (start >= 0) found += start..last
+        found
+    }
+
+    /** Where in [text] the letter at [index] begins. */
+    fun textAt(index: Int) = (0 until index).sumOf { chars[it].text.length }
+
+    private companion object {
+        val BARS = setOf("|", "\u00a6", "\u2502", "\u2503", "\u2551")
+    }
 }
 
 /** [corners] are the page's own, in its own coordinates. */
-internal class PageLines(val lines: List<EditableLine>, val glyphs: List<Glyph>, val corners: List<Pair<Float, Float>>) {
-    val blocks = Paragraphs.of(lines, corners)
-}
+internal class PageLines(val lines: List<EditableLine>, val glyphs: List<Glyph>, val corners: List<Pair<Float, Float>>)
 
 /** Reads the lines of a page in a way that lets [LineEditor] find each letter again. */
 internal object LineReader {
@@ -243,7 +274,7 @@ internal object LineReader {
                         }
                         if (gap > p.glyph.size * 1.5f || gap < -p.glyph.size * 0.6f || before.ink != p.glyph.ink || before.invisible != p.glyph.invisible ||
                             // A bullet is not part of what it stands before.
-                            chars.count { !it.text.isBlank() } == 1 && gap + (if (before.text.isBlank()) before.length else 0f) > p.glyph.size * 0.2f && chars.first { !it.text.isBlank() }.text.first() in Paragraphs.BULLETS) close()
+                            chars.count { !it.text.isBlank() } == 1 && gap + (if (before.text.isBlank()) before.length else 0f) > p.glyph.size * 0.2f && chars.first { !it.text.isBlank() }.text.first() in BULLETS) close()
                         else if (gap > p.glyph.size * 0.17f && !before.text.isBlank() && !p.glyph.text.isBlank()) chars += LineChar(" ", null)
                     }
                     chars += LineChar(p.glyph.text, p.glyph)
@@ -255,6 +286,7 @@ internal object LineReader {
         }
     }
 
+    private val BULLETS = setOf('\u2022', '\u25e6', '\u25aa', '\u25cf', '\u25cb', '\u2023', '\u2013', '\uf0b7', '\uf0a7')
     val SHOWS = setOf("Tj", "TJ", "'", "\"")
     /** What people type instead. */
     private val LIGATURES = mapOf(

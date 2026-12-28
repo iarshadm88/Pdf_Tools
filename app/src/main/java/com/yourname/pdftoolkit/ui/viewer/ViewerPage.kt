@@ -157,9 +157,8 @@ internal fun PdfPageWithAnnotations(
     onAddImageTap: (Float, Float) -> Unit,
     /** Asked to change what a stamp or text says. */
     onOpenItem: (PlacedItem) -> Unit,
-    editedLine: LineOnPage?,
-    /** Asked to change a line of the PDF itself. Null: this page has none. */
-    onEditLine: (LineOnPage?) -> Unit,
+    /** What is being done to the PDF's own text. */
+    editing: TextEditing,
     selectPageIndex: Int,
     selectStartCharIndex: Int,
     selectEndCharIndex: Int,
@@ -191,11 +190,18 @@ internal fun PdfPageWithAnnotations(
     var failed by remember(pageIndex) { mutableStateOf(false) }
     var attempt by remember(pageIndex) { mutableIntStateOf(0) }
 
+    var drawnVersion by remember(pageIndex) { mutableIntStateOf(version) }
     // Load bitmap lazily
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = pageIndex, key2 = version, key3 = attempt) {
         failed = false
         val loaded = loadPage(pageIndex)
         if (loaded != null) value = loaded else failed = true
+        drawnVersion = version
+    }
+    // Typed words stay in sight until the page itself shows them.
+    val typing = editing.typing?.takeIf { it.page == pageIndex }
+    LaunchedEffect(typing, typing?.finished, drawnVersion) {
+        if (typing?.finished == true && drawnVersion != typing.version) editing.typing = null
     }
 
     // Snapshot: cache eviction can recycle the bitmap between the null check
@@ -684,14 +690,14 @@ internal fun PdfPageWithAnnotations(
                 }
             }
             // Null until they are known.
+            // They stay while the next version is read, so that nothing flickers.
             val lines by produceState<List<LineOnPage>?>(null, pageIndex, version, selectedTool) {
                 value = if (selectedTool == AnnotationTool.EDIT_TEXT) viewModel.editableLines(pageIndex).orEmpty() else null
             }
-            val currentLines by rememberUpdatedState(lines)
             if (isEditMode && selectedTool == AnnotationTool.EDIT_TEXT && size.width > 0) lines?.let {
-                EditableLines(it, editedLine, size, zoom, onEditLine)
+                EditTextLayer(it, editing, pageIndex, safeBitmap, size, zoom, scope)
             }
-            if (isEditMode && selectedTool in TAP_TOOLS && bitmap != null) {
+            if (isEditMode && selectedTool in TAP_TOOLS && selectedTool != AnnotationTool.EDIT_TEXT && bitmap != null) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -705,15 +711,6 @@ internal fun PdfPageWithAnnotations(
                                             AnnotationTool.NOTE -> onAddNoteTap(nx, ny)
                                             AnnotationTool.TEXT, AnnotationTool.STAMP -> onAddTextTap(nx, ny)
                                             AnnotationTool.IMAGE -> onAddImageTap(nx, ny)
-                                            AnnotationTool.EDIT_TEXT -> {
-                                                val found = currentLines ?: return@detectTapGestures
-                                                if (found.isEmpty()) onEditLine(null)
-                                                else {
-                                                    val shown = Size(size.width.toFloat(), size.height.toFloat())
-                                                    val hit = lineAt(Offset(nx, ny), found, shown, 20.dp.toPx() / zoom.scale)
-                                                    onEditLine((hit ?: return@detectTapGestures).touchedAt(Offset(nx, ny), shown))
-                                                }
-                                            }
                                             else -> {}
                                         }
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
