@@ -213,7 +213,8 @@ class ScreenshotTest {
             compose.waitForIdle()
             compose.onNodeWithContentDescription(context.getString(R.string.action_cancel)).performClick()
             compose.waitForIdle()
-            compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             typeHere()
             compose.onNode(hasSetTextAction()).performTextReplacement("1. Flood risk and road access")
             Thread.sleep(300)

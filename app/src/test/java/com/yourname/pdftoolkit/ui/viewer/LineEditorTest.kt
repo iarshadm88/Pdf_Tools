@@ -245,10 +245,11 @@ class LineEditorTest {
                     cs.endText()
                 }
                 // A third straight line, so that it is not by chance.
+                val above = "Dear residents of all four buildings, this is to let every one of you know that"
                 cs.beginText()
-                cs.setWordSpacing((440f - PDType1Font.TIMES_ROMAN.getStringWidth(rows[0]) / 1000f * 12f) / rows[0].count { it == ' ' })
+                cs.setWordSpacing((440f - PDType1Font.TIMES_ROMAN.getStringWidth(above) / 1000f * 12f) / above.count { it == ' ' })
                 cs.newLineAtOffset(72f, 715f)
-                cs.showText(rows[0])
+                cs.showText(above)
                 cs.endText()
             }
             document.save(file)
