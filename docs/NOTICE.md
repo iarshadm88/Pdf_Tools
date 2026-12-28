@@ -32,6 +32,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - pictures and several files shared from other apps are asked about instead of ignored
 - an own list and photo grid to choose files from, where access to files is allowed
 - the PDF's own text is changed right on the page, line by line or cell by cell
+- a font file can be added for PDFs that only name their font
 - the PDF tool screens accept the PDF that is open in the viewer
 
 Files that were modified say so at the top or are listed by

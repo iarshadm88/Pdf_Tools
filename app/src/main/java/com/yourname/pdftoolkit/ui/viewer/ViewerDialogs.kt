@@ -256,3 +256,28 @@ private fun TintChoice(tint: PageTint, selected: Boolean, onClick: () -> Unit, m
     ) { Text("Aa", style = MaterialTheme.typography.titleLarge, color = Color(r, g, b)) }
     Text(stringResource(tint.titleRes), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
 }
+
+/** What a font file is to be used for. [kept] if it is already in use. */
+@Composable
+internal fun OwnFontDialog(
+    font: FontFile, wanted: FontLook, kept: Boolean, everywhereNow: Boolean,
+    onUse: (everywhere: Boolean) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit
+) {
+    val choice = !wanted.isStored && wanted.canStore
+    var everywhere by remember { mutableStateOf(everywhereNow) }
+    LightboxDialog(
+        font.name, onDismiss, stringResource(R.string.viewer_font_use), { onUse(choice && everywhere) }, stringResource(R.string.action_cancel),
+        extraText = if (kept) stringResource(R.string.viewer_font_remove) else null, onExtra = onRemove
+    ) {
+        val name = FontNames.shown(wanted.name)
+        if (!font.isCalled(wanted.name)) Explanation(stringResource(R.string.viewer_font_other, name, font.name))
+        if (choice) {
+            com.yourname.pdftoolkit.ui.components.ChoiceWithNote(
+                stringResource(R.string.viewer_font_all), stringResource(R.string.viewer_font_all_note, name), everywhere
+            ) { everywhere = true }
+            com.yourname.pdftoolkit.ui.components.ChoiceWithNote(
+                stringResource(R.string.viewer_font_typed), stringResource(R.string.viewer_font_typed_note), !everywhere
+            ) { everywhere = false }
+        } else Explanation(stringResource(R.string.viewer_font_letters_note))
+    }
+}

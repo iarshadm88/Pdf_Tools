@@ -101,8 +101,9 @@ internal class TextFaces(private val document: PDDocument, private val open: (St
         return if (gaps.isEmpty()) 0f else gaps.sum() / gaps.size
     }
 
-    /** A font for [letter]: [face], or else one of the same kind and weight. Null if none has it. */
-    fun fontFor(letter: String, face: Face): PDFont? {
+    /** A font for [letter]: the person's [own], or [face], or else one of the same kind and weight. Null if none has it. */
+    fun fontFor(letter: String, face: Face, own: OwnFace? = null): PDFont? {
+        own?.let(::load)?.takeIf { width(it, letter) != null }?.let { return it }
         val others = faces.asSequence().filter { it.broad }.sortedBy {
             (if (it.kind == face.kind) 0 else 2000) + abs(it.weight - face.weight) + if (it.slanted == face.slanted) 0 else 500
         }
@@ -114,6 +115,13 @@ internal class TextFaces(private val document: PDDocument, private val open: (St
         (font.getStringWidth(letter) / 1000f).takeIf { it > 0f }
     } catch (e: Exception) {
         null
+    }
+
+    private fun load(own: OwnFace): PDFont? = loaded.getOrPut("own ${own.name}") {
+        // Some fonts may only be stored whole.
+        listOf(true, false).firstNotNullOfOrNull { part ->
+            try { own.open().use { PDType0Font.load(document, it, part) } } catch (e: Exception) { null }
+        }
     }
 
     private fun load(face: Face): PDFont? = loaded.getOrPut(face.file) {

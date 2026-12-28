@@ -35,10 +35,21 @@ internal class LineChange(val number: Int, val expected: String, val typed: Stri
 /**
  * How text looks and how far it can go, for typing right on the page. Lengths are shares of the page's width.
  *
- * @property face the app's own font that is most like it
+ * @property face the font that comes with the app and is most like it
  * @property left how far from its start it could reach to the left, and [right] to the right
  */
-data class TypingLook(val face: String, val size: Float, val hold: Hold, val left: Float, val right: Float, val step: Float)
+data class TypingLook(
+    val face: String, val size: Float, val hold: Hold, val left: Float, val right: Float, val step: Float,
+    val font: FontLook = FontLook("", isStored = true, canStore = false, letters = null)
+)
+
+/**
+ * @property name what the PDF calls the font
+ * @property isStored the PDF contains it, and does not just name it
+ * @property canStore it could be put into the PDF for all text that uses it
+ * @property letters the plain letters that can be written in it, or null if that is unknown
+ */
+data class FontLook(val name: String, val isStored: Boolean, val canStore: Boolean, val letters: String?)
 
 /**
  * Changes words inside a PDF.
@@ -48,7 +59,10 @@ data class TypingLook(val face: String, val size: Float, val hold: Hold, val lef
  * what stands further along the same line. New letters use the text's own font whenever the file has them,
  * and otherwise a look-alike that is stored in the PDF.
  */
-internal class LineEditor(private val document: PDDocument, open: (String) -> InputStream) {
+internal class LineEditor(
+    private val document: PDDocument, open: (String) -> InputStream,
+    /** The font file the person added for a font of this name. */ private val own: (String) -> OwnFace? = { null }
+) {
 
     /** A letter to draw. Lengths are on the page, so that they mean the same wherever it goes. */
     private class Ink(
@@ -103,6 +117,15 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
             over = ""
             if (text == line.text) return@forEachIndexed
             val last = i == lines.lastIndex
+            val cells = cells(line.text, text)
+            if (cells.size > 1 && !(last && below.isNotEmpty())) {
+                // Several cells of a row, each in its own place.
+                cells.map { lay(index, read, line, it, hold, null) }.forEach { laid ->
+                    if (laid.fit < NARROWEST) throw CannotEditException(CannotEditException.Reason.NO_ROOM)
+                    plans += laid.plan
+                }
+                return@forEachIndexed
+            }
             var laid = lay(index, read, line, text, hold, edge)
             // With one line chosen it has to fit. With more, the last words move on.
             val least = if (lines.size > 1) TIGHT else NARROWEST
@@ -125,6 +148,14 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         faces.finish(plans.flatMap { it.rows }.flatMap { it.parts }.filterIsInstance<Ink>().map { it.font })
     }
 
+    /** The row [old] with one of its cells changed, for each that is different in [new]. Empty if the cells do not match up. */
+    private fun cells(old: String, new: String): List<String> {
+        val from = CELL.findAll(old).toList()
+        val to = CELL.findAll(new).toList()
+        if (from.size < 2 || from.size != to.size || old.replace(CELL, "").filter { it != ' ' } != new.replace(CELL, "").filter { it != ' ' }) return emptyList()
+        return from.indices.filter { from[it].value != to[it].value }.map { old.replaceRange(from[it].range, to[it].value) }
+    }
+
     /** How the letters from [start] to [end] of a line look, and the room they have. */
     fun look(index: Int, number: Int, start: Int, end: Int): TypingLook? {
         val read = LineReader.read(document, index)
@@ -140,7 +171,22 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         val width = PageGeometry.of(document.getPage(index)).width
         val glyph = line.chars[drawn.first()].glyph!!
         val step = below?.let { line.across - it }?.takeIf { it < line.first.size * 2.5f } ?: (line.first.size * 1.2f)
-        return TypingLook(choice(glyph.font).file, glyph.size / width, holdOf(read, part), (part.from - limits.farLeft) / width, (limits.farRight - part.from) / width, step / width)
+        return TypingLook(choice(glyph.font).file, glyph.size / width, holdOf(read, part), (part.from - limits.farLeft) / width, (limits.farRight - part.from) / width, step / width, fontLook(glyph.font))
+    }
+
+    private fun fontLook(font: PDFont): FontLook {
+        val stored = font.isEmbedded || font is PDType3Font
+        return FontLook(
+            if (font is PDType3Font) "" else font.name.orEmpty().substringAfter('+'), stored, FontStoring.isPossible(font),
+            if (stored) ('!'..'~').filter { letter(font, it.toString()) != null }.joinToString("") else null
+        )
+    }
+
+    /** The fonts of some lines that the PDF only names, and that could be stored in it. */
+    fun missingFonts(index: Int, numbers: List<Int>): Set<String> {
+        val lines = LineReader.read(document, index).lines
+        return numbers.mapNotNull(lines::getOrNull).flatMap { it.chars }.mapNotNull { it.glyph?.font }.distinctBy { it.cosObject }
+            .filter(FontStoring::isPossible).mapNotNull { it.name?.substringAfter('+') }.toSet()
     }
 
     /**
@@ -152,6 +198,8 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
     private fun needsRedraw(index: Int, line: EditableLine, change: Change): Boolean {
         val font = near(line, change).font
         if (font.isEmbedded || font is PDType3Font) return false
+        // With the real font at hand, a cell in two kinds of letters would be a pity.
+        if (own(font.name.orEmpty()) != null) return true
         fun missing() = letters(change.typed).any { it.isNotBlank() && letter(font, it) == null }
         if (missing()) learnMore(index)
         return missing()
@@ -372,7 +420,7 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
 
     /** [letter] in the look-alike of [font], as large as [like]. Null if no font has it. */
     private fun standIn(font: PDFont, letter: String, like: Glyph, length: Float?): Ink? {
-        val stand = faces.fontFor(letter, choice(font)) ?: return null
+        val stand = faces.fontFor(letter, choice(font), own(font.name.orEmpty())) ?: return null
         if (stand.willBeSubset()) letter.codePoints().forEach { stand.addToSubset(it) }
         val em = faces.width(stand, letter) ?: return null
         // Fonts that are drawn, not set, count their size in other units.
@@ -690,6 +738,8 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
         private const val TIGHT = 0.98f
         /** Like 1,25,000.00 or (12.5) or \u20b9 408.00. Without decimals it could be a year or a number of something. */
         private val AMOUNT = Regex("[-+(]?\\s?[\\p{Sc}A-Za-z.]{0,3}\\s?[-+]?\\d[\\d,.' ]*[.,]\\d{1,3}\\)?\\s?(%|-|[CD][rR]\\.?)?")
+        /** Words with single gaps between them, as in a row like "Basic Pay     | 250.00| Tax". */
+        private val CELL = Regex("[^\\s|]+(?: [^\\s|]+)*")
         private const val PAGES_TO_LEARN = 20
 
         private fun across(from: Glyph, to: Glyph) = ((to.y - from.y) * from.alongX - (to.x - from.x) * from.alongY) / from.along

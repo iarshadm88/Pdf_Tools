@@ -51,10 +51,12 @@ import com.yourname.pdftoolkit.ui.viewer.*
 import com.yourname.pdftoolkit.util.PrintUtils
 import com.yourname.pdftoolkit.util.safeLaunch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class PdfReadingMode(val titleRes: Int) {
@@ -81,6 +83,7 @@ private sealed interface Dialog {
     data class Risk(val title: Int, val text: Int, val go: () -> Unit) : Dialog
     data class DeletePages(val pages: Set<Int>) : Dialog
     data class Saved(val result: ViewerOutput.Saved) : Dialog
+    class Font(val font: FontFile, val typing: Typing, val kept: Boolean) : Dialog
 }
 
 /** The last rotation, so it can be undone from the bar that reports it. */
@@ -511,7 +514,41 @@ fun PdfViewerScreen(
             val look = viewModel.typingLook(context, pick.page, first.line.number, first.from, first.to)
             if (editing.pick != pick) return@launch
             if (look == null) Toast.makeText(context, R.string.viewer_edit_text_failed, Toast.LENGTH_LONG).show()
-            else editing.typing = Typing(pick.page, rows, look, caret, pageVersions[pick.page] ?: 0)
+            else editing.typing = Typing(pick.page, rows, look, caret, pageVersions[pick.page] ?: 0).apply { useOwnFont(context) }
+        }
+    }
+
+    // A font file for text whose font the PDF only names. Android's own picker: fonts are not in Folix's list.
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val typing = editing.typing
+        if (uri != null && typing != null) scope.launch {
+            try {
+                dialog = Dialog.Font(OwnFonts.bringIn(context, uri), typing, kept = false)
+            } catch (e: FontFile.CannotUse) {
+                Toast.makeText(
+                    context,
+                    when (e.problem) {
+                        FontFile.Problem.UNREADABLE -> R.string.viewer_font_unreadable
+                        FontFile.Problem.COLLECTION -> R.string.viewer_font_collection
+                        FontFile.Problem.OUTLINES -> R.string.viewer_font_outlines
+                        FontFile.Problem.FORBIDDEN -> R.string.viewer_font_forbidden
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun changeFont(typing: Typing) {
+        val kept = OwnFonts.fileOf(context, typing.look.font.name)
+        if (kept == null) fontPicker.safeLaunch(arrayOf("*/*"), context)
+        else scope.launch {
+            try {
+                dialog = Dialog.Font(withContext(Dispatchers.IO) { FontFile.read(kept) }, typing, kept = true)
+            } catch (e: FontFile.CannotUse) {
+                OwnFonts.remove(context, typing.look.font.name)
+                typing.useOwnFont(context)
+            }
         }
     }
 
@@ -713,7 +750,7 @@ fun PdfViewerScreen(
         ) {
             Column(Modifier.navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val typing = editing.typing
-                if (typing != null) TypingBar(typing, onDone = ::finishTyping, onCancel = { editing.typing = null })
+                if (typing != null) TypingBar(typing, onFont = { changeFont(typing) }, onDone = ::finishTyping, onCancel = { editing.typing = null })
                 else if (editing.pick != null) PickBar(
                     onEdit = { startTyping(editing.pick?.caret) },
                     onDelete = { editing.pick?.let { changeText(it.page, Typing.without(editing.rows), emptyList(), null, null) } },
@@ -868,6 +905,24 @@ fun PdfViewerScreen(
         Dialog.AboutRedact -> LightboxDialog(
             stringResource(R.string.viewer_redact_title), close, stringResource(R.string.action_ok), close
         ) { Explanation(stringResource(R.string.viewer_redact_explanation)) }
+        is Dialog.Font -> OwnFontDialog(
+            open.font, open.typing.look.font, open.kept, OwnFonts.find(context, open.typing.look.font.name)?.everywhere ?: true,
+            onUse = { everywhere ->
+                close()
+                scope.launch {
+                    OwnFonts.keep(context, open.typing.look.font.name, open.font, everywhere)
+                    open.typing.useOwnFont(context)
+                    open.typing.storesFont = everywhere
+                }
+            },
+            onRemove = {
+                close()
+                OwnFonts.remove(context, open.typing.look.font.name)
+                open.typing.useOwnFont(context)
+                open.typing.storesFont = false
+            },
+            onDismiss = close
+        )
         Dialog.Details -> LightboxDialog(
             title, close, stringResource(R.string.action_close), close,
             stringResource(R.string.viewer_details_more), { close(); ViewerTools.byId()["metadata"]?.let(::openTool) }

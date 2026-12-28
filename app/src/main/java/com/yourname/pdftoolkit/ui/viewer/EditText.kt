@@ -241,9 +241,9 @@ private fun BoxScope.TypingField(
     val k = zoom.scale
     val accent = Lightbox.colors.accent
     val (paper, ink) = remember { coloursOf(picture, line, typing.start, typing.end) }
-    val family = remember {
+    val family = remember(typing.own, look.face) {
         try {
-            FontFamily(Typeface.createFromAsset(context.assets, "text_faces/${look.face}.ttf"))
+            FontFamily(typing.own?.let(Typeface::createFromFile) ?: Typeface.createFromAsset(context.assets, "text_faces/${look.face}.ttf"))
         } catch (e: RuntimeException) {
             FontFamily.Default
         }
@@ -259,11 +259,11 @@ private fun BoxScope.TypingField(
 
     // As wide as the original, whatever small difference there is between the fonts.
     val old = (line.spots[typing.end].on(size) - line.spots[typing.start].on(size)).getDistance() * k
-    val match = remember(k) {
+    val match = remember(k, family) {
         val plain = widthOf(line.text.substring(typing.start, typing.end), base)
         if (plain > 0f && old > 0f) (old / plain).coerceIn(0.6f, 1.6f) else 1f
     }
-    val natural = remember(typing.value.text, k) { widthOf(typing.value.text, base.copy(textGeometricTransform = TextGeometricTransform(match))) }
+    val natural = remember(typing.value.text, k, family) { widthOf(typing.value.text, base.copy(textGeometricTransform = TextGeometricTransform(match))) }
     val hold = typing.hold ?: look.hold
     val page = size.width * k
     val room = when (hold) {
@@ -275,7 +275,7 @@ private fun BoxScope.TypingField(
     val fit = if (typing.single && natural > room) room / natural else 1f
     SideEffect { typing.fit = fit }
     val style = base.copy(textGeometricTransform = TextGeometricTransform(match * fit.coerceAtLeast(LineEditor.NARROWEST)))
-    val laid = remember(typing.value.text, k, fit) { measurer.measure(AnnotatedString(typing.value.text), style, softWrap = false) }
+    val laid = remember(typing.value.text, k, fit, family) { measurer.measure(AnnotatedString(typing.value.text), style, softWrap = false) }
 
     val slack = with(density) { 3.dp.toPx() }
     val width = laid.size.width + slack

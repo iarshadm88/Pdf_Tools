@@ -353,7 +353,7 @@ internal fun PickBar(onEdit: () -> Unit, onDelete: () -> Unit, onCancel: () -> U
 
 /** While typing on the page: what stays in place, and whether it fits. */
 @Composable
-internal fun TypingBar(typing: Typing, onDone: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
+internal fun TypingBar(typing: Typing, onFont: () -> Unit, onDone: () -> Unit, onCancel: () -> Unit) = FloatingSurface(
     Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
 ) {
     val now = typing.hold ?: typing.look.hold
@@ -368,6 +368,18 @@ internal fun TypingBar(typing: Typing, onDone: () -> Unit, onCancel: () -> Unit)
             color = if (typing.fit < LineEditor.NARROWEST) Lightbox.colors.danger else Lightbox.colors.ink,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
         )
+        val own = typing.ownName
+        if (own != null || typing.lacksFont) Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            val name = FontNames.shown(typing.look.font.name)
+            Text(
+                if (own != null) stringResource(R.string.viewer_font_own, own)
+                else stringResource(if (typing.look.font.isStored) R.string.viewer_font_letters else R.string.viewer_font_missing, name),
+                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            QuietButton(stringResource(if (own != null) R.string.viewer_font_change else R.string.viewer_font_add), onFont)
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             HOLDS.filter { (hold, _, _) -> hold != Hold.BOTH || typing.look.hold == Hold.BOTH }.forEach { (hold, icon, name) ->
                 val label = stringResource(name)

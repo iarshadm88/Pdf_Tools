@@ -335,4 +335,69 @@ class LineEditorTest {
             assertEquals(setOf(true), LineReader.read(document, 0).glyphs.filter { it.text.isNotBlank() }.map { it.font.isEmbedded }.toSet())
         }
     }
+
+    @Test
+    fun `two cells changed at once each keep their place`() {
+        val before = table()
+        val row = lines(before).first { "Basic" in it.text }
+        val after = lines(rewrite(before, lines(before).indexOf(row), 1, row.text.replace("41025.00", "1410250.00").replace("Pension Fund", "Fund for all"))).first { "Basic" in it.text }
+        fun bars(line: EditableLine) = line.stretches.filter { line.isBar(it.first) }.map { line.from(it.first) }
+        assertEquals(3, bars(after).size)
+        bars(row).zip(bars(after)).forEach { (a, b) -> assertEquals(a, b, 0.1f) }
+        assertTrue("1410250.00" in after.text && "Fund for all" in after.text)
+    }
+
+    private fun ownFont(everywhere: Boolean) = OwnFace("My Mono", everywhere) { BundledFaces.of(context)("FolixMono-Bold.ttf") }
+
+    @Test
+    fun `an added font goes into the PDF for all its text, and nothing moves`() {
+        val before = table()
+        val stored = folder.newFile()
+        PDDocument.load(before).use { document ->
+            assertEquals(setOf("Courier-Bold"), LineEditor(document, BundledFaces.of(context)).missingFonts(0, listOf(0)))
+            assertEquals(1, FontStoring.store(document, ownFont(true), "Courier-Bold"))
+            document.save(stored)
+        }
+        PDDocument.load(stored).use { document -> assertTrue(LineReader.read(document, 0).glyphs.all { it.font.isEmbedded }) }
+        val old = lines(before)
+        val new = lines(stored)
+        assertEquals(old.map { it.text }, new.map { it.text })
+        old.zip(new).forEach { (a, b) -> assertEquals(a.start, b.start, 0.05f); assertEquals(a.end, b.end, 0.05f) }
+        // New letters come from the same font from then on.
+        PDDocument.load(change(stored, "Pension Fund", "Quota Zone")).use { document ->
+            assertEquals(1, LineReader.read(document, 0).glyphs.filter { it.text.isNotBlank() }.map { it.font.name }.distinct().size)
+        }
+    }
+
+    @Test
+    fun `an added font can be for the changed words only`() {
+        val target = folder.newFile()
+        PDDocument.load(table()).use { document ->
+            val line = LineReader.read(document, 0).lines[0]
+            LineEditor(document, BundledFaces.of(context), { name -> ownFont(false).takeIf { FontNames.plain(name) == "courierbold" } })
+                .replace(0, listOf(LineChange(0, line.text, line.text.replace("Pension Fund", "Quota"))))
+            document.save(target)
+        }
+        PDDocument.load(target).use { document ->
+            val fonts = LineReader.read(document, 0).glyphs.filter { it.text.isNotBlank() }.groupBy({ it.font.name.substringAfter('+') }, { it.text }).mapValues { it.value.joinToString("") }
+            assertEquals("Quota", fonts.filterKeys { "Folix" in it }.values.single())
+            assertTrue("Courier-Bold" in fonts)
+        }
+    }
+
+    @Test
+    fun `fonts are known by all of their names`() {
+        assertEquals(FontNames.plain("Courier-Bold"), FontNames.plain("ABCDEF+CourierNewPS-BoldMT"))
+        assertEquals(FontNames.plain("Helvetica"), FontNames.plain("ArialMT"))
+        assertEquals(FontNames.plain("Times-Roman"), FontNames.plain("TimesNewRomanPSMT"))
+        assertNotEquals(FontNames.plain("Courier"), FontNames.plain("Courier-Bold"))
+        assertEquals("Courier New Bold", FontNames.shown("ABCDEF+CourierNewPS-BoldMT"))
+        val file = folder.newFile().apply { writeText("%PDF-1.4 not a font") }
+        try {
+            FontFile.read(file)
+            fail("That is not a font")
+        } catch (e: FontFile.CannotUse) {
+            assertEquals(FontFile.Problem.UNREADABLE, e.problem)
+        }
+    }
 }

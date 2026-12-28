@@ -355,14 +355,34 @@ class ScreenshotTest {
                 tap(R.string.viewer_pick_edit)
                 compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 Thread.sleep(900)
+                if (from[0] == 'P') {
+                    waitFor(R.string.viewer_font_change)
+                    tap(R.string.viewer_font_change)
+                    waitFor(R.string.viewer_font_use)
+                    compose.waitForIdle()
+                    app.shoot("$theme-n3-font", dialog = true)
+                    tap(R.string.viewer_font_use)
+                    compose.waitForIdle()
+                    Thread.sleep(500)
+                }
                 compose.onNode(hasSetTextAction()).performTextReplacement(to)
                 compose.waitForIdle()
-                if (from[0] == '4') app.shoot("$theme-n1-cell-typing")
+                if (from[0] == '4') {
+                    compose.onNodeWithText(context.getString(R.string.viewer_font_add)).assertExists()
+                    app.shoot("$theme-n1-cell-typing")
+                    // As if a font file had been chosen.
+                    val file = File(context.cacheDir, "chosen.ttf")
+                    context.assets.open("text_faces/FolixMono-Bold.ttf").use { input -> file.outputStream().use { input.copyTo(it) } }
+                    kotlinx.coroutines.runBlocking {
+                        com.yourname.pdftoolkit.ui.viewer.OwnFonts.keep(context, "Courier-Bold", com.yourname.pdftoolkit.ui.viewer.FontFile.read(file), true)
+                    }
+                }
                 tap(R.string.action_done)
                 waitForCell(to)
             }
             Thread.sleep(1500)
             app.shoot("$theme-n2-cell-done")
+            com.yourname.pdftoolkit.ui.viewer.OwnFonts.remove(context, "Courier-Bold")
         }
         @Suppress("DEPRECATION")
         val papers = File(android.os.Environment.getExternalStorageDirectory(), "Papers").apply { mkdirs() }

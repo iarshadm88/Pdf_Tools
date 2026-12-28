@@ -6,6 +6,8 @@ package com.yourname.pdftoolkit.ui.screens
 
 import com.yourname.pdftoolkit.ui.viewer.LineEditor
 import com.yourname.pdftoolkit.ui.viewer.LineOnPage
+import com.yourname.pdftoolkit.ui.viewer.FontStoring
+import com.yourname.pdftoolkit.ui.viewer.OwnFonts
 import com.yourname.pdftoolkit.ui.viewer.TypingLook
 import com.yourname.pdftoolkit.ui.viewer.Hold
 import com.yourname.pdftoolkit.ui.viewer.LineChange
@@ -257,7 +259,10 @@ open class PdfViewerViewModel : ViewModel() {
         data class Placed(val before: PlacedItem?, val after: PlacedItem?) : EditHistoryEntry()
         data class RedactItem(val item: PdfRedactionBox) : EditHistoryEntry()
         /** A line of [page] was changed: the PDF [before] and [after]. Null is the PDF as it was opened. */
-        data class Line(val page: Int, val before: File?, val after: File?) : EditHistoryEntry()
+        data class Line(
+            val page: Int, val before: File?, val after: File?,
+            /** The change can be seen on other pages too. */ val everywhere: Boolean = false
+        ) : EditHistoryEntry()
     }
 
     private val undoStack = mutableListOf<EditHistoryEntry>()
@@ -808,7 +813,7 @@ open class PdfViewerViewModel : ViewModel() {
     suspend fun typingLook(context: Context, page: Int, line: Int, start: Int, end: Int): TypingLook? = withContext(Dispatchers.IO) {
         documentMutex.withLock {
             try {
-                document?.let { LineEditor(it, BundledFaces.of(context)).look(page, line, start, end) }
+                document?.let { LineEditor(it, BundledFaces.of(context), OwnFonts.of(context)).look(page, line, start, end) }
             } catch (e: Exception) {
                 Log.w("PdfViewerVM", "The look of a line cannot be told: ${e.javaClass.simpleName}")
                 null
@@ -824,31 +829,49 @@ open class PdfViewerViewModel : ViewModel() {
         val stored = checkNotNull(stored) { "No document" }
         val before = _rewritten.value
         val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
+        var everywhere = false
         withContext(Dispatchers.IO) {
             linesFolder = target.parentFile?.parentFile
+            val own = OwnFonts.of(context)
+            var source = before ?: unlockedFile ?: stored.file
+            val withFont = File(target.parentFile, "with_font.pdf")
             try {
-                PDDocument.load(before ?: unlockedFile ?: stored.file, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                // A font for all of the PDF goes in first. Then the new words can simply be written in it.
+                PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
                     doc.isAllSecurityToBeRemoved = true
-                    LineEditor(doc, BundledFaces.of(context)).replace(page, changes, more, hold)
+                    val added = LineEditor(doc, BundledFaces.of(context), own).missingFonts(page, changes.map { it.number }).sumOf { name ->
+                        own(name)?.takeIf { it.everywhere }?.let { FontStoring.store(doc, it, name) } ?: 0
+                    }
+                    if (added > 0) {
+                        doc.save(withFont)
+                        source = withFont
+                        everywhere = true
+                    }
+                }
+                PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                    doc.isAllSecurityToBeRemoved = true
+                    LineEditor(doc, BundledFaces.of(context), own).replace(page, changes, more, hold)
                     doc.save(target)
                 }
             } catch (e: Throwable) {
                 target.parentFile?.deleteRecursively()
                 throw e
+            } finally {
+                withFont.delete()
             }
         }
-        showVersion(target, page)
-        undoStack.add(EditHistoryEntry.Line(page, before, target))
+        showVersion(target, page, everywhere)
+        undoStack.add(EditHistoryEntry.Line(page, before, target, everywhere))
         redoStack.clear()
         syncUndoRedoFlags()
     }
 
-    private fun goTo(version: File?, page: Int) {
+    private fun goTo(version: File?, page: Int, everywhere: Boolean) {
         // At once, so that saving and further changes start from the right one.
         _rewritten.value = version
         viewModelScope.launch {
             try {
-                showVersion(version, page)
+                showVersion(version, page, everywhere)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -857,8 +880,8 @@ open class PdfViewerViewModel : ViewModel() {
         }
     }
 
-    /** Swaps the PDF behind the pages. Only [page] looks different, so only that one is drawn again. */
-    private suspend fun showVersion(file: File?, page: Int) {
+    /** Swaps the PDF behind the pages. Unless the change is [everywhere], only [page] is drawn again. */
+    private suspend fun showVersion(file: File?, page: Int, everywhere: Boolean) {
         _rewritten.value = file
         withContext(Dispatchers.IO) {
             documentMutex.withLock {
@@ -885,10 +908,13 @@ open class PdfViewerViewModel : ViewModel() {
                 } catch (e: Throwable) {
                     Log.e("PdfViewerVM", "Page renderer unavailable, using PDFBox", e)
                 }
-                extractedTextCache.remove(page)
-                bitmapCache.remove(page)
-                synchronized(thumbnails) { thumbnails.remove(page) }
-                _pageVersions.update { it + (page to (it[page] ?: 0) + 1) }
+                val changed = if (everywhere) 0 until new.numberOfPages else page..page
+                changed.forEach {
+                    extractedTextCache.remove(it)
+                    bitmapCache.remove(it)
+                    synchronized(thumbnails) { thumbnails.remove(it) }
+                }
+                _pageVersions.update { versions -> versions + changed.associateWith { (versions[it] ?: 0) + 1 } }
             }
         }
     }
@@ -1021,7 +1047,7 @@ open class PdfViewerViewModel : ViewModel() {
                     }
                 }
                 is EditHistoryEntry.Placed -> show(entry.after, entry.before)
-                is EditHistoryEntry.Line -> goTo(entry.before, entry.page)
+                is EditHistoryEntry.Line -> goTo(entry.before, entry.page, entry.everywhere)
                 is EditHistoryEntry.RedactItem -> {
                     _redactions.value = _redactions.value.filterNot { it.id == entry.item.id }
                 }
@@ -1045,7 +1071,7 @@ open class PdfViewerViewModel : ViewModel() {
                 _textNotes.value = updated
             }
             is EditHistoryEntry.Placed -> show(entry.before, entry.after)
-            is EditHistoryEntry.Line -> goTo(entry.after, entry.page)
+            is EditHistoryEntry.Line -> goTo(entry.after, entry.page, entry.everywhere)
             is EditHistoryEntry.RedactItem -> _redactions.value = _redactions.value + entry.item
         }
         syncUndoRedoFlags()

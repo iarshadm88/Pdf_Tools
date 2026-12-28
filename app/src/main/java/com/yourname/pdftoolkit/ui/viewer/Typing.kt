@@ -14,7 +14,7 @@ import androidx.compose.ui.text.input.TextFieldValue
  */
 @Stable
 internal class Typing(
-    val page: Int, val rows: List<PickedRow>, val look: TypingLook, caret: Int?,
+    val page: Int, val rows: List<PickedRow>, look: TypingLook, caret: Int?,
     /** Which drawing of the page it began on. It stays in sight until there is a new one. */
     val version: Int
 ) {
@@ -43,7 +43,21 @@ internal class Typing(
     /** It is being written into the PDF. */
     var finished by mutableStateOf(false)
 
-    val changed get() = value.text != before || hold != null && hold != look.hold
+    /** How the text looks. Changes when a font is added. */
+    var look by mutableStateOf(look)
+
+    /** The font file the person added for this text, and what it is called. */
+    var own by mutableStateOf<java.io.File?>(null)
+    var ownName by mutableStateOf<String?>(null)
+
+    /** The font was just added for all text that uses it. That alone is a change. */
+    var storesFont by mutableStateOf(false)
+
+    /** The PDF lacks the font, or letters of it that were typed. */
+    val lacksFont get() = look.font.name.isNotEmpty() &&
+        (!look.font.isStored || look.font.letters?.let { has -> value.text.any { it in '!'..'~' && it !in has } } == true)
+
+    val changed get() = value.text != before || hold != null && hold != look.hold || storesFont
 
     /** Takes what the keyboard makes of the text, unless that touches what was not chosen. */
     fun offer(typed: TextFieldValue) {
@@ -53,6 +67,13 @@ internal class Typing(
         val room = head.length..(text.length - tail.length)
         val selection = (if (whole) next.selection else value.selection).let { TextRange(it.start.coerceIn(room), it.end.coerceIn(room)) }
         value = if (whole && selection == next.selection) next else TextFieldValue(text, selection)
+    }
+
+    /** Looks whether there is a font file for this text by now. */
+    fun useOwnFont(context: android.content.Context) {
+        own = null
+        own = OwnFonts.fileOf(context, look.font.name)
+        ownName = OwnFonts.find(context, look.font.name)?.name
     }
 
     /** What the lines should say, and lines beyond the last one. */
