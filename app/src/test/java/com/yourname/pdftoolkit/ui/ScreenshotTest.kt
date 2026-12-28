@@ -371,7 +371,6 @@ class ScreenshotTest {
                     compose.onNodeWithText(context.getString(R.string.viewer_font_add)).assertExists()
                     app.shoot("$theme-n1-cell-typing")
                 }
-                }
                 tap(R.string.action_done)
                 waitForCell(to)
                 if (from[0] == '4') {
@@ -381,6 +380,7 @@ class ScreenshotTest {
                     kotlinx.coroutines.runBlocking {
                         com.yourname.pdftoolkit.ui.viewer.OwnFonts.keep(context, "Courier-Bold", com.yourname.pdftoolkit.ui.viewer.FontFile.read(file), true)
                     }
+                }
             }
             Thread.sleep(1500)
             app.shoot("$theme-n2-cell-done")
