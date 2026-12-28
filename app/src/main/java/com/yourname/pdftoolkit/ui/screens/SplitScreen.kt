@@ -61,6 +61,8 @@ import kotlinx.coroutines.withContext
 /**
  * Split modes available in the UI.
  */
+private data class ReorderablePage(val originalIndex: Int, val thumbnail: android.graphics.Bitmap?)
+
 private enum class SplitMode(val title: Int, val note: Int) {
     EXTRACT_RANGE(R.string.split_range, R.string.split_range_note),
     SPECIFIC_PAGES(R.string.split_list, R.string.split_list_note),

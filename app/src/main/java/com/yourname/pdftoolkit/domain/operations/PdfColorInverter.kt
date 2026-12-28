@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.domain.operations
 
 import android.content.Context
@@ -58,6 +59,7 @@ object PdfColorInverter {
             try {
                 pfd = ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 androidRenderer = PdfRenderer(pfd)
+                if (androidRenderer.pageCount == 0) throw IllegalStateException("Nothing to draw")
             } catch (_: Exception) {
                 try { pfd?.close() } catch (_: Exception) {}
                 pfd = null

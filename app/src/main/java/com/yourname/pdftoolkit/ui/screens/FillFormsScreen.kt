@@ -1,649 +1,131 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
-import com.yourname.pdftoolkit.ui.components.ResultDialog
-import com.yourname.pdftoolkit.data.FileManager
-import com.yourname.pdftoolkit.ui.components.ActionButton
-import com.yourname.pdftoolkit.ui.components.ToolTopBar
-import com.yourname.pdftoolkit.util.safeLaunch
-
-import androidx.compose.ui.res.stringResource
-import com.yourname.pdftoolkit.R
-import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.data.OperationType
 import com.yourname.pdftoolkit.domain.operations.*
-import com.yourname.pdftoolkit.util.FileOpener
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import com.yourname.pdftoolkit.ui.components.*
+import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import android.util.Log
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.yourname.pdftoolkit.ui.forms.FormPage
+import com.yourname.pdftoolkit.ui.forms.FormPlace
+import com.yourname.pdftoolkit.ui.forms.FormState
+import com.yourname.pdftoolkit.ui.forms.PdfForm
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
-/**
- * ViewModel for Fill Forms Screen.
- */
-class FillFormsViewModel : ViewModel() {
-    private val _state = MutableStateFlow(FillFormsUiState())
-    val state: StateFlow<FillFormsUiState> = _state.asStateFlow()
-    
-    private val formFiller = PdfFormFiller()
-    
-    fun setSourcePdf(uri: Uri, name: String, context: android.content.Context) {
-        _state.value = _state.value.copy(
-            sourceUri = uri, 
-            sourceName = name,
-            isAnalyzing = true
-        )
-        
-        if (_state.value.isProcessing) return
-        viewModelScope.launch {
-            val result = formFiller.analyzeForm(context, uri)
-            _state.value = _state.value.copy(
-                isAnalyzing = false,
-                hasForm = result.hasForm,
-                fields = result.fields,
-                totalFields = result.totalFields,
-                fillableFields = result.fillableFields,
-                analyzeError = result.errorMessage
-            )
-            
-            // Initialize field values
-            val initialValues = mutableMapOf<String, String>()
-            result.fields.forEach { field ->
-                when (field) {
-                    is FormField.TextField -> initialValues[field.name] = field.value
-                    is FormField.CheckBoxField -> initialValues[field.name] = if (field.isChecked) "true" else "false"
-                    is FormField.RadioButtonField -> initialValues[field.name] = field.selectedOption ?: ""
-                    is FormField.ComboBoxField -> initialValues[field.name] = field.selectedValue ?: ""
-                    is FormField.ListBoxField -> initialValues[field.name] = field.selectedValues.firstOrNull() ?: ""
-                    else -> {}
-                }
-            }
-            _state.value = _state.value.copy(fieldValues = initialValues)
-        }
-    }
-    
-    fun updateFieldValue(fieldName: String, value: String) {
-        val updatedValues = _state.value.fieldValues.toMutableMap()
-        updatedValues[fieldName] = value
-        _state.value = _state.value.copy(fieldValues = updatedValues)
-    }
-    
-    fun toggleFlatten() {
-        _state.value = _state.value.copy(flattenAfterFill = !_state.value.flattenAfterFill)
-    }
-    
-    fun fillForm(
-        context: android.content.Context,
-        outputUri: Uri
-    ) {
-        val sourceUri = _state.value.sourceUri ?: return
-        
-        if (_state.value.isProcessing) return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(isProcessing = true, progress = 0, error = null)
-            
-            // Convert string values to FieldValue objects
-            val fieldValues = mutableMapOf<String, FieldValue>()
-            
-            _state.value.fields.forEach { field ->
-                val value = _state.value.fieldValues[field.name] ?: return@forEach
-                
-                val fieldValue: FieldValue? = when (field) {
-                    is FormField.TextField -> FieldValue.Text(value)
-                    is FormField.CheckBoxField -> FieldValue.CheckBox(value == "true")
-                    is FormField.RadioButtonField -> FieldValue.Radio(value)
-                    is FormField.ComboBoxField -> FieldValue.Combo(value)
-                    is FormField.ListBoxField -> FieldValue.ListValue(listOf(value))
-                    else -> null
-                }
-                
-                if (fieldValue != null) {
-                    fieldValues[field.name] = fieldValue
-                }
-            }
-            
-            val result = formFiller.fillForm(
-                context = context,
-                inputUri = sourceUri,
-                outputUri = outputUri,
-                fieldValues = fieldValues,
-                flatten = _state.value.flattenAfterFill,
-                progressCallback = { progress ->
-                    _state.value = _state.value.copy(progress = progress)
-                }
-            )
-            
-            if (result.success) {
-                com.yourname.pdftoolkit.data.SafUriManager.addRecentFile(context, outputUri)
-            }
-            
-            _state.value = _state.value.copy(
-                isProcessing = false,
-                isComplete = result.success,
-                error = result.errorMessage,
-                fieldsUpdated = result.fieldsUpdated,
-                resultUri = if (result.success) outputUri else null
-            )
-        }
-    }
-    
-    fun reset() {
-        _state.value = FillFormsUiState()
-    }
-}
-
-data class FillFormsUiState(
-    val sourceUri: Uri? = null,
-    val sourceName: String = "",
-    val isAnalyzing: Boolean = false,
-    val hasForm: Boolean = false,
-    val fields: List<FormField> = emptyList(),
-    val fieldValues: Map<String, String> = emptyMap(),
-    val totalFields: Int = 0,
-    val fillableFields: Int = 0,
-    val flattenAfterFill: Boolean = false,
-    val isProcessing: Boolean = false,
-    val progress: Int = 0,
-    val isComplete: Boolean = false,
-    val error: String? = null,
-    val analyzeError: String? = null,
-    val fieldsUpdated: Int = 0,
-    val resultUri: Uri? = null
-)
-
-/**
- * Fill Forms Screen - Detect and fill PDF form fields.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Fills in a form on its own pages. */
 @Composable
-fun FillFormsScreen(
-    onNavigateBack: () -> Unit,
-    initialUri: android.net.Uri? = null,
-    viewModel: FillFormsViewModel = viewModel()
-) {
+fun FillFormsScreen(onNavigateBack: () -> Unit, initialUri: Uri? = null) {
     val context = LocalContext.current
-    val state by viewModel.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    
-    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
-    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
-        uri?.let {
-            val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                cursor.moveToFirst()
-                cursor.getString(nameIndex)
-            } ?: "Selected PDF"
-            viewModel.setSourcePdf(it, name, context)
+    val title = stringResource(R.string.tool_fill_forms)
+    val picked = rememberPickedPdf(initialUri)
+    val run = rememberToolRun()
+    val file = picked.file
+    var state by remember(file) { mutableStateOf<FormState?>(null) }
+    var problem by remember(file) { mutableStateOf<Int?>(null) }
+    var fixed by remember { mutableStateOf(false) }
+    var list by remember(file) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(file) {
+        if (file == null) return@LaunchedEffect
+        var form: PdfForm? = null
+        try {
+            form = PdfForm.open(context, file.uri)
+            if (form.places.isEmpty()) problem = R.string.fill_none
+            else {
+                state = FormState(form)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InvalidPasswordException) {
+            problem = R.string.crop_locked
+        } catch (e: Throwable) {
+            Log.w("FillForms", "The form cannot be opened: ${e.javaClass.simpleName}")
+            problem = R.string.crop_unreadable
+        } finally {
+            withContext(NonCancellable) { form?.pages?.close() }
         }
     }
-    LaunchedEffect(initialUri) {
-        if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)
+    val now = state
+    if (file == null || now == null) {
+        ToolStart(title, onNavigateBack, LightboxIcons.Form, stringResource(R.string.fill_no_pdf), picked, problem)
+        return
     }
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = PickFile(),
-        onResult = onPdfPicked
-    )
-    
-    val saveDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { viewModel.fillForm(context, it) }
-    }
-    
-    Scaffold(
-        topBar = {
-            ToolTopBar(stringResource(R.string.tool_fill_forms), onNavigateBack)
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Source PDF Selection
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
+    val current = now.current
+    val places = now.form.places
+    androidx.activity.compose.BackHandler(enabled = current != null) { now.choose(null) }
+    ToolFrame(title, onNavigateBack, bottom = {
+        if (current != null) FloatingSurface(Modifier.fillMaxWidth(), RoundedCornerShape(30.dp)) {
+            Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                LightboxIconButton(LightboxIcons.Previous, stringResource(R.string.fill_previous), { now.step(-1) }, enabled = current > 0)
+                Text(
+                    now.nameOf(current, stringResource(R.string.fill_field_of, current + 1, places.size)), Modifier.weight(1f).padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.fill_select_pdf),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    
-                    if (state.sourceUri != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.PictureAsPdf,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = state.sourceName,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                if (state.hasForm) {
-                                    Text(
-                                        text = stringResource(R.string.fill_fields_found, state.fillableFields),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }) {
-                                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_change))
-                            }
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.FileOpen, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_select_pdf))
-                        }
-                    }
-                }
+                LightboxIconButton(LightboxIcons.Next, stringResource(R.string.fill_next), { now.step(1) }, enabled = current < places.lastIndex)
+                QuietButton(stringResource(R.string.action_done), { now.choose(null) })
             }
-            
-            // Analyzing State
-            AnimatedVisibility(visible = state.isAnalyzing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(stringResource(R.string.fill_analyzing_fields))
-                    }
-                }
-            }
-            
-            // No Form Found
-            AnimatedVisibility(visible = !state.isAnalyzing && state.sourceUri != null && !state.hasForm) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                stringResource(R.string.fill_no_form_fields_found),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                stringResource(R.string.fill_no_fillable_fields_found),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-            }
-            
-            // No Editable Fields Validation Gap
-            AnimatedVisibility(visible = !state.isAnalyzing && state.sourceUri != null && state.hasForm && state.fillableFields == 0) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                stringResource(R.string.fill_no_editable_fields),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Form Fields
-            AnimatedVisibility(
-                visible = !state.isAnalyzing && state.hasForm && state.fields.isNotEmpty() && state.fillableFields > 0,
-                modifier = Modifier.weight(1f)
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxSize(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.fill_form_fields_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(state.fields.filter { it !is FormField.UnknownField && !it.isReadOnly }) { field ->
-                                FormFieldInput(
-                                    field = field,
-                                    value = state.fieldValues[field.name] ?: "",
-                                    onValueChange = { viewModel.updateFieldValue(field.name, it) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Options
-            AnimatedVisibility(visible = state.hasForm) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.fill_flatten_after_filling),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Text(
-                                stringResource(R.string.fill_make_non_editable),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = state.flattenAfterFill,
-                            onCheckedChange = { viewModel.toggleFlatten() }
-                        )
-                    }
-                }
-            }
-            
-            // Processing State
-            AnimatedVisibility(visible = state.isProcessing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(stringResource(R.string.fill_filling_form, state.progress))
-                        LinearProgressIndicator(
-                            progress = state.progress / 100f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-            
-            var resultSeen by remember(state.resultUri, state.isProcessing) { mutableStateOf(false) }
-            if (state.isComplete && !state.isProcessing && !resultSeen) ResultDialog(
-                isSuccess = true,
-                title = stringResource(R.string.fill_form_filled),
-                message = stringResource(R.string.fill_fields_updated, state.fieldsUpdated),
-                onDismiss = { resultSeen = true },
-                resultUri = state.resultUri
-            )
-
-            // Error State
-            state.error?.let { error ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Error,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-            }
-            
-            // Fill Button
-            ActionButton(
-                text = stringResource(R.string.fill_save_filled),
-                onClick = {
-                    val fileName = FileManager.keepName(state.sourceName)
-                    saveDocumentLauncher.safeLaunch(fileName, context)
-                },
-                enabled = state.hasForm && !state.isProcessing && !state.isAnalyzing
-            )
-            
-            // Reset Button
-            if (state.isComplete) {
-                OutlinedButton(
-                    onClick = { viewModel.reset() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.fill_another_form))
+        } else {
+            if (!run.isBusy) ToolSwitch(stringResource(R.string.fill_fix), fixed, stringResource(R.string.fill_fix_note)) { fixed = it }
+            val changed = now.changed
+            ToolAction(run, stringResource(R.string.fill_save_filled), stringResource(R.string.fill_working), enabled = changed.isNotEmpty() || fixed) {
+                run.save(FileManager.keepName(file.name), file.name, OperationType.FILL_FORMS) { output, onProgress ->
+                    val written = now.form.written(changed)
+                    val result = PdfFormFiller().fillForm(context, file.uri, Uri.fromFile(output), written, fixed) { onProgress(it / 100f) }
+                    if (!result.success) throw ToolProblem(context.getString(R.string.viewer_failed))
+                    val missing = written.size - result.fieldsUpdated
+                    // Said out loud: a form that silently lacks a name is worse than one that is not saved.
+                    if (missing > 0 && result.fieldsUpdated == 0) throw ToolProblem(context.getString(R.string.fill_letters))
+                    context.resources.getQuantityString(R.plurals.fill_done_note, result.fieldsUpdated, result.fieldsUpdated) +
+                        if (missing > 0) "\n" + context.resources.getQuantityString(R.plurals.fill_missing, missing, missing) else ""
                 }
             }
         }
+    }) {
+        if (current == null) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                ToolFile(file.name, pluralStringResource(R.plurals.fill_fields, places.size, places.size), picked::pick)
+            }
+            if (now.form.pages.sizes.size > 1) Box(Modifier.padding(horizontal = 24.dp)) {
+                ToolStepper(stringResource(R.string.crop_page_of, now.form.pages.sizes.size), now.page + 1, 1..now.form.pages.sizes.size) { now.page = it - 1 }
+            }
+        }
+        FormPage(now, !run.isBusy, { list = it }, Modifier.weight(1f).fillMaxWidth())
     }
+    val open = list
+    if (open != null) ChoiceDialog(places[open], now, stringResource(R.string.fill_field, open + 1)) { list = null }
+    ToolOutcome(run, stringResource(R.string.fill_form_filled))
 }
 
-/**
- * Composable for individual form field input.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FormFieldInput(
-    field: FormField,
-    value: String,
-    onValueChange: (String) -> Unit
-) {
-    when (field) {
-        is FormField.TextField -> {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                label = { Text(field.name) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = !field.isMultiline,
-                maxLines = if (field.isMultiline) 3 else 1,
-                leadingIcon = { Icon(Icons.Default.TextFields, contentDescription = null) }
-            )
-        }
-        
-        is FormField.CheckBoxField -> {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(
-                    checked = value == "true",
-                    onCheckedChange = { onValueChange(if (it) "true" else "false") }
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(field.name)
-            }
-        }
-        
-        is FormField.RadioButtonField -> {
-            Column {
-                Text(
-                    text = field.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                field.options.forEach { option ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = value == option,
-                            onClick = { onValueChange(option) }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(option)
-                    }
-                }
-            }
-        }
-        
-        is FormField.ComboBoxField -> {
-            var expanded by remember { mutableStateOf(false) }
-            
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = it }
-            ) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { if (field.isEditable) onValueChange(it) },
-                    label = { Text(field.name) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(),
-                    readOnly = !field.isEditable,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
-                )
-                
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    field.options.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            onClick = {
-                                onValueChange(option)
-                                expanded = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        
-        is FormField.ListBoxField -> {
-            var expanded by remember { mutableStateOf(false) }
-            
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = it }
-            ) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = {},
-                    label = { Text(field.name) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(),
-                    readOnly = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
-                )
-                
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    field.options.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            onClick = {
-                                onValueChange(option)
-                                expanded = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        
-        else -> {
-            // Unsupported field type
+private fun ChoiceDialog(place: FormPlace, state: FormState, fallback: String, onClose: () -> Unit) {
+    var value by remember { mutableStateOf(state.values[place.field].orEmpty()) }
+    LightboxDialog(
+        place.label ?: fallback, onClose, stringResource(R.string.action_done), { state.values[place.field] = value; onClose() }, stringResource(R.string.action_cancel)
+    ) {
+        if (place.canType) OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(16.dp))
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 320.dp)) {
+            items(place.options.size) { index -> place.options[index].let { option -> ChoiceRow(option, option == value, { value = option }) } }
         }
     }
 }

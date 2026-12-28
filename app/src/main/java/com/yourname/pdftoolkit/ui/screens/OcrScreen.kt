@@ -1,1044 +1,166 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
-import com.yourname.pdftoolkit.data.FileManager
-import com.yourname.pdftoolkit.ui.components.FullScreenDialog
-import com.yourname.pdftoolkit.ui.components.ToolTopBar
-import com.yourname.pdftoolkit.util.safeLaunch
-
-import androidx.compose.ui.res.stringResource
-import com.yourname.pdftoolkit.R
-import com.yourname.pdftoolkit.ui.picker.PickFile
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.data.FileManager
+import com.yourname.pdftoolkit.data.OperationType
+import com.yourname.pdftoolkit.domain.operations.*
+import com.yourname.pdftoolkit.ui.components.*
+import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.theme.Lightbox
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.yourname.pdftoolkit.domain.operations.PdfOcrProcessor
-import com.yourname.pdftoolkit.util.FileOpener
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import com.yourname.pdftoolkit.ui.picker.PickFile
+import com.yourname.pdftoolkit.util.ToolSettingsStore
+import com.yourname.pdftoolkit.util.safeLaunch
 
-/**
- * ViewModel for OCR Screen.
- */
-class OcrViewModel : ViewModel() {
-    private val _state = MutableStateFlow(OcrUiState())
-    val state: StateFlow<OcrUiState> = _state.asStateFlow()
-    
-    private var ocrProcessor: PdfOcrProcessor? = null
-    
-    fun setSourcePdf(uri: Uri, name: String) {
-        _state.value = _state.value.copy(sourceUri = uri, sourceName = name, sourceIsImage = false)
-    }
+private class Source(val uri: Uri, val name: String, val isPicture: Boolean)
+private class Recognised(val plain: String, val markdown: String, val pages: Int)
 
-    fun setSourceImage(uri: Uri, name: String) {
-        _state.value = _state.value.copy(sourceUri = uri, sourceName = name, sourceIsImage = true)
-    }
-    
-    fun setMode(mode: OcrMode) {
-        _state.value = _state.value.copy(mode = mode)
-    }
-
-    fun restoreSettings(context: android.content.Context) {
-        viewModelScope.launch {
-            val saved = com.yourname.pdftoolkit.util.ToolSettingsStore
-                .loadString(context, "ocr", "mode")
-                ?.let { runCatching { OcrMode.valueOf(it) }.getOrNull() }
-            _state.value = _state.value.copy(
-                mode = saved ?: _state.value.mode,
-                settingsRestored = true
-            )
-        }
-    }
-
-    fun persistSettings(context: android.content.Context) {
-        if (!_state.value.settingsRestored) return
-        viewModelScope.launch {
-            com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(
-                context, "ocr", "mode", _state.value.mode.name
-            )
-        }
-    }
-
-    fun setViewFormat(format: OcrViewFormat) {
-        _state.value = _state.value.copy(viewFormat = format)
-    }
-    
-    fun extractText(context: android.content.Context) {
-        if (_state.value.isProcessing) return
-        val sourceUri = _state.value.sourceUri ?: return
-        val isImage = _state.value.sourceIsImage
-
-        viewModelScope.launch {
-            _state.value = _state.value.copy(isProcessing = true, progress = 0, error = null)
-
-            ocrProcessor = PdfOcrProcessor(context)
-
-            if (isImage) {
-                try {
-                    val outcome = ocrProcessor?.extractTextFromImage(sourceUri)
-                    val text = outcome?.text ?: ""
-                    _state.value = _state.value.copy(
-                        isProcessing = false,
-                        isComplete = text.isNotBlank(),
-                        error = if (text.isBlank()) {
-                            "No text recognized in this image" +
-                                (outcome?.debug?.let { "\n$it" } ?: "")
-                        } else null,
-                        extractedText = text,
-                        markdownText = text,
-                        pagesProcessed = 1
-                    )
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    _state.value = _state.value.copy(
-                        isProcessing = false,
-                        error = "Image OCR failed: ${e.message}"
-                    )
-                }
-                return@launch
-            }
-
-            val result = ocrProcessor?.extractTextWithOcr(
-                pdfUri = sourceUri,
-                progressCallback = { progress ->
-                    _state.value = _state.value.copy(progress = progress)
-                }
-            )
-            
-            _state.value = _state.value.copy(
-                isProcessing = false,
-                isComplete = result?.success == true,
-                error = result?.errorMessage,
-                extractedText = result?.fullText ?: "",
-                markdownText = result?.markdownText ?: result?.fullText ?: "",
-                pagesProcessed = result?.pages?.size ?: 0
-            )
-        }
-    }
-    
-    fun makeSearchable(
-        context: android.content.Context,
-        outputUri: Uri
-    ) {
-        if (_state.value.isProcessing) return
-        val sourceUri = _state.value.sourceUri ?: return
-        val isImage = _state.value.sourceIsImage
-
-        viewModelScope.launch {
-            _state.value = _state.value.copy(isProcessing = true, progress = 0, error = null)
-
-            ocrProcessor = PdfOcrProcessor(context)
-
-            val result = if (isImage) {
-                ocrProcessor?.makeImageSearchable(
-                    imageUri = sourceUri,
-                    outputUri = outputUri,
-                    progressCallback = { progress ->
-                        _state.value = _state.value.copy(progress = progress)
-                    }
-                )
-            } else {
-                ocrProcessor?.makeSearchable(
-                inputUri = sourceUri,
-                outputUri = outputUri,
-                progressCallback = { progress ->
-                    _state.value = _state.value.copy(progress = progress)
-                }
-            )
-            }
-            
-            if (result?.success == true) {
-                com.yourname.pdftoolkit.data.SafUriManager.addRecentFile(context, outputUri)
-                
-                // Record in history
-                com.yourname.pdftoolkit.data.HistoryManager.recordSuccess(
-                    context = context,
-                    operationType = com.yourname.pdftoolkit.data.OperationType.OCR,
-                    inputFileName = sourceUri.lastPathSegment ?: "PDF",
-                    outputFileUri = outputUri,
-                    outputFileName = "searchable.pdf",
-                    details = "Made PDF searchable with ${result.pagesProcessed} pages processed"
-                )
-            } else if (result?.success == false) {
-                // Record failure in history
-                com.yourname.pdftoolkit.data.HistoryManager.recordFailure(
-                    context = context,
-                    operationType = com.yourname.pdftoolkit.data.OperationType.OCR,
-                    inputFileName = sourceUri.lastPathSegment ?: "PDF",
-                    errorMessage = result.errorMessage
-                )
-            }
-            
-            _state.value = _state.value.copy(
-                isProcessing = false,
-                isComplete = result?.success == true,
-                error = result?.errorMessage,
-                pagesProcessed = result?.pagesProcessed ?: 0,
-                resultUri = if (result?.success == true) outputUri else null
-            )
-        }
-    }
-    
-    fun reset() {
-        ocrProcessor?.close()
-        ocrProcessor = null
-        _state.value = OcrUiState()
-    }
-    
-    override fun onCleared() {
-        super.onCleared()
-        ocrProcessor?.close()
-    }
-}
-
-enum class OcrMode {
-    EXTRACT_TEXT,
-    MAKE_SEARCHABLE
-}
-
-enum class OcrViewFormat {
-    MARKDOWN,
-    RAW_TEXT
-}
-
-data class OcrUiState(
-    val sourceUri: Uri? = null,
-    val sourceName: String = "",
-    val sourceIsImage: Boolean = false,
-    val settingsRestored: Boolean = false,
-    val mode: OcrMode = OcrMode.EXTRACT_TEXT,
-    val viewFormat: OcrViewFormat = OcrViewFormat.MARKDOWN,
-    val isProcessing: Boolean = false,
-    val progress: Int = 0,
-    val isComplete: Boolean = false,
-    val error: String? = null,
-    val extractedText: String = "",
-    val markdownText: String = "",
-    val pagesProcessed: Int = 0,
-    val resultUri: Uri? = null
-)
-
-/**
- * OCR Screen - Extract text from scanned PDFs using ML Kit.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Reads the text in scans and pictures, on the phone itself. */
 @Composable
-fun OcrScreen(
-    onNavigateBack: () -> Unit,
-    initialUri: android.net.Uri? = null,
-    initialPicture: Pair<android.net.Uri, String>? = null,
-    viewModel: OcrViewModel = viewModel()
-) {
+fun OcrScreen(onNavigateBack: () -> Unit, initialUri: Uri? = null, initialPicture: Pair<Uri, String>? = null) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
-    val state by viewModel.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var showFullScreenReader by remember { mutableStateOf(false) }
-
-    // Remember last-used OCR mode across app restarts (#122).
+    val title = stringResource(R.string.ocr_title)
+    val run = rememberToolRun()
+    // Only made when something is read, and closed only if it was.
+    val made = remember { lazy { PdfOcrProcessor(context.applicationContext) } }
+    val reader by made
+    DisposableEffect(made) { onDispose { if (made.isInitialized()) reader.close() } }
+    fun nameOf(uri: Uri) = FileManager.getFileInfo(context, uri)?.name.orEmpty()
+    var source by remember {
+        mutableStateOf(initialPicture?.let { Source(it.first, it.second, true) } ?: initialUri?.let { Source(it, nameOf(it), false) })
+    }
+    var searchable by remember { mutableStateOf(false) }
+    var restored by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<Recognised?>(null) }
+    var isMarkdown by remember { mutableStateOf(true) }
+    var reading by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        viewModel.restoreSettings(context)
+        searchable = ToolSettingsStore.loadString(context, "ocr", "mode") == "MAKE_SEARCHABLE"
+        restored = true
     }
-    LaunchedEffect(state.mode) {
-        viewModel.persistSettings(context)
+    LaunchedEffect(searchable, restored) { if (restored) ToolSettingsStore.saveString(context, "ocr", "mode", if (searchable) "MAKE_SEARCHABLE" else "EXTRACT_TEXT") }
+    fun use(uri: Uri?, isPicture: Boolean) {
+        if (uri == null) return
+        source = Source(uri, nameOf(uri), isPicture)
+        found = null
     }
-    
-    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
-    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
-        uri?.let {
-            val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                cursor.moveToFirst()
-                cursor.getString(nameIndex)
-            } ?: "Selected PDF"
-            viewModel.setSourcePdf(it, name)
+    val pdfs = rememberLauncherForActivityResult(PickFile()) { use(it, false) }
+    val pictures = rememberLauncherForActivityResult(PickFile()) { use(it, true) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { target ->
+        val text = found
+        if (target != null && text != null) run.start {
+            (context.contentResolver.openOutputStream(target) ?: throw java.io.IOException("Nowhere to write")).use { it.write((if (isMarkdown) text.markdown else text.plain).toByteArray()) }
+            ToolRun.Outcome(true, "", null)
         }
     }
-    LaunchedEffect(initialPicture) {
-        if (initialPicture != null && state.sourceUri == null) viewModel.setSourceImage(initialPicture.first, initialPicture.second)
-    }
-    LaunchedEffect(initialUri) {
-        if (initialUri != null && state.sourceUri == null) onPdfPicked(initialUri)
-    }
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = PickFile(),
-        onResult = onPdfPicked
-    )
-    
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = PickFile()
-    ) { uri ->
-        uri?.let {
-            val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                cursor.moveToFirst()
-                cursor.getString(nameIndex)
-            } ?: "Selected image"
-            viewModel.setSourceImage(it, name)
-        }
-    }
+    val now = source
+    val text = found
+    val clipboard = LocalClipboardManager.current
+    fun copy() = clipboard.setText(AnnotatedString(if (isMarkdown) text?.markdown.orEmpty() else text?.plain.orEmpty()))
+    fun save() = saver.safeLaunch(now?.name.orEmpty().substringBeforeLast(".").ifEmpty { "text" } + if (isMarkdown) ".md" else ".txt", context)
 
-    val saveDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { viewModel.makeSearchable(context, it) }
-    }
-    
-    val saveTextLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        uri?.let { outputUri ->
-            context.contentResolver.openOutputStream(outputUri)?.use { stream ->
-                stream.write(state.extractedText.toByteArray())
+    ToolPage(title, onNavigateBack, bottom = {
+        if (now == null) {
+            PillButton(LightboxIcons.Image, stringResource(R.string.ocr_pick_picture), { pictures.safeLaunch(arrayOf("image/*"), context) }, Modifier.fillMaxWidth())
+            MainButton(stringResource(R.string.action_select_pdf), { pdfs.safeLaunch(arrayOf("application/pdf"), context) })
+        } else ToolAction(run, stringResource(if (searchable) R.string.ocr_make_searchable else R.string.ocr_read), stringResource(R.string.ocr_working), choosePlace = searchable) {
+            if (searchable) run.save(FileManager.keepName(now.name.substringBeforeLast(".")), now.name, OperationType.OCR) { output, onProgress ->
+                val target = Uri.fromFile(output)
+                val result = if (now.isPicture) reader.makeImageSearchable(now.uri, target) { onProgress(it / 100f) } else reader.makeSearchable(now.uri, target) { onProgress(it / 100f) }
+                if (!result.success) throw ToolProblem(context.getString(R.string.viewer_failed))
+                context.resources.getQuantityString(R.plurals.ocr_pages_read, result.pagesProcessed, result.pagesProcessed)
+            } else run.start {
+                val read = if (now.isPicture) reader.extractTextFromImage(now.uri).text.let { Recognised(it, it, 1) } else {
+                    val result = reader.extractTextWithOcr(now.uri) { run.report(it / 100f) }
+                    if (!result.success) throw ToolProblem(context.getString(R.string.viewer_failed))
+                    Recognised(result.fullText, result.markdownText, result.pages.size)
+                }
+                if (read.plain.isBlank()) throw ToolProblem(context.getString(R.string.ocr_nothing))
+                found = read
+                null
             }
         }
-    }
-
-    val saveMarkdownLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/markdown")
-    ) { uri ->
-        uri?.let { outputUri ->
-            context.contentResolver.openOutputStream(outputUri)?.use { stream ->
-                stream.write(state.markdownText.toByteArray())
+    }) {
+        if (now == null) EmptyState(LightboxIcons.Ocr, stringResource(R.string.ocr_choose), stringResource(R.string.ocr_offline))
+        else {
+            ToolCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (now.isPicture) LightboxIcons.Image else LightboxIcons.Document, null)
+                    Text(now.name, Modifier.weight(1f).padding(start = 14.dp), style = MaterialTheme.typography.titleSmall)
+                }
+                Row {
+                    QuietButton(stringResource(R.string.ocr_other_pdf), { pdfs.safeLaunch(arrayOf("application/pdf"), context) })
+                    QuietButton(stringResource(R.string.ocr_other_picture), { pictures.safeLaunch(arrayOf("image/*"), context) })
+                }
             }
+            ToolCard {
+                ChoiceWithNote(stringResource(R.string.ocr_read), stringResource(R.string.ocr_read_note), !searchable) { searchable = false }
+                ChoiceWithNote(stringResource(R.string.ocr_make_searchable), stringResource(R.string.ocr_make_searchable_note), searchable) { searchable = true }
+            }
+            if (text != null && !searchable) ToolCard(stringResource(R.string.ocr_found)) {
+                Text(stringResource(R.string.text_done_note, text.pages, text.plain.split(Regex("\\s+")).count { it.isNotBlank() }, text.plain.length), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+                ChoicePills(listOf(true to stringResource(R.string.ocr_markdown_view), false to stringResource(R.string.ocr_raw_text)), isMarkdown, { isMarkdown = it })
+                Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Lightbox.colors.ground, RoundedCornerShape(18.dp)).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    ReadText(text, isMarkdown)
+                }
+                Row {
+                    LabeledAction(LightboxIcons.Copy, stringResource(R.string.action_copy), ::copy, Modifier.weight(1f))
+                    LabeledAction(LightboxIcons.Save, stringResource(R.string.pdf_save), ::save, Modifier.weight(1f))
+                    LabeledAction(LightboxIcons.Search, stringResource(R.string.ocr_large), { reading = true }, Modifier.weight(1f))
+                }
+                if (isMarkdown) Text(stringResource(R.string.ocr_layout_note), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+            }
+            ToolNote(stringResource(R.string.ocr_offline))
         }
     }
-    
-    Scaffold(
-        topBar = {
-            ToolTopBar(stringResource(R.string.ocr_title), onNavigateBack)
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Info Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        Icons.Default.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Offline OCR recognizes text in scanned PDFs and images. Works completely offline on your device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+    if (reading && text != null) FullScreenDialog({ reading = false }) {
+        ToolFrame(now?.name.orEmpty(), { reading = false }, bottom = {
+            Row {
+                LabeledAction(LightboxIcons.Copy, stringResource(R.string.action_copy), ::copy, Modifier.weight(1f))
+                LabeledAction(LightboxIcons.Save, stringResource(R.string.pdf_save), ::save, Modifier.weight(1f))
             }
-            
-            // Source PDF Selection
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Source file (PDF or image)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    if (state.sourceUri != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                if (state.sourceIsImage) Icons.Default.Image else Icons.Default.PictureAsPdf,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = state.sourceName,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("PDF")
-                            }
-                            OutlinedButton(
-                                onClick = { imagePickerLauncher.safeLaunch(arrayOf("image/*"), context) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Image")
-                            }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.FileOpen, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.action_select_pdf))
-                            }
-                            OutlinedButton(
-                                onClick = { imagePickerLauncher.safeLaunch(arrayOf("image/*"), context) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Image, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Select image (JPG, PNG)")
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Mode Selection
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "OCR Mode",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    
-                    // Extract Text Mode
-                    Card(
-                        onClick = { viewModel.setMode(OcrMode.EXTRACT_TEXT) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (state.mode == OcrMode.EXTRACT_TEXT)
-                                MaterialTheme.colorScheme.primaryContainer
-                            else
-                                MaterialTheme.colorScheme.surface
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = state.mode == OcrMode.EXTRACT_TEXT,
-                                onClick = { viewModel.setMode(OcrMode.EXTRACT_TEXT) }
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    "Extract Text",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Extract all text content to a text file",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                    
-                    // Make Searchable Mode
-                    Card(
-                        onClick = { viewModel.setMode(OcrMode.MAKE_SEARCHABLE) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (state.mode == OcrMode.MAKE_SEARCHABLE)
-                                MaterialTheme.colorScheme.primaryContainer
-                            else
-                                MaterialTheme.colorScheme.surface
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = state.mode == OcrMode.MAKE_SEARCHABLE,
-                                onClick = { viewModel.setMode(OcrMode.MAKE_SEARCHABLE) }
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    "Make Searchable",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Add invisible text layer for search/copy",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Processing State
-            AnimatedVisibility(visible = state.isProcessing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(stringResource(R.string.ocr_progress, state.progress))
-                        Text(
-                            "This may take a while for large documents",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        LinearProgressIndicator(
-                            progress = state.progress / 100f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-            
-            // Extracted Text Result
-            AnimatedVisibility(
-                visible = state.isComplete && 
-                         !state.isProcessing && 
-                         state.mode == OcrMode.EXTRACT_TEXT &&
-                         state.extractedText.isNotEmpty()
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Disclaimer Banner
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Layout Disclaimer: Markdown formatting and structural positioning are approximated from document spatial analysis. Layout may vary from original PDF.",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Extracted Text",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { showFullScreenReader = true }) {
-                                    Icon(Icons.Default.Fullscreen, contentDescription = stringResource(R.string.ocr_reader_title))
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val textToCopy = if (state.viewFormat == OcrViewFormat.MARKDOWN) state.markdownText else state.extractedText
-                                        clipboardManager.setText(AnnotatedString(textToCopy))
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(stringResource(R.string.action_copy), style = MaterialTheme.typography.labelMedium)
-                                }
-                                FilledTonalButton(
-                                    onClick = {
-                                        if (state.viewFormat == OcrViewFormat.MARKDOWN) {
-                                            saveMarkdownLauncher.safeLaunch("extracted_markdown_${System.currentTimeMillis()}.md", context)
-                                        } else {
-                                            saveTextLauncher.safeLaunch("extracted_text_${System.currentTimeMillis()}.txt", context)
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (state.viewFormat == OcrViewFormat.MARKDOWN) "Save .md" else "Save .txt", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-
-                        // Format Selection Chips
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = state.viewFormat == OcrViewFormat.MARKDOWN,
-                                onClick = { viewModel.setViewFormat(OcrViewFormat.MARKDOWN) },
-                                label = { Text(stringResource(R.string.ocr_markdown_view)) },
-                                leadingIcon = if (state.viewFormat == OcrViewFormat.MARKDOWN) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null
-                            )
-                            FilterChip(
-                                selected = state.viewFormat == OcrViewFormat.RAW_TEXT,
-                                onClick = { viewModel.setViewFormat(OcrViewFormat.RAW_TEXT) },
-                                label = { Text(stringResource(R.string.ocr_raw_text)) },
-                                leadingIcon = if (state.viewFormat == OcrViewFormat.RAW_TEXT) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null
-                            )
-                        }
-                        
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 320.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            val displayText = if (state.viewFormat == OcrViewFormat.MARKDOWN) state.markdownText else state.extractedText
-                            
-                            Column(
-                                modifier = Modifier
-                                    .padding(12.dp)
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                if (state.viewFormat == OcrViewFormat.MARKDOWN) {
-                                    displayText.split("\n").forEach { line ->
-                                        val trimmed = line.trim()
-                                        when {
-                                            trimmed.startsWith("# ") -> {
-                                                Text(
-                                                    text = trimmed.removePrefix("# ").trim(),
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(vertical = 4.dp)
-                                                )
-                                            }
-                                            trimmed.startsWith("## ") -> {
-                                                Text(
-                                                    text = trimmed.removePrefix("## ").trim(),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.padding(vertical = 2.dp)
-                                                )
-                                            }
-                                            trimmed.startsWith("### Page ") -> {
-                                                Text(
-                                                    text = trimmed.removePrefix("### ").trim(),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.tertiary,
-                                                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                                                )
-                                            }
-                                            trimmed == "---" -> {
-                                                Divider(modifier = Modifier.padding(vertical = 8.dp))
-                                            }
-                                            trimmed.startsWith("- ") -> {
-                                                Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                                                    Text("• ", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                                    Text(
-                                                        text = trimmed.removePrefix("- ").trim(),
-                                                        style = MaterialTheme.typography.bodyMedium
-                                                    )
-                                                }
-                                            }
-                                            else -> {
-                                                if (trimmed.isNotEmpty()) {
-                                                    Text(
-                                                        text = line,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        modifier = Modifier.padding(vertical = 2.dp)
-                                                    )
-                                                } else {
-                                                    Spacer(modifier = Modifier.height(6.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Text(
-                                        text = displayText,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                        
-                        Text(
-                            text = "${state.extractedText.length} characters extracted from ${state.pagesProcessed} pages",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            
-            // Success State (Make Searchable)
-            AnimatedVisibility(
-                visible = state.isComplete && 
-                         !state.isProcessing && 
-                         state.mode == OcrMode.MAKE_SEARCHABLE
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "PDF Made Searchable!",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "${state.pagesProcessed} pages processed",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        state.resultUri?.let { uri ->
-                            FilledTonalButton(
-                                onClick = { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, uri) } }
-                            ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_open))
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Error State
-            state.error?.let { error ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Error,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-            }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Action Button
-            Button(
-                onClick = {
-                    when (state.mode) {
-                        OcrMode.EXTRACT_TEXT -> viewModel.extractText(context)
-                        OcrMode.MAKE_SEARCHABLE -> {
-                            val fileName = FileManager.generateOutputFileName("Searchable")
-                            saveDocumentLauncher.safeLaunch(fileName, context)
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                enabled = state.sourceUri != null && !state.isProcessing
-            ) {
-                Icon(
-                    if (state.mode == OcrMode.EXTRACT_TEXT) Icons.Default.TextFields else Icons.Default.Search,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    if (state.mode == OcrMode.EXTRACT_TEXT) "Extract Text" else "Make Searchable"
-                )
-            }
-            
-            // Reset Button
-            if (state.isComplete) {
-                OutlinedButton(
-                    onClick = { viewModel.reset() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.ocr_process_another))
-                }
-            }
-        }
+        }) { Column(Modifier.weight(1f).widthIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) { ReadText(text, isMarkdown) } }
     }
+    ToolOutcome(run, stringResource(if (searchable) R.string.ocr_searchable_done else R.string.text_done))
+}
 
-    // Full Screen Document Reader Dialog
-    if (showFullScreenReader) {
-        FullScreenDialog({ showFullScreenReader = false }) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background
-            ) {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = { Text(stringResource(R.string.ocr_reader_title)) },
-                            navigationIcon = {
-                                IconButton(onClick = { showFullScreenReader = false }) {
-                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = {
-                                    val textToCopy = if (state.viewFormat == OcrViewFormat.MARKDOWN) state.markdownText else state.extractedText
-                                    clipboardManager.setText(AnnotatedString(textToCopy))
-                                }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.action_copy))
-                                }
-                                IconButton(onClick = {
-                                    if (state.viewFormat == OcrViewFormat.MARKDOWN) {
-                                        saveMarkdownLauncher.safeLaunch("extracted_markdown_${System.currentTimeMillis()}.md", context)
-                                    } else {
-                                        saveTextLauncher.safeLaunch("extracted_text_${System.currentTimeMillis()}.txt", context)
-                                    }
-                                }) {
-                                    Icon(Icons.Default.Save, contentDescription = stringResource(R.string.pdf_save))
-                                }
-                            }
-                        )
-                    }
-                ) { padding ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Format Chips
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = state.viewFormat == OcrViewFormat.MARKDOWN,
-                                onClick = { viewModel.setViewFormat(OcrViewFormat.MARKDOWN) },
-                                label = { Text(stringResource(R.string.ocr_markdown_view)) },
-                                leadingIcon = if (state.viewFormat == OcrViewFormat.MARKDOWN) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null
-                            )
-                            FilterChip(
-                                selected = state.viewFormat == OcrViewFormat.RAW_TEXT,
-                                onClick = { viewModel.setViewFormat(OcrViewFormat.RAW_TEXT) },
-                                label = { Text(stringResource(R.string.ocr_raw_text)) },
-                                leadingIcon = if (state.viewFormat == OcrViewFormat.RAW_TEXT) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null
-                            )
-                        }
-
-                        // Disclaimer Banner
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Layout Disclaimer: Markdown formatting and structural positioning are approximated from document spatial analysis. Layout may vary from original PDF.",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-
-                        // Full Screen Text Reader Area
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            val displayText = if (state.viewFormat == OcrViewFormat.MARKDOWN) state.markdownText else state.extractedText
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(16.dp)
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                if (state.viewFormat == OcrViewFormat.MARKDOWN) {
-                                    displayText.split("\n").forEach { line ->
-                                        val trimmed = line.trim()
-                                        when {
-                                            trimmed.startsWith("# ") -> {
-                                                Text(
-                                                    text = trimmed.removePrefix("# ").trim(),
-                                                    style = MaterialTheme.typography.headlineMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(vertical = 6.dp)
-                                                )
-                                            }
-                                            trimmed.startsWith("## ") -> {
-                                                Text(
-                                                    text = trimmed.removePrefix("## ").trim(),
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.padding(vertical = 4.dp)
-                                                )
-                                            }
-                                            trimmed.startsWith("### Page ") -> {
-                                                Text(
-                                                    text = trimmed.removePrefix("### ").trim(),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.tertiary,
-                                                    modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
-                                                )
-                                            }
-                                            trimmed == "---" -> {
-                                                Divider(modifier = Modifier.padding(vertical = 12.dp))
-                                            }
-                                            trimmed.startsWith("- ") -> {
-                                                Row(modifier = Modifier.padding(vertical = 3.dp)) {
-                                                    Text("• ", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                                    Text(
-                                                        text = trimmed.removePrefix("- ").trim(),
-                                                        style = MaterialTheme.typography.bodyLarge
-                                                    )
-                                                }
-                                            }
-                                            else -> {
-                                                if (trimmed.isNotEmpty()) {
-                                                    Text(
-                                                        text = line,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        modifier = Modifier.padding(vertical = 3.dp)
-                                                    )
-                                                } else {
-                                                    Spacer(modifier = Modifier.height(8.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Text(
-                                        text = displayText,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+@Composable
+private fun ReadText(text: Recognised, isMarkdown: Boolean) {
+    val type = MaterialTheme.typography
+    if (!isMarkdown) Text(text.plain, style = type.bodyMedium)
+    else text.markdown.lines().forEach { line ->
+        val trimmed = line.trim()
+        when {
+            trimmed.isEmpty() -> Spacer(Modifier.height(6.dp))
+            trimmed == "---" -> Divider(Modifier.padding(vertical = 10.dp), color = Lightbox.colors.outline.copy(alpha = 0.4f))
+            trimmed.startsWith("### ") -> Text(trimmed.drop(4), style = type.labelLarge, color = Lightbox.colors.muted, modifier = Modifier.padding(vertical = 6.dp))
+            trimmed.startsWith("## ") -> Text(trimmed.drop(3), style = type.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 4.dp))
+            trimmed.startsWith("# ") -> Text(trimmed.drop(2), style = type.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
+            trimmed.startsWith("- ") -> Text("\u2022  " + trimmed.drop(2), style = type.bodyMedium)
+            else -> Text(line, style = type.bodyMedium)
         }
     }
 }

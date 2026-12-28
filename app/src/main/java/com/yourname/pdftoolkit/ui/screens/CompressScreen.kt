@@ -286,8 +286,18 @@ fun CompressScreen(
     }
     
     val file = selectedFile
+    // Apart from the rest: this compiler takes the "no file" of one argument for granted in the next ones.
+    val shownFile = selectedFile
+    var comparedPage by remember(shownFile?.uri) { mutableIntStateOf(0) }
+    val preview: (@Composable (Modifier) -> Unit)? = if (shownFile == null || compressionMode == CompressionMode.TARGET_SIZE || isProcessing) null else ({ place ->
+        ComparePreview(shownFile.uri, compressionLevel to compressionSliderValue.toInt(), comparedPage, { comparedPage = it }, place) { input, output ->
+            output.outputStream().use {
+                pdfCompressor.compressPdf(context, input, it, level = compressionLevel, qualityPercent = compressionSliderValue.toInt())
+            }.isSuccess
+        }
+    })
     ToolPage(
-        stringResource(R.string.tool_compress_pdf), onNavigateBack,
+        stringResource(R.string.tool_compress_pdf), onNavigateBack, preview = preview, previewHeight = tallPreview(),
         bottom = {
             if (isProcessing) OperationProgress(progress, stringResource(R.string.compress_progress))
             else if (file == null) MainButton(

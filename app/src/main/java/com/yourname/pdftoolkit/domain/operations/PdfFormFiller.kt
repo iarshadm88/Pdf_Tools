@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.domain.operations
 
 import android.content.Context
@@ -247,8 +248,13 @@ class PdfFormFiller {
                 )
             }
             
-            // Ensure appearances are generated
-            acroForm.setNeedAppearances(true)
+            // What is filled in is drawn here. Leaving that to the next app, as before, left fields empty in
+            // apps that do not draw them, and lost them for good when the form was flattened.
+            val wasUndrawn = acroForm.needAppearances
+            acroForm.setNeedAppearances(false)
+            if (wasUndrawn) acroForm.fieldTree.filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.form.PDVariableText>().forEach { field ->
+                try { acroForm.refreshAppearances(listOf(field)) } catch (e: Exception) { /* It stays as it was. */ }
+            }
             
             var fieldsUpdated = 0
             val entries = fieldValues.entries.toList()
@@ -258,7 +264,7 @@ class PdfFormFiller {
                 val field = acroForm.getField(fieldName)
                 
                 if (field != null) {
-                    val updated = updateField(field, value)
+                    val updated = fill(acroForm, field, value)
                     if (updated) fieldsUpdated++
                 }
                 
@@ -388,6 +394,26 @@ class PdfFormFiller {
         }
     }
     
+    /** Fills in a field and draws it. False if the font of the form does not have the letters. */
+    private fun fill(form: PDAcroForm, field: PDField, value: FieldValue): Boolean {
+        val key = com.tom_roush.pdfbox.cos.COSName.V
+        val before = field.cosObject.getItem(key)
+        if (updateField(field, value)) return true
+        // Not for want of letters, but because the form is built badly: then the next app has to draw it after all.
+        val text = when (value) {
+            is FieldValue.Text -> value.value
+            is FieldValue.Combo -> value.selected
+            is FieldValue.ListValue -> value.selected.joinToString("")
+            else -> null
+        }
+        if (text != null && text.all { it == '\n' || it == '\r' || it.code in 32..126 }) {
+            form.setNeedAppearances(true)
+            if (updateField(field, value)) return true
+        }
+        if (before == null) field.cosObject.removeItem(key) else field.cosObject.setItem(key, before)
+        return false
+    }
+
     /**
      * Update a form field with a value.
      */

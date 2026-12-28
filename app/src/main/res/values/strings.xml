@@ -93,7 +93,6 @@
     <string name="tool_annotate_pdf">Annotate PDF</string>
 
     <!-- Tool Names - Security -->
-    <string name="tool_add_security">Add Security</string>
     <string name="tool_lock_pdf">Lock PDF</string>
     <string name="tool_unlock_pdf">Unlock PDF</string>
     <string name="tool_add_watermark">Add Watermark</string>
@@ -117,7 +116,6 @@
     <string name="desc_extract_text">Extract text content to TXT file</string>
     <string name="desc_scan_to_pdf">Scan documents with camera</string>
     <string name="desc_doc_to_pdf">Convert Word documents to PDF</string>
-    <string name="desc_view_doc">Open and read Word documents</string>
     <string name="desc_ocr">Make scanned PDFs searchable</string>
 
     <!-- Document Viewer / Doc to PDF -->
@@ -137,17 +135,15 @@
     <string name="doc_export_pdf">Export to PDF</string>
     <string name="doc_exporting">Exporting PDF</string>
     <string name="doc_printing">Preparing print</string>
-    <string name="doc_converting">Converting document offline…</string>
+    <string name="doc_converting">Making the PDF…</string>
     <string name="doc_export_success">Document exported to PDF successfully!</string>
     <string name="doc_print">Print</string>
     <string name="doc_print_failed">Print failed</string>
     <string name="doc_print_unsupported">Printing is not supported for legacy .doc files</string>
     <string name="doc_pick_file">Select Word document</string>
-    <string name="doc_no_file">No document selected</string>
-    <string name="doc_convert">Convert to PDF</string>
+    <string name="doc_convert">Make a PDF</string>
     <string name="doc_convert_done">PDF created successfully!</string>
     <string name="doc_open_pdf">Open PDF</string>
-    <string name="doc_save_copy">Save copy to custom location…</string>
     <string name="doc_unsupported">Only .docx and .doc files are supported</string>
     <string name="doc_access_expired">Access to this file expired. Please open it again from storage.</string>
 
@@ -184,23 +180,17 @@
     <string name="tool_view_pdf">View PDF</string>
 
     <!-- Merge Screen -->
-    <string name="merge_title">Merge PDF &amp; Images</string>
-    <string name="merge_empty_title">No Files Selected</string>
-    <string name="merge_empty_subtitle">Add PDF files or images (JPG, PNG, WEBP) to merge into a single PDF document</string>
-    <string name="merge_selected_files">Selected Files (%d)</string>
+    <string name="merge_title">Join PDFs and pictures</string>
+    <string name="merge_empty_title">Choose what to join</string>
+    <string name="merge_empty_subtitle">PDFs and pictures become one PDF</string>
     <string name="merge_add_pdfs">Add PDFs</string>
     <string name="merge_add_images">Add Images</string>
-    <string name="merge_add_files">Add Files</string>
+    <string name="merge_add_files">Add files</string>
     <string name="merge_n_pdfs">Merge %d PDFs</string>
-    <string name="merge_n_files">Merge %d Files</string>
-    <string name="merge_progress">Merging Files...</string>
-    <string name="merge_complete">Merge Complete</string>
-    <string name="merge_failed">Merge Failed</string>
-    <string name="merge_success_message">Successfully merged %1$d files\n\nSaved to: %2$s/%3$s</string>
-    <string name="merge_custom_location">Choose custom save location</string>
-    <string name="merge_default_path">Default: %s</string>
-    <string name="merge_file_view">File View</string>
-    <string name="merge_page_view">Page View</string>
+    <string name="merge_progress">Joining the files…</string>
+    <string name="merge_complete">Files joined</string>
+    <string name="merge_file_view">Files</string>
+    <string name="merge_page_view">Pages</string>
     <string name="merge_page_indicator">Page %1$d</string>
 
     <!-- Compress Screen -->
@@ -251,7 +241,6 @@
     <string name="pdf_tools">Tools</string>
     <string name="pdf_annotations">Annotations</string>
     <string name="pdf_search">Search</string>
-    <string name="pdf_share">Share</string>
     <string name="pdf_save">Save</string>
     <string name="pdf_highlighter">Highlighter</string>
     <string name="pdf_marker">Marker</string>
@@ -265,7 +254,6 @@
     <string name="pdf_clear_annotations_confirm">This will remove all annotations. This action cannot be undone.</string>
     <string name="pdf_annotations_saved">Annotations saved successfully!</string>
     <string name="pdf_enter_password">Enter Password</string>
-    <string name="pdf_password_hint">This PDF is password protected</string>
     <string name="pdf_password_error">Incorrect password</string>
     <string name="pdf_go_to_page">Go to page</string>
     <string name="pdf_page_number">Page number</string>
@@ -326,7 +314,6 @@
     <string name="error_file_not_found">File not found</string>
     <string name="error_invalid_pdf">Invalid PDF file</string>
     <string name="error_password_required">Password required</string>
-    <string name="error_cannot_create_output">Cannot create output file</string>
     <string name="error_merge_failed">Merge failed</string>
     <string name="error_compress_failed">Compression failed</string>
     <string name="error_split_failed">Split failed</string>
@@ -422,22 +409,17 @@
     <string name="color_black">Black</string>
 
     <!-- Metadata Screen additions -->
-    <string name="metadata_no_pdf_selected">No PDF Selected</string>
     <string name="metadata_no_pdf_selected_subtitle">Select a PDF file to view its metadata</string>
     <string name="metadata_pages_and_size">%1$d pages • %2$s</string>
     <string name="metadata_strip_banner_title">Strip Document Metadata</string>
     <string name="metadata_strip_banner_subtitle">Remove all hidden tracking details before sharing.</string>
     <string name="metadata_strip_all">Strip All</string>
-    <string name="metadata_basic_title">Basic Metadata</string>
     <string name="label_title">Title</string>
     <string name="label_author">Author</string>
     <string name="label_subject">Subject</string>
     <string name="label_keywords">Keywords</string>
-    <string name="metadata_keywords_placeholder">Comma-separated keywords</string>
     <string name="metadata_not_set">Not set</string>
     <string name="metadata_advanced_properties">Advanced Properties</string>
-    <string name="cd_collapse">Collapse</string>
-    <string name="cd_expand">Expand</string>
     <string name="label_creator">Creator</string>
     <string name="label_producer">Producer</string>
     <string name="metadata_unknown">Unknown</string>
@@ -449,18 +431,8 @@
     <string name="label_no">No</string>
     <string name="metadata_updating_progress">Updating metadata...</string>
     <string name="metadata_updated_success">Metadata updated successfully</string>
-    <string name="metadata_update_failed">Update failed</string>
-    <string name="metadata_stripping_failed">Stripping failed</string>
-    <string name="metadata_cannot_create_output">Cannot create output file</string>
-    <string name="metadata_saved_to">%1$s
-
-Saved to: %2$s</string>
-    <string name="metadata_stripped_saved_to">All metadata successfully stripped for privacy.
-
-Saved to: %1$s</string>
     <string name="action_select_pdf">Select PDF</string>
     <string name="action_save_changes">Save Changes</string>
-    <string name="action_select_another_pdf">Select Another PDF</string>
     <string name="metadata_update_complete">Update Complete</string>
 
     <!-- Scan to PDF Screen additions -->
@@ -474,18 +446,16 @@ Saved to: %1$s</string>
     <string name="label_width">Width</string>
     <string name="label_height">Height</string>
     <string name="action_add_annotation">Add Annotation</string>
-    <string name="ocr_title">OCR - Extract Text</string>
+    <string name="ocr_title">Read text (OCR)</string>
     <string name="ocr_no_pdf_subtitle">Select a PDF file to extract text with OCR</string>
-    <string name="ocr_markdown_view">Markdown View</string>
-    <string name="ocr_raw_text">Raw Text</string>
-    <string name="ocr_reader_title">Extracted Document Reader</string>
+    <string name="ocr_markdown_view">With headings</string>
+    <string name="ocr_raw_text">Plain</string>
     <string name="watermark_title">Add Watermark</string>
     <string name="watermark_no_pdf_subtitle">Select a PDF file to add watermark</string>
     <string name="watermark_label_text">Watermark Text</string>
     <string name="watermark_label_opacity">Opacity</string>
     <string name="watermark_label_rotation">Rotation</string>
     <string name="security_title">Protect PDF</string>
-    <string name="security_no_pdf_subtitle">Select a PDF file to set password</string>
     <string name="security_confirm_password">Confirm Password</string>
     <string name="security_allow_printing">Allow Printing</string>
     <string name="security_allow_copying">Allow Copying</string>
@@ -501,9 +471,6 @@ Saved to: %1$s</string>
     <string name="convert_no_images_subtitle">Select images to create a PDF document</string>
     <string name="action_add_more_images">Add More Images</string>
     <string name="imgtools_title">Image Tools</string>
-    <string name="imgtools_custom_size">Use Custom Size</string>
-    <string name="imgtools_aspect_ratio">Maintain Aspect Ratio</string>
-    <string name="imgtools_target_resolution">Target Resolution</string>
     <string name="split_no_pdf_subtitle">Select a PDF file to split into separate documents</string>
     <string name="history_title">Made by Folix</string>
     <string name="history_empty_title">No Recent History</string>
@@ -513,15 +480,11 @@ Saved to: %1$s</string>
     <string name="history_clear_dialog_message">The files themselves stay where they are.</string>
     <string name="history_view_all_files">View All %1$d Files</string>
     <string name="history_open_file">Open File</string>
-    <string name="history_open_gallery">Open Gallery</string>
 
     <!-- Group 3 additions (FillForms, HtmlToPdf, PdfToImage, Flatten, Organize, Rotate) -->
     <string name="fill_title">Fill PDF Forms</string>
     <string name="fill_no_pdf_subtitle">Select a PDF form to fill fields</string>
-    <string name="fill_analyzing_fields">Analyzing form fields...</string>
-    <string name="fill_filling_form">Filling form... %1$d%%</string>
-    <string name="fill_save_filled">Save Filled Form</string>
-    <string name="fill_another_form">Fill Another Form</string>
+    <string name="fill_save_filled">Save the form</string>
     <string name="html_title">HTML to PDF</string>
     <string name="html_from_url">From URL</string>
     <string name="html_from_html">From HTML</string>
@@ -534,12 +497,9 @@ Saved to: %1$s</string>
     <string name="action_ok">OK</string>
     <string name="flatten_title">Flatten PDF</string>
     <string name="flatten_no_pdf_subtitle">Select a PDF file to flatten annotations and form fields</string>
-    <string name="flatten_progress">Flattening PDF... %1$d%%</string>
-    <string name="flatten_another_pdf">Flatten Another PDF</string>
     <string name="organize_title">Organize Pages</string>
     <string name="organize_no_pdf_subtitle">Select a PDF to remove or reorder pages</string>
     <string name="organize_remove_pages">Remove Pages</string>
-    <string name="organize_reorder_pages">Extract/Reorder Pages</string>
     <string name="action_select_all">All</string>
     <string name="action_select_none">None</string>
     <string name="rotate_title">Rotate Pages</string>
@@ -564,14 +524,11 @@ Saved to: %1$s</string>
 
     <!-- Pass 2 additions -->
     <string name="security_password_info">This password will be required to open the PDF</string>
-    <string name="security_reenter_password">Re-enter password</string>
     <string name="security_passwords_mismatch">Passwords don\'t match</string>
-    <string name="cd_toggle_visibility">Toggle visibility</string>
     <string name="sign_another_pdf">Sign Another PDF</string>
     <string name="convert_no_images_title">No Images Selected</string>
     <string name="action_move_first">First</string>
     <string name="action_move_last">Last</string>
-    <string name="imgtools_target_format">Target Format</string>
     <string name="split_switch_mode">Switch Mode</string>
     <string name="split_all_pages_title">Split PDF - All Pages</string>
     <string name="split_placeholder">e.g., 1, 3, 5-8, 10</string>
@@ -580,8 +537,6 @@ Saved to: %1$s</string>
 
     <!-- Final cleanup additions -->
     <string name="annotate_add_another">Add Another Annotation</string>
-    <string name="ocr_progress">Processing with OCR... %1$d%%</string>
-    <string name="ocr_process_another">Process Another PDF</string>
     <string name="watermark_font_size">Font Size: %1$d</string>
     <string name="watermark_image_selected">Image selected</string>
     <string name="watermark_select_image">Select Image</string>
@@ -604,16 +559,7 @@ Saved to: %1$s</string>
     <string name="split_page_numbers">Page Numbers</string>
 
     <!-- Fill Forms -->
-    <string name="fill_select_pdf">Select PDF Form</string>
-    <string name="fill_no_form_fields_found">No Form Fields Found</string>
-    <string name="fill_no_fillable_fields_found">This PDF doesn\'t contain fillable form fields.</string>
-    <string name="fill_fields_found">%1$d fillable fields found</string>
-    <string name="fill_form_fields_title">Form Fields</string>
-    <string name="fill_flatten_after_filling">Flatten After Filling</string>
-    <string name="fill_make_non_editable">Make fields non-editable</string>
-    <string name="fill_form_filled">Form Filled!</string>
-    <string name="fill_fields_updated">%1$d fields updated</string>
-    <string name="fill_no_editable_fields">This form has no editable fields</string>
+    <string name="fill_form_filled">Form filled in</string>
 
     <!-- Print & Imposition Studio -->
     <string name="tool_print_studio">Print Studio</string>
@@ -1179,5 +1125,215 @@ Saved to: %1$s</string>
     <plurals name="viewer_pages_removed">
         <item quantity="one">Page %1$s removed</item>
         <item quantity="other">Pages %1$s removed</item>
+    </plurals>
+    <string name="tool_too_large">There is not enough memory for this PDF.</string>
+    <string name="pages_was">%1$d (was %2$d)</string>
+    <string name="reorder_no_pdf">Drag its pages into another order</string>
+    <string name="reorder_first">First</string>
+    <string name="reorder_back">Earlier</string>
+    <string name="reorder_on">Later</string>
+    <string name="reorder_last">Last</string>
+    <string name="reorder_reset">Reset</string>
+    <string name="reorder_save">Save the new order</string>
+    <string name="reorder_done">Pages reordered</string>
+    <string name="reorder_done_note">The pages are in their new order.</string>
+    <string name="rotate_all">All pages</string>
+    <string name="rotate_save">Save the turned pages</string>
+    <string name="rotate_working">Turning the pages…</string>
+    <string name="rotate_hint">Tap a page to turn it. Tap its circle to select it.</string>
+    <string name="rotate_state">Turned by %1$d degrees</string>
+    <string name="rotate_done">Pages turned</string>
+    <string name="extract_pages_no_pdf">Take some of its pages into a new PDF</string>
+    <string name="extract_save">Take these pages</string>
+    <string name="extract_working">Taking the pages…</string>
+    <string name="extract_done">Pages taken out</string>
+    <string name="organize_keep_pages">Keep pages</string>
+    <string name="organize_blank">Blank page</string>
+    <string name="organize_insert">Another PDF</string>
+    <string name="organize_new_place">A blank page or another PDF goes in after page %1$d</string>
+    <string name="organize_remove_save">Remove the selected pages</string>
+    <string name="organize_keep_save">Keep only the selected pages</string>
+    <string name="organize_working">Working on the pages…</string>
+    <string name="organize_done">Pages changed</string>
+    <string name="organize_inserted">Added after page %1$d.</string>
+    <plurals name="pages_and_size">
+        <item quantity="one">%1$d page, %2$s</item>
+        <item quantity="other">%1$d pages, %2$s</item>
+    </plurals>
+    <plurals name="rotate_done_note">
+        <item quantity="one">%1$d page turned.</item>
+        <item quantity="other">%1$d pages turned.</item>
+    </plurals>
+    <plurals name="extract_done_note">
+        <item quantity="one">%1$d page in the new PDF.</item>
+        <item quantity="other">%1$d pages in the new PDF.</item>
+    </plurals>
+    <plurals name="organize_done_note">
+        <item quantity="one">The new PDF has %1$d page.</item>
+        <item quantity="other">The new PDF has %1$d pages.</item>
+    </plurals>
+    <string name="flatten_no_pdf">Make notes and form fields a fixed part of the page</string>
+    <string name="flatten_working">Flattening the PDF…</string>
+    <string name="flatten_notes">Fix notes and drawings</string>
+    <string name="flatten_notes_note">Highlights, notes and stamps become part of the page</string>
+    <string name="flatten_forms">Fix form fields</string>
+    <string name="flatten_forms_note">What is filled in stays, but cannot be changed</string>
+    <string name="flatten_scripts">Remove scripts</string>
+    <string name="flatten_scripts_note">Small programs inside the PDF</string>
+    <string name="flatten_attachments">Remove attached files</string>
+    <string name="flatten_attachments_note">Files that are packed into the PDF</string>
+    <string name="flatten_pictures">Turn pages into pictures</string>
+    <string name="flatten_pictures_note">Looks the same everywhere, but its text can no longer be selected or searched</string>
+    <string name="flatten_done_note">Nothing on its pages can be changed by accident any more.</string>
+    <string name="invert_no_pdf">Swap light and dark on its pages</string>
+    <string name="invert_note">The pages become pictures, so their text can no longer be selected. To only read on dark pages, open the PDF and choose Dark under Reading view. The PDF stays as it is.</string>
+    <string name="invert_save">Invert the colours</string>
+    <string name="invert_working">Inverting the colours…</string>
+    <string name="invert_done">Colours inverted</string>
+    <string name="repair_working">Repairing the PDF…</string>
+    <string name="repair_failed">Too much of this PDF is missing. It cannot be repaired.</string>
+    <string name="repair_was_broken">The PDF was damaged and has been repaired.</string>
+    <string name="repair_was_fine">The PDF was not damaged.</string>
+    <string name="repair_found">What was found</string>
+    <string name="repair_note">The PDF is written again from what can still be read. That fixes many files that do not open or stop in the middle.</string>
+    <string name="repair_done">PDF written again</string>
+    <string name="lock_no_pdf">Ask for a password whenever it is opened</string>
+    <string name="lock_save">Lock the PDF</string>
+    <string name="lock_working">Locking the PDF…</string>
+    <string name="lock_done">PDF locked</string>
+    <string name="lock_done_note">It opens only with your password.</string>
+    <string name="lock_allowed">Allowed without asking</string>
+    <string name="lock_note">Folix does not keep the password. If you forget it, the locked PDF cannot be opened again.</string>
+    <string name="metadata_unreadable">The details of this PDF cannot be read. If it has a password, unlock it first.</string>
+    <string name="metadata_stripped">Title, author and all other details are gone.</string>
+    <plurals name="invert_done_note">
+        <item quantity="one">%1$d page inverted.</item>
+        <item quantity="other">%1$d pages inverted.</item>
+    </plurals>
+    <plurals name="repair_pages">
+        <item quantity="one">%1$d page could be read.</item>
+        <item quantity="other">%1$d pages could be read.</item>
+    </plurals>
+    <string name="pictures_format">Kind of picture</string>
+    <string name="pictures_place">The pictures go to Pictures/Folix, where your gallery finds them.</string>
+    <string name="pdf2img_save">Save as pictures</string>
+    <string name="pdf2img_working">Making pictures of the pages…</string>
+    <string name="pdf2img_sharpness">Sharpness</string>
+    <string name="pdf2img_dpi">%1$d dots per inch</string>
+    <string name="pdf2img_small">Smaller</string>
+    <string name="pdf2img_sharp">Sharper</string>
+    <string name="pictures_resize">Resize</string>
+    <string name="pictures_resize_note">Make pictures smaller or larger</string>
+    <string name="pictures_compress">Compress</string>
+    <string name="pictures_compress_note">Make the files smaller. WEBP usually saves the most.</string>
+    <string name="pictures_convert">Convert</string>
+    <string name="pictures_convert_note">Save them as another kind of picture</string>
+    <string name="pictures_strip">Remove details</string>
+    <string name="pictures_strip_note">Take out the place, the camera, the time and whatever else is stored in a photo</string>
+    <string name="pictures_choose">Choose pictures</string>
+    <string name="pictures_working">Working on the pictures…</string>
+    <string name="pictures_size">New size</string>
+    <string name="pictures_own_size">Own size</string>
+    <string name="pictures_keep_shape">Keep the shape</string>
+    <string name="pictures_smaller">%1$s smaller (%2$d%%)</string>
+    <string name="html_save">Make a PDF</string>
+    <string name="html_loading">Loading the page…</string>
+    <string name="html_working">Making the PDF…</string>
+    <string name="html_name">Web page</string>
+    <string name="html_not_loaded">The page could not be loaded. Check the address and the connection.</string>
+    <string name="html_start_with">Start with</string>
+    <string name="html_url_note">The page is saved the way a browser shows it.</string>
+    <string name="html_note">Type or paste HTML. Styles work as well.</string>
+    <string name="html_done">PDF made</string>
+    <string name="text_save">Save the text</string>
+    <string name="text_working">Taking out the text…</string>
+    <string name="text_looking">Looking for text…</string>
+    <string name="text_none">There is no text in this PDF, only pictures of it. Use OCR instead.</string>
+    <string name="text_start">How it starts</string>
+    <string name="text_plain">Text (.txt)</string>
+    <string name="text_markdown">Markdown (.md)</string>
+    <string name="text_marks">Mark where pages end</string>
+    <string name="text_marks_note">A line between one page and the next</string>
+    <string name="text_done">Text saved</string>
+    <string name="text_done_note">%1$d pages, %2$d words, %3$d letters.</string>
+    <plurals name="pictures_saved">
+        <item quantity="one">%1$d picture saved to your gallery</item>
+        <item quantity="other">%1$d pictures saved to your gallery</item>
+    </plurals>
+    <plurals name="pdfs_saved">
+        <item quantity="one">%1$d PDF saved</item>
+        <item quantity="other">%1$d PDFs saved</item>
+    </plurals>
+    <plurals name="pictures_go">
+        <item quantity="one">Save %1$d picture</item>
+        <item quantity="other">Save %1$d pictures</item>
+    </plurals>
+    <plurals name="pictures_chosen">
+        <item quantity="one">%1$d picture</item>
+        <item quantity="other">%1$d pictures</item>
+    </plurals>
+    <plurals name="pages_made">
+        <item quantity="one">%1$d page.</item>
+        <item quantity="other">%1$d pages.</item>
+    </plurals>
+    <string name="ocr_pick_picture">Choose a picture</string>
+    <string name="ocr_choose">Choose a scan or a picture</string>
+    <string name="ocr_offline">Reads printed text in Latin letters, right on this phone. Nothing is sent anywhere.</string>
+    <string name="ocr_other_pdf">Another PDF</string>
+    <string name="ocr_other_picture">Another picture</string>
+    <string name="ocr_read">Read the text</string>
+    <string name="ocr_read_note">To copy it or save it as a text file</string>
+    <string name="ocr_make_searchable">Make it searchable</string>
+    <string name="ocr_make_searchable_note">A PDF that looks the same, with text that can be searched and copied</string>
+    <string name="ocr_working">Reading the pages…</string>
+    <string name="ocr_nothing">No text was found.</string>
+    <string name="ocr_found">The text</string>
+    <string name="ocr_large">Read</string>
+    <string name="ocr_layout_note">Headings and lists are guessed from where the words stand.</string>
+    <string name="ocr_searchable_done">PDF can be searched</string>
+    <string name="fill_no_pdf">Fill it in right on the page</string>
+    <string name="fill_none">This PDF has no fields to fill in. To write on it anyway, open it and use Text under Annotate.</string>
+    <string name="fill_field">Field %1$d</string>
+    <string name="fill_field_of">Field %1$d of %2$d</string>
+    <string name="fill_previous">Field before</string>
+    <string name="fill_next">Next field</string>
+    <string name="fill_fix">Fix what is filled in</string>
+    <string name="fill_fix_note">It becomes part of the page and cannot be changed later</string>
+    <string name="fill_working">Filling in the form…</string>
+    <string name="fill_letters">The font of this form does not have these letters. Try Latin letters.</string>
+    <plurals name="ocr_pages_read">
+        <item quantity="one">%1$d page read.</item>
+        <item quantity="other">%1$d pages read.</item>
+    </plurals>
+    <plurals name="fill_fields">
+        <item quantity="one">%1$d field. Tap it to fill it in.</item>
+        <item quantity="other">%1$d fields. Tap one to fill it in.</item>
+    </plurals>
+    <plurals name="fill_done_note">
+        <item quantity="one">%1$d field filled in.</item>
+        <item quantity="other">%1$d fields filled in.</item>
+    </plurals>
+    <plurals name="fill_missing">
+        <item quantity="one">%1$d field could not be filled in, because the font of the form lacks a letter.</item>
+        <item quantity="other">%1$d fields could not be filled in, because the font of the form lacks a letter.</item>
+    </plurals>
+    <string name="merge_drag">Hold a file and drag it to change the order</string>
+    <string name="doc_choose">Choose a Word document</string>
+    <string name="doc_choose_note">It becomes a PDF that looks the same everywhere</string>
+    <string name="doc_note">Complicated layouts can come out a little different. Have a look at the PDF before you send it.</string>
+    <string name="doc_done_note">Have a look at it before you send it.</string>
+    <string name="compare_page">Page %1$d, before and after</string>
+    <string name="compare_sizes">Page %1$d: %2$s, then %3$s</string>
+    <string name="compare_before">Before</string>
+    <string name="compare_after">After</string>
+    <string name="compare_previous">Compare the page before</string>
+    <string name="compare_next">Compare the next page</string>
+    <plurals name="merge_go">
+        <item quantity="one">Join %1$d file</item>
+        <item quantity="other">Join %1$d files</item>
+    </plurals>
+    <plurals name="merge_done_note">
+        <item quantity="one">%1$d file in one PDF.</item>
+        <item quantity="other">%1$d files in one PDF.</item>
     </plurals>
 </resources>

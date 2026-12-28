@@ -40,7 +40,8 @@ object FileManager {
      */
     fun getFileInfo(context: Context, uri: Uri): PdfFileInfo? {
         return try {
-            var name = "Unknown.pdf"
+            // A plain file has its name in its address.
+            var name = uri.lastPathSegment?.takeIf { uri.scheme == "file" } ?: "Unknown.pdf"
             var size = 0L
 
             // Try ContentResolver first
@@ -240,6 +241,13 @@ object FileManager {
      * What a changed file is called: the same as the one it came from. It is saved in another
      * folder, so the original stays. [note] is for a part of a file, or several joined.
      */
+    /** An address other apps can open. A plain file has to go through this app's provider. */
+    fun shareable(context: Context, uri: Uri): Uri = if (uri.scheme != "file") uri else try {
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", java.io.File(uri.path.orEmpty()))
+    } catch (e: IllegalArgumentException) {
+        uri
+    }
+
     fun keepName(source: String?, note: String = ""): String {
         val title = source.orEmpty().trim().replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")
         if (title.isEmpty()) return generateOutputFileName("PDF")

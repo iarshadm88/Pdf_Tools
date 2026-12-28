@@ -1,419 +1,121 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
-import androidx.compose.ui.res.stringResource
-import com.yourname.pdftoolkit.R
-
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.FileManager
-import com.yourname.pdftoolkit.ui.components.ToolTopBar
+import com.yourname.pdftoolkit.ui.components.ToolFrame
+import com.yourname.pdftoolkit.ui.components.openInViewer
+import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.theme.Lightbox
 import com.yourname.pdftoolkit.util.FileOpener
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
 
-/**
- * Data class representing an output file item.
- */
-data class OutputFileItem(
-    val uri: Uri,
-    val name: String,
-    val size: String,
-    val index: Int
-)
+private class OutputItem(val uri: Uri, val name: String, val size: String)
 
-/**
- * Screen for displaying multiple output files with individual actions.
- * Used for split PDF (all pages), PDF to images, and other multi-output operations.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** What a tool has made, if it is more than one PDF, or pictures. */
 @Composable
-fun MultiOutputResultScreen(
-    title: String,
-    outputUris: List<Uri>,
-    isImageOutput: Boolean = false,
-    onNavigateBack: () -> Unit
-) {
+fun MultiOutputResultScreen(title: String, outputUris: List<Uri>, isImageOutput: Boolean = false, onNavigateBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    
-    // Build file items list
-    val fileItems = remember(outputUris) {
-        outputUris.mapIndexed { index, uri ->
-            val fileInfo = FileManager.getFileInfo(context, uri)
-            OutputFileItem(
-                uri = uri,
-                name = fileInfo?.name ?: "File ${index + 1}",
-                size = fileInfo?.formattedSize ?: "Unknown size",
-                index = index + 1
-            )
-        }
+    val items = remember(outputUris) {
+        outputUris.mapIndexed { index, uri -> FileManager.getFileInfo(context, uri).let { OutputItem(uri, it?.name ?: "${index + 1}", it?.formattedSize.orEmpty()) } }
     }
-    
-    Scaffold(
-        topBar = {
-            ToolTopBar(
-                title = title,
-                onNavigateBack = onNavigateBack
+    BackHandler(onBack = onNavigateBack)
+    fun open(uri: Uri) {
+        if (isImageOutput) scope.launch { FileOpener.openImage(context, uri) } else openInViewer(context, uri)
+    }
+    ToolFrame(title, onNavigateBack, bottom = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(LightboxIcons.Share, stringResource(R.string.action_share_all), { share(context, outputUris) }, Modifier.weight(1f))
+            if (isImageOutput) PillButton(
+                LightboxIcons.Image, stringResource(R.string.action_open), { scope.launch { FileOpener.openMultipleImages(context, outputUris) } }, Modifier.weight(1f)
             )
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+        MainButton(stringResource(R.string.action_done), onNavigateBack)
+    }) {
+        Text(
+            if (isImageOutput) pluralStringResource(R.plurals.pictures_saved, items.size, items.size) else pluralStringResource(R.plurals.pdfs_saved, items.size, items.size),
+            Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted
+        )
+        if (isImageOutput) LazyVerticalGrid(
+            GridCells.Adaptive(140.dp), Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header with count and open all button
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                tonalElevation = 2.dp
-            ) {
+            items(items.size, key = { items[it].uri.toString() }) { index ->
+                val item = items[index]
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(Lightbox.colors.surface).clickable(onClickLabel = stringResource(R.string.action_open)) { open(item.uri) }
                 ) {
-                    Text(
-                        text = "${fileItems.size} files created",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Text(
-                        text = if (isImageOutput) 
-                            "All images have been saved to your gallery" 
-                        else 
-                            "All PDFs have been saved to the output folder",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    // Open all button
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                if (isImageOutput) {
-                                    FileOpener.openMultipleImages(context, outputUris)
-                                } else {
-                                    // For PDFs, open the first one
-                                    outputUris.firstOrNull()?.let { 
-                                        FileOpener.openPdf(context, it)
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = if (isImageOutput) Icons.Default.PhotoLibrary else Icons.Default.PictureAsPdf,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            if (isImageOutput) "Open All in Gallery" 
-                            else "Open First PDF"
-                        )
-                    }
-                    
-                    // Share all button
-                    OutlinedButton(
-                        onClick = { shareMultipleFiles(context, outputUris) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.action_share_all))
+                    AsyncImage(item.uri, null, Modifier.fillMaxWidth().aspectRatio(1f).background(Lightbox.colors.paper), contentScale = ContentScale.Fit)
+                    Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.size, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+                        }
+                        LightboxIconButton(LightboxIcons.Share, stringResource(R.string.action_share), { share(context, listOf(item.uri)) })
                     }
                 }
             }
-            
-            // File list
-            if (isImageOutput) {
-                // Grid layout for images
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(
-                        items = fileItems,
-                        key = { _, item -> item.uri.toString() }
-                    ) { _, item ->
-                        ImageOutputCard(
-                            item = item,
-                            onOpen = { scope.launch(Dispatchers.IO) { FileOpener.openImage(context, item.uri) } },
-                            onShare = { shareFile(context, item.uri) }
-                        )
-                    }
-                }
-            } else {
-                // List layout for PDFs
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(
-                        items = fileItems,
-                        key = { _, item -> item.uri.toString() }
-                    ) { _, item ->
-                        PdfOutputCard(
-                            item = item,
-                            onOpen = { scope.launch(Dispatchers.IO) { FileOpener.openPdf(context, item.uri) } },
-                            onShare = { shareFile(context, item.uri) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PdfOutputCard(
-    item: OutputFileItem,
-    onOpen: () -> Unit,
-    onShare: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+        } else LazyColumn(
+            Modifier.weight(1f).widthIn(max = 640.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Page number badge
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
+            items(items, key = { it.uri.toString() }) { item ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Lightbox.colors.surface)
+                        .clickable(onClickLabel = stringResource(R.string.action_open)) { open(item.uri) }.heightIn(min = 64.dp).padding(start = 18.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${item.index}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            // File info
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                Text(
-                    text = item.size,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            
-            // Action buttons
-            Row {
-                IconButton(onClick = onShare) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = stringResource(R.string.pdf_share),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                
-                IconButton(onClick = onOpen) {
-                    Icon(
-                        imageVector = Icons.Default.OpenInNew,
-                        contentDescription = stringResource(R.string.action_open),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImageOutputCard(
-    item: OutputFileItem,
-    onOpen: () -> Unit,
-    onShare: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-        ) {
-            // Image thumbnail placeholder
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Image,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    )
-                    
-                    // Index badge
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            text = "${item.index}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                    Icon(LightboxIcons.Document, null)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(item.size, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
                     }
-                }
-            }
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            // File name
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            
-            Text(
-                text = item.size,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                IconButton(onClick = onOpen) {
-                    Icon(
-                        imageVector = Icons.Default.OpenInNew,
-                        contentDescription = stringResource(R.string.action_open),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                
-                IconButton(onClick = onShare) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = stringResource(R.string.pdf_share),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    LightboxIconButton(LightboxIcons.Share, stringResource(R.string.action_share), { share(context, listOf(item.uri)) })
                 }
             }
         }
     }
 }
 
-/**
- * Share a single file.
- */
-private fun shareFile(context: android.content.Context, uri: Uri) {
-    try {
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = context.contentResolver.getType(uri) ?: "*/*"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(shareIntent, "Share file")
-        context.startActivity(chooser)
-    } catch (e: Exception) {
-        // Ignore share errors
-    }
-}
-
-/**
- * Share multiple files.
- */
-private fun shareMultipleFiles(context: android.content.Context, uris: List<Uri>) {
+private fun share(context: Context, uris: List<Uri>) {
     if (uris.isEmpty()) return
-    
+    val shared = uris.map { FileManager.shareable(context, it) }
+    val type = context.contentResolver.getType(shared.first()) ?: "*/*"
+    val intent = if (shared.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, shared.first())
+    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(shared))
+    intent.type = type
+    intent.clipData = android.content.ClipData.newRawUri(null, shared.first()).apply { shared.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
-        val shareIntent = if (uris.size == 1) {
-            Intent(Intent.ACTION_SEND).apply {
-                type = context.contentResolver.getType(uris[0]) ?: "*/*"
-                putExtra(Intent.EXTRA_STREAM, uris[0])
-            }
-        } else {
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "*/*"
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-            }
-        }
-        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        
-        val chooser = Intent.createChooser(shareIntent, "Share files")
-        context.startActivity(chooser)
+        context.startActivity(Intent.createChooser(intent, null))
     } catch (e: Exception) {
-        // Ignore share errors
+        android.widget.Toast.makeText(context, R.string.viewer_failed, android.widget.Toast.LENGTH_LONG).show()
     }
 }

@@ -1,3 +1,4 @@
+/* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
 import android.content.Context
@@ -130,6 +131,11 @@ class MergeViewModel : ViewModel() {
         }
     }
 
+    fun setOrder(items: List<MergeItem>) {
+        _selectedItems.value = items
+        updatePageItems(items)
+    }
+
     fun clearItems() {
         _selectedItems.value = emptyList()
         _pageItems.value = emptyList()
@@ -201,6 +207,7 @@ class MergeViewModel : ViewModel() {
             val width = 240
             val height = (width * (page.height.toFloat() / page.width.toFloat())).toInt().coerceIn(180, 360)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bitmap
         } catch (e: Exception) {

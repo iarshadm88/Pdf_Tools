@@ -488,29 +488,70 @@ class ScreenshotTest {
             Thread.sleep(1500)
             app.shoot("$theme-g-result", dialog = true)
         }
+    }
+
+    /** A form with all kinds of fields. */
+    private fun form(): Uri = File(context.filesDir, "Membership form.pdf").let { file ->
+        com.yourname.pdftoolkit.TestFiles.form(file)
+        Uri.fromFile(file)
+    }
+
+    @Test
+    fun tools() {
         val stored = runBlocking { OpenDocumentStore.import(context, pdf(), "Riverside survey.pdf")!!.uri }
-        if (theme == "light") for ((id, screen) in listOf(
+        val form = runBlocking { OpenDocumentStore.import(context, form(), "Membership form.pdf")!!.uri }
+        val themes = listOf(false, true)
+        for (dark in themes) for ((id, screen) in listOf(
             "split" to Screen.Split, "sign" to Screen.SignPdf, "watermark" to Screen.Watermark, "organize" to Screen.Organize,
             "reorder" to Screen.Reorder, "ocr" to Screen.Ocr, "lock" to Screen.Security, "crop" to Screen.CropPdf,
             "rotate" to Screen.Rotate, "extract" to Screen.Extract, "images" to Screen.PdfToImage, "numbers" to Screen.PageNumber,
-            "compress" to Screen.Compress, "unlock" to Screen.Unlock
+            "compress" to Screen.Compress, "unlock" to Screen.Unlock, "flatten" to Screen.Flatten, "invert" to Screen.InvertPdf, "repair" to Screen.Repair,
+            "details" to Screen.Metadata, "text" to Screen.ExtractText, "merge" to Screen.Merge, "form" to Screen.FillForms
         )) {
+            if (dark && id !in setOf("form", "merge", "reorder", "compress", "flatten")) continue
             ActivityScenario.launch(MainActivity::class.java).use { app ->
                 app.onActivity { activity ->
                     activity.setContent {
                         val navController = rememberNavController()
-                        PDFToolkitTheme {
+                        PDFToolkitTheme(darkTheme = dark) {
                             NavHost(navController, toolRoute(screen) + "?uri={uri}") { pdfToolScreens(navController) }
                         }
-                        LaunchedEffect(Unit) { navController.navigate(toolRoute(screen, stored)) }
+                        LaunchedEffect(Unit) { navController.navigate(toolRoute(screen, if (id == "form") form else stored)) }
                     }
                 }
                 // The previews run the tool first
                 Thread.sleep(2500)
                 compose.waitForIdle()
-                app.shoot("tool-$id")
+                Thread.sleep(700)
+                app.shoot("tool-$id" + if (dark) "-dark" else "")
+                if (id == "form") {
+                    compose.onNodeWithContentDescription("Full name").performClick()
+                    Thread.sleep(900)
+                    compose.waitForIdle()
+                    compose.onNodeWithContentDescription("Full name").performTextInput("Mohammed Arshadullah")
+                    Thread.sleep(1500)
+                    app.shoot("tool-form-typing" + if (dark) "-dark" else "")
+                }
             }
         }
+        for ((id, screen) in listOf<Pair<String, @androidx.compose.runtime.Composable () -> Unit>>(
+            "html" to { com.yourname.pdftoolkit.ui.screens.HtmlToPdfScreen({}) },
+            "word" to { com.yourname.pdftoolkit.ui.screens.DocToPdfScreen({}) },
+            "pictures" to { com.yourname.pdftoolkit.ui.screens.ImageToolsScreen("resize", {}, listOf(picture(0), picture(1))) },
+            "saved" to { com.yourname.pdftoolkit.ui.screens.MultiOutputResultScreen("PDF to Images", listOf(picture(0), picture(1), picture(2)), true) {} },
+            "empty" to { com.yourname.pdftoolkit.ui.screens.MergeScreen({}) }
+        )) ActivityScenario.launch(MainActivity::class.java).use { app ->
+            app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = false) { screen() } } }
+            Thread.sleep(1200)
+            app.shoot("tool-$id")
+        }
+    }
+
+    private fun picture(number: Int): Uri = File(context.filesDir, "photo $number.jpg").let { file ->
+        val bitmap = Bitmap.createBitmap(400, 300 + number * 120, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(listOf(0xFF8FB3A5, 0xFFC9A27E, 0xFF7E8FC9)[number].toInt())
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        Uri.fromFile(file)
     }
 
     /** Pages that were scanned before, as Google's scanner cannot run here. */

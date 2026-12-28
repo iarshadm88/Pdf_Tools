@@ -144,13 +144,14 @@ internal fun ViewerPagesPanel(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).widthIn(max = 520.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (changeBar != null) changeBar()
-                else if (selecting && pageCount > 1) Text(
-                    stringResource(R.string.viewer_drag_hint), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
-                    color = Lightbox.colors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+                changeBar?.invoke()
                 FloatingSurface(Modifier.fillMaxWidth(), RoundedCornerShape(30.dp)) {
-                    if (selecting) Row(Modifier.padding(6.dp)) {
+                    if (selecting) Column {
+                    if (pageCount > 1) Text(
+                        stringResource(R.string.viewer_drag_hint), Modifier.fillMaxWidth().padding(top = 12.dp, start = 16.dp, end = 16.dp),
+                        style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Row(Modifier.padding(6.dp)) {
                         val on = selection.isNotEmpty()
                         LabeledAction(LightboxIcons.RotateRight, stringResource(R.string.viewer_rotate), onRotateSelection, Modifier.weight(1f), on)
                         LabeledAction(LightboxIcons.Reorder, stringResource(R.string.viewer_move), onMove, Modifier.weight(1f), on && selection.size < pageCount)
@@ -160,6 +161,7 @@ internal fun ViewerPagesPanel(
                             on && selection.size < pageCount
                         )
                         LabeledAction(LightboxIcons.Share, stringResource(R.string.action_share), onShare, Modifier.weight(1f), on)
+                    }
                     } else Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) {
                         Text(
                             stringResource(R.string.viewer_rotate_page, page),

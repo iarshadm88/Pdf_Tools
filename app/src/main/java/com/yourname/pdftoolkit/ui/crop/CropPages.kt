@@ -22,7 +22,7 @@ import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The pages of a PDF that is being cropped: how large they are, how they look, and where their content is. */
+/** The pages of a PDF that a tool works on: how large they are, how they look, and where their content is. */
 class CropPages private constructor(
     val file: File, private val isCopy: Boolean, private val turned: Map<Int, Int>,
     /** The pages as they are shown, in points. */
@@ -69,6 +69,13 @@ class CropPages private constructor(
     } catch (e: Exception) {
         null
     }
+
+    private val small = object : android.util.LruCache<Int, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
+    }
+
+    /** [page] as a small picture, which is kept for a while. */
+    suspend fun thumbnail(page: Int): Bitmap? = small.get(page) ?: picture(page, 360)?.also { small.put(page, it) }
 
     /** What could be cut off [page] without touching anything on it. Null for an empty page. */
     suspend fun content(page: Int): CropMargins? {

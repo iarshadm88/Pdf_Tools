@@ -152,11 +152,14 @@ fun ToolSlider(
 }
 
 @Composable
-fun ToolSwitch(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+fun ToolSwitch(text: String, on: Boolean, note: String? = null, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 52.dp),
     verticalAlignment = Alignment.CenterVertically
 ) {
-    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+    Column(Modifier.weight(1f)) {
+        Text(text, style = MaterialTheme.typography.titleSmall)
+        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
+    }
     Switch(on, null, Modifier.padding(start = 12.dp))
 }
 

@@ -217,12 +217,7 @@ fun AppNavigation(
             }
 
             composable(Screen.DocToPdf.route) {
-                DocToPdfScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenPdfViewer = { uri, name ->
-                        navigateToPdfViewer(navController, uri, name)
-                    }
-                )
+                DocToPdfScreen(onNavigateBack = { navController.popBackStack() })
             }
 
             composable(

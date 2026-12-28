@@ -98,27 +98,6 @@ fun EmptyState(icon: ImageVector, title: String, subtitle: String, modifier: Mod
     }
 }
 
-/** A chosen file, with a way to take it out again. */
-@Composable
-fun FileItemCard(fileName: String, fileSize: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(Lightbox.colors.surface, RoundedCornerShape(22.dp))
-            .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                fileName, style = MaterialTheme.typography.titleSmall, color = Lightbox.colors.ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Text(fileSize, style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted)
-        }
-        LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_remove), onRemove)
-    }
-}
-
 /** Material's dialog on our own surface, for screens that build their dialogs from parts. It shows no icon. */
 @Composable
 fun SurfaceDialog(
