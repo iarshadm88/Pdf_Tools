@@ -339,8 +339,9 @@ class LineEditorTest {
     @Test
     fun `two cells changed at once each keep their place`() {
         val before = table()
-        val row = lines(before).first { "Basic" in it.text }
-        val after = lines(rewrite(before, lines(before).indexOf(row), 1, row.text.replace("41025.00", "1410250.00").replace("Pension Fund", "Fund for all"))).first { "Basic" in it.text }
+        val all = lines(before)
+        val row = all.first { "Basic" in it.text }
+        val after = lines(rewrite(before, all.indexOf(row), 1, row.text.replace("41025.00", "1410250.00").replace("Pension Fund", "Fund for all"))).first { "Basic" in it.text }
         fun bars(line: EditableLine) = line.stretches.filter { line.isBar(it.first) }.map { line.from(it.first) }
         assertEquals(3, bars(after).size)
         bars(row).zip(bars(after)).forEach { (a, b) -> assertEquals(a, b, 0.1f) }

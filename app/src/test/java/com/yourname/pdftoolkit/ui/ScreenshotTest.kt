@@ -370,15 +370,17 @@ class ScreenshotTest {
                 if (from[0] == '4') {
                     compose.onNodeWithText(context.getString(R.string.viewer_font_add)).assertExists()
                     app.shoot("$theme-n1-cell-typing")
+                }
+                }
+                tap(R.string.action_done)
+                waitForCell(to)
+                if (from[0] == '4') {
                     // As if a font file had been chosen.
                     val file = File(context.cacheDir, "chosen.ttf")
                     context.assets.open("text_faces/FolixMono-Bold.ttf").use { input -> file.outputStream().use { input.copyTo(it) } }
                     kotlinx.coroutines.runBlocking {
                         com.yourname.pdftoolkit.ui.viewer.OwnFonts.keep(context, "Courier-Bold", com.yourname.pdftoolkit.ui.viewer.FontFile.read(file), true)
                     }
-                }
-                tap(R.string.action_done)
-                waitForCell(to)
             }
             Thread.sleep(1500)
             app.shoot("$theme-n2-cell-done")
