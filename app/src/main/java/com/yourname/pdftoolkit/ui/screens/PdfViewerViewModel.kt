@@ -495,13 +495,7 @@ open class PdfViewerViewModel : ViewModel() {
                     } catch (e: Exception) {
                         false
                     }
-                    _pageShapes.value = doc.pages.map { page ->
-                        try {
-                            PageGeometry.of(page).let { it.width / it.height }.takeIf { it.isFinite() && it > 0f }
-                        } catch (e: Exception) {
-                            null
-                        } ?: (1f / 1.414f)
-                    }
+                    _pageShapes.value = shapesOf(doc)
                     val existing = readNotes(doc, pageCount)
                     originalNotes = existing
                     _textNotes.value = existing
@@ -570,6 +564,14 @@ open class PdfViewerViewModel : ViewModel() {
     }?.also { pageSizes[pageIndex] = it }
 
     /** Sizes already asked for, so that moving something never waits for a page being drawn. */
+    private fun shapesOf(doc: PDDocument): List<Float> = doc.pages.map { page ->
+        try {
+            PageGeometry.of(page).let { it.width / it.height }.takeIf { it.isFinite() && it > 0f }
+        } catch (e: Exception) {
+            null
+        } ?: (1f / 1.414f)
+    }
+
     private val pageSizes = java.util.concurrent.ConcurrentHashMap<Int, androidx.compose.ui.geometry.Size>()
 
     private suspend fun knownPageSize(pageIndex: Int) = pageSizes[pageIndex] ?: pageSize(pageIndex)
@@ -653,7 +655,7 @@ open class PdfViewerViewModel : ViewModel() {
         val notes = (edits.notes.keys + originalNotes.keys)
             .filter { it in changed || edits.notes[it].orEmpty() != originalNotes[it].orEmpty() }
             .associateWith { edits.notes[it].orEmpty() }
-        PdfEditWriter(context.applicationContext).write(base, edits.copy(notes = notes), target, onProgress)
+        PdfEditWriter(context.applicationContext).write(base, edits.copy(notes = notes), target, onProgress = onProgress)
         writtenVersion = target to edits
         return target
     }
@@ -866,6 +868,35 @@ open class PdfViewerViewModel : ViewModel() {
         syncUndoRedoFlags()
     }
 
+    /** The PDF as it is now, but without what was only drawn or placed on it, and with [turns] still to be made. */
+    fun currentFile(): File? = _rewritten.value ?: unlockedFile ?: stored?.file
+    val turns: Map<Int, Int> get() = _rotations.value
+
+    /** False if something lies on the pages that would not move along when they are cropped. */
+    fun canCropHere(): Boolean = currentEdits().let {
+        it.strokes.isEmpty() && it.texts.isEmpty() && it.images.isEmpty() && it.redactions.isEmpty() && it.notes.values.all { notes -> notes.isEmpty() }
+    }
+
+    /** Makes another version of the PDF that looks different on all pages, and shows it. Undo brings back the one before. */
+    suspend fun remake(context: Context, work: suspend (source: File, target: File) -> Unit) {
+        val stored = checkNotNull(stored) { "No document" }
+        val before = _rewritten.value
+        val source = checkNotNull(currentFile())
+        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
+        linesFolder = target.parentFile?.parentFile
+        try {
+            work(source, target)
+        } catch (e: Throwable) {
+            target.parentFile?.deleteRecursively()
+            throw e
+        }
+        clearSearch()
+        showVersion(target, 0, everywhere = true)
+        undoStack.add(EditHistoryEntry.Line(0, before, target, everywhere = true))
+        redoStack.clear()
+        syncUndoRedoFlags()
+    }
+
     private fun goTo(version: File?, page: Int, everywhere: Boolean) {
         // At once, so that saving and further changes start from the right one.
         _rewritten.value = version
@@ -913,6 +944,12 @@ open class PdfViewerViewModel : ViewModel() {
                     extractedTextCache.remove(it)
                     bitmapCache.remove(it)
                     synchronized(thumbnails) { thumbnails.remove(it) }
+                }
+                if (everywhere) {
+                    // Cropped pages have another size, and their links are elsewhere.
+                    pageLinksCache.clear()
+                    pageSizes.clear()
+                    _pageShapes.value = shapesOf(new)
                 }
                 _pageVersions.update { versions -> versions + changed.associateWith { (versions[it] ?: 0) + 1 } }
             }

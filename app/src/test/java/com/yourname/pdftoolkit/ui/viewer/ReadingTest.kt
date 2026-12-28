@@ -1,9 +1,6 @@
 package com.yourname.pdftoolkit.ui.viewer
 
 import com.yourname.pdftoolkit.data.FileSort
-import com.yourname.pdftoolkit.domain.operations.PdfCropper
-import com.yourname.pdftoolkit.ui.components.CropMargins
-import com.yourname.pdftoolkit.ui.components.CropMargins.Side
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,26 +51,5 @@ class ReadingTest {
         assertEquals("acb", FileSort.SIZE.of(files, { it.first }, { it.second }, { 0 }).joinToString("") { it.first })
         assertEquals("abc", FileSort.NAME.of(files, { it.first }, { it.second }, { 0 }).joinToString("") { it.first })
         assertEquals("bac", FileSort.DATE.of(files, { it.first }, { it.second }, { 0 }).joinToString("") { it.first })
-    }
-
-    @Test
-    fun `the crop frame moves whole and stops at the edge`() {
-        val start = CropMargins(0.1f, 0.1f, 0.2f, 0.1f)
-        val moved = start.dragged(Side.entries.toSet(), 0.5f, 0f)
-        assertEquals(0.3f, moved.left, 0.001f)
-        assertEquals(0f, moved.right, 0.001f)
-        assertEquals(0.4f, start.dragged(setOf(Side.LEFT), 0.9f, 0f).left, 0.001f)
-        assertEquals(0.2f, start.dragged(setOf(Side.LEFT), 0.9f, 0f).right, 0.001f)
-        assertEquals(0.15f, start.dragged(setOf(Side.BOTTOM), 0f, -0.05f).bottom, 0.001f)
-    }
-
-    @Test
-    fun `a turned page is cropped on the side that is seen`() {
-        val shown = listOf(1f, 2f, 3f, 4f)
-        assertEquals(shown, PdfCropper.sidesOnPage(shown, 0))
-        // Turned clockwise, the left of the page is on top
-        assertEquals(listOf(2f, 3f, 4f, 1f), PdfCropper.sidesOnPage(shown, 90))
-        assertEquals(listOf(3f, 4f, 1f, 2f), PdfCropper.sidesOnPage(shown, 180))
-        assertEquals(listOf(4f, 1f, 2f, 3f), PdfCropper.sidesOnPage(shown, -90))
     }
 }

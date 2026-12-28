@@ -122,7 +122,7 @@ fun ToolPreview(
 
 /** A page on paper, as large as it fits. */
 @Composable
-private fun PageSheet(bitmap: Bitmap, description: String, over: @Composable BoxScope.() -> Unit = {}) = BoxWithConstraints(
+internal fun PageSheet(bitmap: Bitmap, description: String, over: @Composable BoxScope.() -> Unit = {}) = BoxWithConstraints(
     Modifier.fillMaxSize(), Alignment.Center
 ) {
     val shape = (bitmap.width.toFloat() / bitmap.height).takeIf { it.isFinite() && it > 0f } ?: 1f
@@ -135,76 +135,114 @@ private fun PageSheet(bitmap: Bitmap, description: String, over: @Composable Box
 
 /** How much is cut off each side, as a part of the page the way it is shown. */
 data class CropMargins(val left: Float = 0.05f, val top: Float = 0.05f, val right: Float = 0.05f, val bottom: Float = 0.05f) {
-    fun limited() = CropMargins(
-        left.coerceIn(0f, MOST), top.coerceIn(0f, MOST), right.coerceIn(0f, MOST), bottom.coerceIn(0f, MOST)
-    )
+    private val width get() = 1f - left - right
+    private val height get() = 1f - top - bottom
+    val isNothing get() = maxOf(left, top, right, bottom) < 0.001f
+
+    /** The same within the page, with something left of it. */
+    fun limited(): CropMargins {
+        val left = left.coerceIn(0f, 1f - LEAST)
+        val top = top.coerceIn(0f, 1f - LEAST)
+        return CropMargins(left, top, right.coerceIn(0f, 1f - LEAST - left), bottom.coerceIn(0f, 1f - LEAST - top))
+    }
 
     /** Drags the sides that are held by a part of the page. Both sides of a direction held means moving the frame. */
     fun dragged(held: Set<Side>, x: Float, y: Float): CropMargins {
-        val dx = if (Side.LEFT in held && Side.RIGHT in held) x.coerceIn(maxOf(-left, right - MOST), minOf(right, MOST - left)) else x
-        val dy = if (Side.TOP in held && Side.BOTTOM in held) y.coerceIn(maxOf(-top, bottom - MOST), minOf(bottom, MOST - top)) else y
+        val dx = if (Side.LEFT in held && Side.RIGHT in held) x.coerceIn(-left, right) else x
+        val dy = if (Side.TOP in held && Side.BOTTOM in held) y.coerceIn(-top, bottom) else y
         return CropMargins(
-            if (Side.LEFT in held) left + dx else left, if (Side.TOP in held) top + dy else top,
-            if (Side.RIGHT in held) right - dx else right, if (Side.BOTTOM in held) bottom - dy else bottom
-        ).limited()
+            if (Side.LEFT in held) (left + dx).coerceIn(0f, 1f - right - LEAST) else left,
+            if (Side.TOP in held) (top + dy).coerceIn(0f, 1f - bottom - LEAST) else top,
+            if (Side.RIGHT in held) (right - dx).coerceIn(0f, 1f - left - LEAST) else right,
+            if (Side.BOTTOM in held) (bottom - dy).coerceIn(0f, 1f - top - LEAST) else bottom
+        )
     }
+
+    /** After a drag: as wide as [ratio] times its height again. The sides that were not held stay where they are. */
+    fun locked(held: Set<Side>, ratio: Float): CropMargins {
+        val sideways = (Side.LEFT in held) != (Side.RIGHT in held)
+        val upwards = (Side.TOP in held) != (Side.BOTTOM in held)
+        if (!sideways && !upwards) return this
+        var wide = if (sideways) width else height * ratio
+        val roomX = if (!sideways) 2 * minOf(left + width / 2, right + width / 2) else if (Side.LEFT in held) 1f - right else 1f - left
+        val roomY = if (!upwards) 2 * minOf(top + height / 2, bottom + height / 2) else if (Side.TOP in held) 1f - bottom else 1f - top
+        wide = minOf(wide, roomX, roomY * ratio)
+        val high = wide / ratio
+        val x = if (!sideways) left + (width - wide) / 2 else if (Side.LEFT in held) 1f - right - wide else left
+        val y = if (!upwards) top + (height - high) / 2 else if (Side.TOP in held) 1f - bottom - high else top
+        return CropMargins(x, y, 1f - x - wide, 1f - y - high).tidy()
+    }
+
+    /** The largest frame of this [ratio] inside, around the same middle. */
+    fun within(ratio: Float): CropMargins =
+        if (kotlin.math.abs(width - height * ratio) < 0.001f) this else minOf(width, height * ratio).let { sized(it, it / ratio) }
+
+    /** The smallest frame of this [ratio] that has all of this one inside, if the page is large enough. */
+    fun around(ratio: Float): CropMargins = minOf(maxOf(width, height * ratio), 1f, ratio).let { sized(it, it / ratio) }
+
+    /** A frame of a certain size around the same middle, or as near to it as the page allows. */
+    fun sized(wide: Float, high: Float): CropMargins {
+        val x = (left + (width - wide) / 2).coerceIn(0f, maxOf(0f, 1f - wide))
+        val y = (top + (height - high) / 2).coerceIn(0f, maxOf(0f, 1f - high))
+        return CropMargins(x, y, 1f - x - wide, 1f - y - high).tidy()
+    }
+
+    /** Without the traces of rounding below zero. */
+    private fun tidy() = CropMargins(maxOf(0f, left), maxOf(0f, top), maxOf(0f, right), maxOf(0f, bottom))
 
     enum class Side { LEFT, TOP, RIGHT, BOTTOM }
 
     companion object {
-        const val MOST = 0.4f
+        /** This much of the page is left at least. */
+        const val LEAST = 0.05f
     }
 }
 
-/** The page with a frame around what stays. The frame, its sides and its corners can be dragged. */
+/** A page with a frame around what stays. The frame, its sides and its corners can be dragged. */
 @Composable
-fun CropPreview(source: Uri, margins: CropMargins, onMargins: (CropMargins) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(null, source) { value = PagePreviews.load(context, source)?.bitmap }
-    val current by rememberUpdatedState(margins)
-    val change by rememberUpdatedState(onMargins)
-    Box(modifier, Alignment.Center) {
-        val page = bitmap
-        if (page == null) CircularProgressIndicator(Modifier.size(28.dp), color = Lightbox.colors.accentLine, strokeWidth = 2.dp)
-        else PageSheet(page, stringResource(R.string.tool_preview, 1)) {
-            val line = Lightbox.colors.accent
-            Canvas(
-                Modifier.matchParentSize().pointerInput(Unit) {
-                    var held = emptySet<CropMargins.Side>()
-                    detectDragGestures(
-                        onDragStart = { at ->
-                            val reach = 32.dp.toPx()
-                            val left = current.left * size.width
-                            val right = (1f - current.right) * size.width
-                            val top = current.top * size.height
-                            val bottom = (1f - current.bottom) * size.height
-                            val near = buildSet {
-                                val toLeft = kotlin.math.abs(at.x - left)
-                                val toRight = kotlin.math.abs(at.x - right)
-                                val toTop = kotlin.math.abs(at.y - top)
-                                val toBottom = kotlin.math.abs(at.y - bottom)
-                                if (minOf(toLeft, toRight) < reach) add(if (toLeft < toRight) CropMargins.Side.LEFT else CropMargins.Side.RIGHT)
-                                if (minOf(toTop, toBottom) < reach) add(if (toTop < toBottom) CropMargins.Side.TOP else CropMargins.Side.BOTTOM)
-                            }
-                            held = near.ifEmpty { CropMargins.Side.entries.toSet() }
-                        },
-                        onDrag = { event, by ->
-                            event.consume()
-                            change(current.dragged(held, by.x / size.width, by.y / size.height))
+fun CropFrame(page: Bitmap, description: String, margins: CropMargins, isCropped: Boolean, onDrag: (held: Set<CropMargins.Side>, x: Float, y: Float) -> Unit) =
+    PageSheet(page, description) {
+        val current by rememberUpdatedState(margins)
+        val drag by rememberUpdatedState(onDrag)
+        val line = Lightbox.colors.accent
+        Canvas(
+            Modifier.matchParentSize().pointerInput(Unit) {
+                var held = emptySet<CropMargins.Side>()
+                detectDragGestures(
+                    onDragStart = { at ->
+                        val left = current.left * size.width
+                        val right = (1f - current.right) * size.width
+                        val top = current.top * size.height
+                        val bottom = (1f - current.bottom) * size.height
+                        // In a small frame there has to be a middle left to move it by.
+                        val reachX = minOf(32.dp.toPx(), maxOf(12.dp.toPx(), (right - left) / 3f))
+                        val reachY = minOf(32.dp.toPx(), maxOf(12.dp.toPx(), (bottom - top) / 3f))
+                        val near = buildSet {
+                            val toLeft = kotlin.math.abs(at.x - left)
+                            val toRight = kotlin.math.abs(at.x - right)
+                            val toTop = kotlin.math.abs(at.y - top)
+                            val toBottom = kotlin.math.abs(at.y - bottom)
+                            if (minOf(toLeft, toRight) < reachX) add(if (toLeft < toRight) CropMargins.Side.LEFT else CropMargins.Side.RIGHT)
+                            if (minOf(toTop, toBottom) < reachY) add(if (toTop < toBottom) CropMargins.Side.TOP else CropMargins.Side.BOTTOM)
                         }
-                    )
-                }
-            ) {
-                val from = Offset(margins.left * size.width, margins.top * size.height)
-                val to = Offset((1f - margins.right) * size.width, (1f - margins.bottom) * size.height)
-                val shade = Color.Black.copy(alpha = 0.5f)
-                drawRect(shade, Offset.Zero, Size(size.width, from.y))
-                drawRect(shade, Offset(0f, to.y), Size(size.width, size.height - to.y))
-                drawRect(shade, Offset(0f, from.y), Size(from.x, to.y - from.y))
-                drawRect(shade, Offset(to.x, from.y), Size(size.width - to.x, to.y - from.y))
-                drawRect(line, from, Size(to.x - from.x, to.y - from.y), style = Stroke(2.dp.toPx()))
-                for (x in listOf(from.x, to.x)) for (y in listOf(from.y, to.y)) drawCircle(line, 7.dp.toPx(), Offset(x, y))
+                        held = near.ifEmpty { CropMargins.Side.entries.toSet() }
+                    },
+                    onDrag = { event, by ->
+                        event.consume()
+                        drag(held, by.x / size.width, by.y / size.height)
+                    }
+                )
             }
+        ) {
+            val from = Offset(margins.left * size.width, margins.top * size.height)
+            val to = Offset((1f - margins.right) * size.width, (1f - margins.bottom) * size.height)
+            val shade = Color.Black.copy(alpha = if (isCropped) 0.5f else 0.12f)
+            drawRect(shade, Offset.Zero, Size(size.width, from.y))
+            drawRect(shade, Offset(0f, to.y), Size(size.width, size.height - to.y))
+            drawRect(shade, Offset(0f, from.y), Size(from.x, to.y - from.y))
+            drawRect(shade, Offset(to.x, from.y), Size(size.width - to.x, to.y - from.y))
+            val paint = if (isCropped) line else line.copy(alpha = 0.4f)
+            drawRect(paint, from, Size(to.x - from.x, to.y - from.y), style = Stroke(2.dp.toPx()))
+            for (x in listOf(from.x, to.x)) for (y in listOf(from.y, to.y)) drawCircle(paint, 7.dp.toPx(), Offset(x, y))
         }
     }
-}

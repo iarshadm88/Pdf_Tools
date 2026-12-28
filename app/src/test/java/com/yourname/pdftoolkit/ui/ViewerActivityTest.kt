@@ -420,6 +420,36 @@ class ViewerActivityTest {
         }
     }
 
+    @Test
+    fun `cropping happens in the viewer, on the page that is open, and can be undone`() {
+        val file = pdf("Report.pdf", pages = 3)
+        val original = file.path?.let { File(it).readBytes() }
+        open(file).use {
+            waitForPicture(1)
+            fun shape() = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, 1), useUnmergedTree = true)
+                .fetchSemanticsNodes().first().size.let { size -> size.width.toFloat() / size.height }
+            val before = shape()
+            compose.onNodeWithText(context.getString(R.string.nav_tab_tools)).performClick()
+            waitFor(context.getString(R.string.tool_crop_pdf))
+            compose.onAllNodesWithText(context.getString(R.string.tool_crop_pdf)).onFirst().performScrollTo().performClick()
+            waitFor(context.getString(R.string.crop_here))
+            // Back only closes the frame.
+            it.back()
+            waitFor(context.getString(R.string.viewer_annotate))
+            compose.onNodeWithText(context.getString(R.string.nav_tab_tools)).performClick()
+            waitFor(context.getString(R.string.tool_crop_pdf))
+            compose.onAllNodesWithText(context.getString(R.string.tool_crop_pdf)).onFirst().performScrollTo().performClick()
+            waitFor(context.getString(R.string.crop_here))
+            compose.onNodeWithText(context.getString(R.string.crop_shape_square)).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.crop_here)).performClick()
+            waitFor(context.getString(R.string.crop_result, 3))
+            compose.waitUntil(20_000) { compose.waitForIdle(); kotlin.math.abs(shape() - 1f) < 0.03f }
+            compose.onNodeWithText(context.getString(R.string.pdf_undo)).performClick()
+            compose.waitUntil(20_000) { compose.waitForIdle(); kotlin.math.abs(shape() - before) < 0.03f }
+            assertArrayEquals(original, file.path?.let { path -> File(path).readBytes() })
+        }
+    }
+
     /** Where the stamp is, how wide it is on screen, and whether it is selected. */
     private fun stamp() = compose.onNodeWithContentDescription("APPROVED", useUnmergedTree = true)
 

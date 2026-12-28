@@ -47,6 +47,10 @@ import com.yourname.pdftoolkit.data.SafUriManager
 import com.yourname.pdftoolkit.data.StoredDocument
 import com.yourname.pdftoolkit.ui.design.*
 import com.yourname.pdftoolkit.ui.theme.Lightbox
+import com.yourname.pdftoolkit.ui.crop.CropPages
+import com.yourname.pdftoolkit.ui.crop.CropPane
+import com.yourname.pdftoolkit.ui.crop.CropState
+import com.yourname.pdftoolkit.ui.crop.CropWriter
 import com.yourname.pdftoolkit.ui.viewer.*
 import com.yourname.pdftoolkit.util.PrintUtils
 import com.yourname.pdftoolkit.util.safeLaunch
@@ -65,7 +69,7 @@ enum class PdfReadingMode(val titleRes: Int) {
     DUAL(R.string.viewer_mode_double)
 }
 
-private enum class Panel { NONE, PAGES, SHARE, TOOLS, CHAPTERS }
+private enum class Panel { NONE, PAGES, SHARE, TOOLS, CHAPTERS, CROP }
 
 private sealed interface Dialog {
     object GoToPage : Dialog
@@ -140,6 +144,9 @@ fun PdfViewerScreen(
     var selection by remember { mutableStateOf(emptySet<Int>()) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     var lastTurn by remember { mutableStateOf<Turn?>(null) }
+    // What cropping did, while it is the last thing that was done.
+    var lastCrop by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(toolState, lastTurn, saveState) { if (toolState !is PdfTool.None || lastTurn != null || saveState is SaveState.Success) lastCrop = null }
     var busy by remember { mutableStateOf<Int?>(null) }
     var busyProgress by remember { mutableStateOf<Float?>(null) }
     var leaveAfterSaving by remember { mutableStateOf(false) }
@@ -401,6 +408,11 @@ fun PdfViewerScreen(
         ViewerTools.remember(context, tool.id)
         if (tool.id == "edit_text") {
             editText()
+            return
+        }
+        if (tool.id == "crop_pdf" && viewModel.canCropHere()) {
+            // Right here, on the page that is being read.
+            afterWarnings(changes = true, drops = false) { panel = Panel.CROP }
             return
         }
         if (tool.id == "unlock") {
@@ -806,7 +818,13 @@ fun PdfViewerScreen(
                         canUndo, canRedo, viewModel::undoAnnotation, viewModel::redoAnnotation
                     )
                 } else if (readingAloud) ReadAloudBar(reader, page, pageCount) { reader.stop() }
-                else ViewerBottomBar(
+                else {
+                val cropped = lastCrop
+                if (cropped != null) ChangeBar(
+                    cropped, onUndo = { lastCrop = null; viewModel.undoAnnotation() }, onSave = { saveCopy() },
+                    Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
+                )
+                ViewerBottomBar(
                     page, pageCount, pageVersions, viewModel::loadThumbnail,
                     onPage = { jumpTo(it + 1) },
                     onPages = { selecting = false; selection = emptySet(); panel = Panel.PAGES },
@@ -814,6 +832,7 @@ fun PdfViewerScreen(
                     onShare = { selecting = false; selection = emptySet(); panel = Panel.SHARE },
                     onTools = { panel = Panel.TOOLS }
                 )
+                }
             }
         }
 
@@ -854,6 +873,15 @@ fun PdfViewerScreen(
                 viewModel::loadThumbnail, onDismiss = ::back, onShareFile = ::shareFile, onSharePages = ::sharePages
             )
             ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, bookmarks, ::toggleBookmark, { panel = Panel.NONE; jumpTo(it) }, ::back)
+            if (panel == Panel.CROP) CropHere(
+                page - 1, viewModel, onBack = ::back, onFailed = ::failed,
+                onDone = { text ->
+                    panel = Panel.NONE
+                    lastTurn = null
+                    zoom.reset()
+                    lastCrop = text
+                }
+            )
             ViewerToolsSheet(panel == Panel.TOOLS, title, onDismiss = ::back) { tool ->
                 panel = Panel.NONE
                 openTool(tool)
@@ -1053,5 +1081,69 @@ fun ViewerMessage(
         Spacer(Modifier.height(8.dp))
         MainButton(button, onButton, Modifier.widthIn(max = 420.dp))
         if (otherButton != null) QuietButton(otherButton, onOther, Modifier.widthIn(max = 420.dp).fillMaxWidth())
+    }
+}
+
+/** Cropping without leaving the viewer. The result is shown at once, and can be undone until it is saved. */
+@Composable
+private fun CropHere(page: Int, viewModel: PdfViewerViewModel, onBack: () -> Unit, onFailed: (Throwable) -> Unit, onDone: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pages by remember { mutableStateOf<CropPages?>(null) }
+    var state by remember { mutableStateOf<CropState?>(null) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    val turns = remember { viewModel.turns }
+    LaunchedEffect(Unit) {
+        var opened: CropPages? = null
+        try {
+            opened = CropPages.open(checkNotNull(viewModel.currentFile()), turns)
+            state = CropState(opened.sizes, page)
+            pages = opened
+            kotlinx.coroutines.awaitCancellation()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            onFailed(e)
+            onBack()
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable) { opened?.close() }
+        }
+    }
+    fun remake(done: String, work: suspend (java.io.File, java.io.File) -> Unit) {
+        if (progress != null) return
+        progress = 0f
+        scope.launch {
+            try {
+                viewModel.remake(context, work)
+                onDone(done)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                onFailed(e)
+            } finally {
+                progress = null
+            }
+        }
+    }
+    BackHandler(enabled = progress != null) { /* It is nearly done. */ }
+    // Nothing behind it may be touched.
+    Box(Modifier.fillMaxSize().background(Lightbox.colors.ground).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) {
+        val nowPages = pages
+        val nowState = state
+        if (nowPages == null || nowState == null) CircularProgressIndicator(color = Lightbox.colors.accentLine)
+        else CropPane(
+            nowState, nowPages, { if (progress == null) onBack() },
+            onUncover = { remake(context.getString(R.string.crop_uncovered)) { source, target -> CropWriter.uncover(source, target) } }
+        ) {
+            val now = progress
+            if (now != null) com.yourname.pdftoolkit.ui.components.OperationProgress(now, stringResource(R.string.crop_working))
+            else MainButton(stringResource(R.string.crop_here), {
+                val frames = nowState.result().orEmpty()
+                val forGood = nowState.forGood
+                if (frames.isNotEmpty()) remake(context.getString(R.string.crop_result, frames.size)) { source, target ->
+                    CropWriter(context).crop(source, target, frames, forGood, turns) { progress = it }
+                }
+            }, enabled = !nowState.result().isNullOrEmpty())
+        }
     }
 }

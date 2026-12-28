@@ -39,6 +39,7 @@ fun ToolPage(
     title: String,
     onBack: () -> Unit,
     preview: (@Composable (Modifier) -> Unit)? = null,
+    previewHeight: androidx.compose.ui.unit.Dp = 260.dp,
     bottom: @Composable ColumnScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) = CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink) {
@@ -48,7 +49,7 @@ fun ToolPage(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ToolTopBar(title, onBack)
-        if (preview != null && pinned) preview(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 16.dp, vertical = 8.dp))
+        if (preview != null && pinned) preview(Modifier.fillMaxWidth().height(previewHeight).padding(horizontal = 16.dp, vertical = 8.dp))
         Column(
             Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),

@@ -316,6 +316,29 @@ class ScreenshotTest {
             }
         }
         context.getSharedPreferences("pdf_viewer_prefs", android.content.Context.MODE_PRIVATE).edit().remove("page_tint").commit()
+        ActivityScenario.launch<ViewerActivity>(
+            Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java).setDataAndType(pdf(), "application/pdf")
+        ).use { app ->
+            waitFor(R.string.viewer_annotate)
+            tap(R.string.nav_tab_tools)
+            waitFor(R.string.tool_crop_pdf)
+            compose.onAllNodesWithText(context.getString(R.string.tool_crop_pdf)).onFirst().performScrollTo().performClick()
+            waitFor(R.string.crop_fit)
+            Thread.sleep(2500)
+            tap(R.string.crop_fit)
+            waitFor(R.string.crop_fit)
+            Thread.sleep(1500)
+            compose.waitForIdle()
+            app.shoot("$theme-o0-crop")
+            compose.onNodeWithText(context.getString(R.string.crop_share_sides)).performScrollTo().performClick()
+            app.shoot("$theme-o1-crop-pages")
+            compose.onNodeWithText(context.getString(R.string.crop_for_good)).performScrollTo()
+            app.shoot("$theme-o2-crop-more")
+            tap(R.string.crop_here)
+            compose.waitUntil(30_000) { compose.waitForIdle(); compose.onAllNodesWithText(context.getString(R.string.crop_result, 12)).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(2500)
+            app.shoot("$theme-o3-cropped")
+        }
         // A table made with spaces: changing one amount must leave every column where it is.
         val slip = File(context.filesDir, "Pay slip.pdf").also { file ->
             PDDocument().use { document ->

@@ -61,7 +61,11 @@ class PdfEditWriter(
     private val context: Context,
     private val renderPage: ((File, Int, Float) -> Bitmap)? = null
 ) {
-    suspend fun write(source: File, edits: PdfEdits, target: File, onProgress: (Float) -> Unit = {}) =
+    suspend fun write(
+        source: File, edits: PdfEdits, target: File,
+        /** Pages of which nothing but what is seen may stay, also without a redaction. */ rebuild: Set<Int> = emptySet(),
+        onProgress: (Float) -> Unit = {}
+    ) =
         withContext(Dispatchers.IO) {
             val partial = File(target.parentFile, "${target.name}.part")
             try {
@@ -70,7 +74,7 @@ class PdfEditWriter(
                     edits.rotations.forEach { (index, degrees) ->
                         document.getPage(index).let { it.rotation = QuarterTurn.normalize(it.rotation + degrees) }
                     }
-                    val redacted = edits.redactions.map { it.pageIndex }.toSortedSet()
+                    val redacted = (edits.redactions.map { it.pageIndex } + rebuild).toSortedSet()
                     if (redacted.isNotEmpty()) forgetHiddenCopies(document, redacted)
                     val count = document.numberOfPages
                     for (index in 0 until count) {
@@ -236,7 +240,9 @@ class PdfEditWriter(
         val geometry = PageGeometry.of(page)
         val boxes = edits.redactions.filter { it.pageIndex == index }
         val words = readableChars(document, index, geometry).filter { char ->
-            boxes.none { it.grown().intersects(char.box) }
+            // What lies beyond the edge of the page is not seen either.
+            (char.box.left + char.box.right) / 2f in 0f..1f && (char.box.top + char.box.bottom) / 2f in 0f..1f &&
+                boxes.none { it.grown().intersects(char.box) }
         }
 
         val scale = minOf(REDACTED_SCALE, MAX_PICTURE_PX / maxOf(geometry.width, geometry.height))
@@ -381,7 +387,7 @@ class PdfEditWriter(
         form.fields = form.fields.filterNot { touches(it) }
     }
 
-    private fun render(source: File, index: Int, scale: Float): Bitmap {
+    internal fun render(source: File, index: Int, scale: Float): Bitmap {
         renderPage?.let { return it(source, index, scale) }
         ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             PdfRenderer(descriptor).use { renderer ->

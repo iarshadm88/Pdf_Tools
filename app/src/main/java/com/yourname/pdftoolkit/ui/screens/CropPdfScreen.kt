@@ -1,66 +1,56 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
-import com.yourname.pdftoolkit.ui.components.EmptyState
-import com.yourname.pdftoolkit.ui.components.ToolNote
-import com.yourname.pdftoolkit.ui.components.ToolSlider
-import com.yourname.pdftoolkit.ui.components.ToolCard
-import com.yourname.pdftoolkit.ui.components.ToolFile
-import com.yourname.pdftoolkit.ui.components.CropMargins
-import com.yourname.pdftoolkit.ui.components.CropPreview
-import com.yourname.pdftoolkit.ui.components.ToolPage
-import com.yourname.pdftoolkit.ui.design.LightboxIcons
-import com.yourname.pdftoolkit.ui.design.MainButton
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.yourname.pdftoolkit.R
-import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.data.FileManager
 import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OperationType
 import com.yourname.pdftoolkit.data.PdfFileInfo
-import com.yourname.pdftoolkit.domain.operations.PdfCropper
-import com.yourname.pdftoolkit.ui.components.ActionButton
+import com.yourname.pdftoolkit.ui.components.EmptyState
 import com.yourname.pdftoolkit.ui.components.OperationProgress
 import com.yourname.pdftoolkit.ui.components.ResultDialog
 import com.yourname.pdftoolkit.ui.components.SaveLocationSelector
-import com.yourname.pdftoolkit.ui.components.ToolTopBar
-import com.yourname.pdftoolkit.util.FileOpener
+import com.yourname.pdftoolkit.ui.components.ToolFile
+import com.yourname.pdftoolkit.ui.components.ToolNote
+import com.yourname.pdftoolkit.ui.components.ToolPage
+import com.yourname.pdftoolkit.ui.crop.CropPages
+import com.yourname.pdftoolkit.ui.crop.CropPane
+import com.yourname.pdftoolkit.ui.crop.CropState
+import com.yourname.pdftoolkit.ui.crop.CropWriter
+import com.yourname.pdftoolkit.ui.design.LightboxIcons
+import com.yourname.pdftoolkit.ui.design.MainButton
+import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.util.OutputFolderManager
 import com.yourname.pdftoolkit.util.safeLaunch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Crops a PDF into a new file. The viewer crops on its own pages instead, see CropPane. */
 @Composable
 fun CropPdfScreen(
     onNavigateBack: () -> Unit,
-    initialUri: android.net.Uri? = null
+    initialUri: Uri? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var selectedFile by remember { mutableStateOf<PdfFileInfo?>(null) }
-    var margins by remember { mutableStateOf(CropMargins()) }
+    var pages by remember { mutableStateOf<CropPages?>(null) }
+    var state by remember { mutableStateOf<CropState?>(null) }
+    var problem by remember { mutableStateOf<Int?>(null) }
     var useCustomLocation by remember { mutableStateOf(false) }
 
     var isProcessing by remember { mutableStateOf(false) }
@@ -70,146 +60,124 @@ fun CropPdfScreen(
     var resultMessage by remember { mutableStateOf("") }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
 
-    // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
-    val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
+    // One loader for both ways in: the file picker, and a PDF handed over from elsewhere.
+    val onPdfPicked: (Uri?) -> Unit = { uri ->
         uri?.let { selectedFile = FileManager.getFileInfo(context, it) }
     }
     LaunchedEffect(initialUri) {
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = PickFile(),
-        onResult = onPdfPicked
-    )
+    val pdfPickerLauncher = rememberLauncherForActivityResult(contract = PickFile(), onResult = onPdfPicked)
 
-    val saveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { saveUri ->
-        val file = selectedFile ?: return@rememberLauncherForActivityResult
-        if (saveUri != null) {
-            scope.launch {
-                isProcessing = true
-                progress = 0f
-                val res = withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(saveUri)?.use { out ->
-                        PdfCropper().cropPdf(
-                            context = context,
-                            inputUri = file.uri,
-                            outputStream = out,
-                            leftPct = margins.left,
-                            topPct = margins.top,
-                            rightPct = margins.right,
-                            bottomPct = margins.bottom,
-                            onProgress = { progress = it }
-                        )
-                    }
-                }
-                isProcessing = false
-                if (res?.success == true) {
-                    resultSuccess = true
-                    resultUri = saveUri
-                    resultMessage = context.getString(R.string.crop_result, res.pagesCropped)
-                    HistoryManager.recordSuccess(
-                        context = context,
-                        operationType = OperationType.ORGANIZE,
-                        inputFileName = file.name,
-                        outputFileName = file.name,
-                        outputFileUri = saveUri,
-                        details = resultMessage
-                    )
-                } else {
-                    resultSuccess = false
-                    resultMessage = res?.errorMessage ?: context.getString(R.string.viewer_failed)
-                }
-                showResult = true
-            }
+    LaunchedEffect(selectedFile?.uri) {
+        val file = selectedFile ?: return@LaunchedEffect
+        pages = null
+        state = null
+        problem = null
+        var opened: CropPages? = null
+        try {
+            opened = CropPages.open(context, file.uri)
+            state = CropState(opened.sizes)
+            pages = opened
+            kotlinx.coroutines.awaitCancellation()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InvalidPasswordException) {
+            problem = R.string.crop_locked
+        } catch (e: Throwable) {
+            Log.w("CropPdf", "The PDF cannot be opened: ${e.javaClass.simpleName}")
+            problem = R.string.crop_unreadable
+        } finally {
+            withContext(NonCancellable) { opened?.close() }
         }
     }
 
-    fun cropToDefaultLocation() {
+    /** Does the [work] and puts the result at [target], or in the app's folder. */
+    fun save(target: Uri?, done: (Int) -> String, work: suspend (source: File, output: File) -> Int) {
         val file = selectedFile ?: return
+        val source = pages?.file ?: return
+        if (isProcessing) return
+        isProcessing = true
+        progress = 0f
         scope.launch {
-            isProcessing = true
-            progress = 0f
-            val baseName = file.name.removeSuffix(".pdf")
-            val outName = "${baseName}.pdf"
-            val outputResult = withContext(Dispatchers.IO) {
-                OutputFolderManager.createOutputStream(context, outName)
-            }
-            if (outputResult != null) {
-                val res = PdfCropper().cropPdf(
-                    context = context,
-                    inputUri = file.uri,
-                    outputStream = outputResult.outputStream,
-                    leftPct = margins.left,
-                    topPct = margins.top,
-                    rightPct = margins.right,
-                    bottomPct = margins.bottom,
-                    onProgress = { progress = it }
-                )
-                withContext(Dispatchers.IO) { outputResult.outputStream.close() }
-                if (res.success) {
-                    resultSuccess = true
-                    resultUri = outputResult.outputFile.contentUri
-                    resultMessage = context.getString(R.string.crop_result, res.pagesCropped)
-                    HistoryManager.recordSuccess(
-                        context = context,
-                        operationType = OperationType.ORGANIZE,
-                        inputFileName = file.name,
-                        outputFileName = outputResult.outputFile.fileName,
-                        outputFileUri = outputResult.outputFile.contentUri,
-                        details = resultMessage
-                    )
-                } else {
-                    resultSuccess = false
-                    resultMessage = res.errorMessage ?: context.getString(R.string.viewer_failed)
+            val output = File(context.cacheDir, "crop/result_${System.nanoTime()}.pdf")
+            try {
+                output.parentFile?.mkdirs()
+                val count = work(source, output)
+                val name = "${file.name.removeSuffix(".pdf")}.pdf"
+                val (uri, savedAs) = withContext(Dispatchers.IO) {
+                    if (target != null) {
+                        (context.contentResolver.openOutputStream(target) ?: throw IOException("Nowhere to write")).use { out -> output.inputStream().use { it.copyTo(out) } }
+                        target to file.name
+                    } else {
+                        val made = OutputFolderManager.createOutputStream(context, name) ?: throw IOException("Nowhere to write")
+                        made.outputStream.use { out -> output.inputStream().use { it.copyTo(out) } }
+                        made.outputFile.contentUri to made.outputFile.fileName
+                    }
                 }
-            } else {
+                resultSuccess = true
+                resultUri = uri
+                resultMessage = done(count)
+                HistoryManager.recordSuccess(
+                    context = context, operationType = OperationType.ORGANIZE, inputFileName = file.name,
+                    outputFileName = savedAs, outputFileUri = uri, details = resultMessage
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w("CropPdf", "Not cropped", e)
                 resultSuccess = false
                 resultMessage = context.getString(R.string.viewer_failed)
+            } finally {
+                output.delete()
+                isProcessing = false
             }
-            isProcessing = false
             showResult = true
         }
     }
 
+    fun crop(target: Uri?) {
+        val now = state ?: return
+        val frames = now.result()?.takeIf { it.isNotEmpty() } ?: return
+        save(target, { context.getString(R.string.crop_result, it) }) { source, output ->
+            CropWriter(context).crop(source, output, frames, now.forGood) { progress = it }
+            frames.size
+        }
+    }
+
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { if (it != null) crop(it) }
+
     val chosen = selectedFile
-    // Apart from the rest: this compiler takes the "no file" of one argument for granted in the next ones.
-    val shownFile = selectedFile
-    val preview: (@Composable (Modifier) -> Unit)? =
-        if (shownFile == null) null else ({ place -> CropPreview(shownFile.uri, margins, { margins = it }, place) })
-    ToolPage(
-        stringResource(R.string.tool_crop_pdf), onNavigateBack,
-        preview = preview,
-        bottom = {
-            if (isProcessing) OperationProgress(progress, stringResource(R.string.crop_working))
-            else if (chosen == null) MainButton(
-                stringResource(R.string.action_select_pdf), { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }
-            ) else {
-                SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
-                MainButton(stringResource(R.string.tool_crop_pdf), {
-                    if (useCustomLocation) saveLauncher.safeLaunch("${chosen.name.removeSuffix(".pdf")}.pdf", context)
-                    else cropToDefaultLocation()
-                })
+    val nowPages = pages
+    val nowState = state
+    if (chosen != null && nowPages != null && nowState != null) CropPane(
+        nowState, nowPages, onNavigateBack,
+        onUncover = {
+            save(null, { context.getString(R.string.crop_uncovered) }) { source, output ->
+                CropWriter.uncover(source, output)
+                nowPages.hidden.size
             }
+        },
+        top = { ToolFile(chosen.name, chosen.formattedSize) { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) } }
+    ) {
+        if (isProcessing) OperationProgress(progress, stringResource(R.string.crop_working))
+        else {
+            SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
+            MainButton(stringResource(R.string.tool_crop_pdf), {
+                if (useCustomLocation) saveLauncher.safeLaunch("${chosen.name.removeSuffix(".pdf")}.pdf", context) else crop(null)
+            }, enabled = !nowState.result().isNullOrEmpty())
+        }
+    }
+    else ToolPage(
+        stringResource(R.string.tool_crop_pdf), onNavigateBack,
+        bottom = {
+            if (chosen != null && problem == null) OperationProgress(0f, stringResource(R.string.crop_opening))
+            else MainButton(stringResource(R.string.action_select_pdf), { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) })
         }
     ) {
-        if (chosen == null) {
-            EmptyState(LightboxIcons.Crop, stringResource(R.string.tool_choose_pdf), stringResource(R.string.crop_no_pdf))
-        } else {
-            ToolNote(stringResource(R.string.crop_hint))
-            ToolFile(chosen.name, chosen.formattedSize) { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }
-            ToolCard(stringResource(R.string.crop_cut_off)) {
-                @Composable
-                fun side(name: Int, value: Float, onValue: (Float) -> Unit) = ToolSlider(
-                    stringResource(name), stringResource(R.string.tool_percent, (value * 100).toInt()), value, 0f..CropMargins.MOST, onValue
-                )
-                side(R.string.side_left, margins.left) { margins = margins.copy(left = it) }
-                side(R.string.side_top, margins.top) { margins = margins.copy(top = it) }
-                side(R.string.side_right, margins.right) { margins = margins.copy(right = it) }
-                side(R.string.side_bottom, margins.bottom) { margins = margins.copy(bottom = it) }
-            }
-        }
+        val wrong = problem
+        if (wrong != null) ToolNote(stringResource(wrong), wrong = true)
+        else if (chosen == null) EmptyState(LightboxIcons.Crop, stringResource(R.string.tool_choose_pdf), stringResource(R.string.crop_no_pdf))
     }
 
     if (showResult) ResultDialog(
