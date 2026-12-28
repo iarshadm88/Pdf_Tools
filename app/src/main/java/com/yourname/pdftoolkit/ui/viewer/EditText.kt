@@ -57,6 +57,7 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -293,6 +294,13 @@ private fun BoxScope.TypingField(
     }
     val turn = remember { line.up.on(size).let { Math.toDegrees(atan2(it.x, -it.y).toDouble()).toFloat() } }
 
+    val caretNow by rememberUpdatedState(
+        laid.getCursorRect(typing.value.selection.end.coerceAtMost(laid.layoutInput.text.length)).let { cursor ->
+            val down = line.up.on(size).let { if (it.getDistance() > 0f) -it / it.getDistance() else Offset(0f, 1f) }
+            at + Offset(down.y, -down.x) * ((shift + cursor.left) / k) + down * ((cursor.bottom - foot) / k)
+        }
+    )
+
     Canvas(Modifier.matchParentSize()) {
         typing.rows.forEach { row -> cover(row.line, if (typing.single) typing.start else 0, if (typing.single) typing.end else row.line.text.length, size, paper, 1.dp.toPx() / k) }
     }
@@ -347,10 +355,23 @@ private fun BoxScope.TypingField(
             val letter = look.size * size.width
             val middle = (line.spots[typing.start].on(size) + line.spots[typing.end].on(size)) / 2f
             val caret = line.spots[(typing.start + typing.value.selection.end).coerceAtMost(line.text.length)].on(size)
-            val target = (with(density) { 20.dp.toPx() } / letter).coerceIn(zoom.scale, maxOf(zoom.scale, 4f))
-            val fits = old / k * target < zoom.viewport.width * 0.9f
+            val wide = zoom.viewport.width * 0.86f
+            // Large letters if the whole text can be seen then, and otherwise just large enough.
+            val target = (wide / (old / k)).coerceIn(with(density) { 13.dp.toPx() } / letter, with(density) { 20.dp.toPx() } / letter)
+                .coerceIn(zoom.scale, maxOf(zoom.scale, 4f))
+            val fits = old / k * target < zoom.viewport.width * 0.95f
             fun shown() = here?.takeIf { it.isAttached }?.localToRoot(if (fits) middle else caret)
             zoom.approach(target, ::shown) { Offset(zoom.viewport.width * 0.5f, zoom.viewport.height * 0.3f) }
+            // The caret never leaves the screen.
+            launch {
+                snapshotFlow { caretNow }.collectLatest { spot ->
+                    withFrameNanos { }
+                    val x = here?.takeIf { it.isAttached }?.localToRoot(spot)?.x ?: return@collectLatest
+                    val edge = with(density) { 28.dp.toPx() }
+                    val by = if (x < edge) edge - x else if (x > zoom.viewport.width - edge) zoom.viewport.width - edge - x else 0f
+                    if (by != 0f) zoom.pan(Offset(by, 0f), zoom.scroll)
+                }
+            }
             snapshotFlow { keyboard }.collectLatest { covered ->
                 delay(80)
                 val low = here?.takeIf { it.isAttached }?.localToRoot(typing.rows.last().line.spots.first().on(size))?.y ?: return@collectLatest

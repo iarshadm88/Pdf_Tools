@@ -338,7 +338,8 @@ internal class LineEditor(private val document: PDDocument, open: (String) -> In
             it !== line && abs(it.across - line.across) < size * 7f && abs(it.end - line.end) < 0.8f && abs(it.start - line.start) < size * 4f &&
                 it.text.count { c -> c == ' ' } >= 3
         }
-        return near.size >= 2 && near.any { abs(it.across - line.across) < size * 2.2f }
+        // The same words end at the same place anyway.
+        return near.map { it.text }.filter { it != line.text }.distinct().size >= 2 && near.any { abs(it.across - line.across) < size * 2.2f }
     }
 
     // endregion

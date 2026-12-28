@@ -197,16 +197,22 @@ class ScreenshotTest {
             typeHere()
             app.shoot("$theme-2c2a-typing")
             tap(R.string.action_cancel)
+            // The page zooms out again, and a touch would only stop it.
+            Thread.sleep(600)
             compose.waitForIdle()
             compose.onNodeWithContentDescription(context.getString(R.string.action_cancel)).performClick()
+            compose.waitForIdle()
             compose.onAllNodes(hasContentDescription("Water reaches", substring = true), useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             typeHere()
             compose.onNode(hasSetTextAction()).performTextReplacement("Water reaches the track first at the northern and the western end of the site, where it is lower.")
             Thread.sleep(500)
             app.shoot("$theme-2c2b-edit-more")
             tap(R.string.action_cancel)
+            // The page zooms out again, and a touch would only stop it.
+            Thread.sleep(600)
             compose.waitForIdle()
             compose.onNodeWithContentDescription(context.getString(R.string.action_cancel)).performClick()
+            compose.waitForIdle()
             compose.onAllNodesWithContentDescription("1. Flood plain and access", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
             typeHere()
             compose.onNode(hasSetTextAction()).performTextReplacement("1. Flood risk and road access")
@@ -309,6 +315,54 @@ class ScreenshotTest {
             }
         }
         context.getSharedPreferences("pdf_viewer_prefs", android.content.Context.MODE_PRIVATE).edit().remove("page_tint").commit()
+        // A table made with spaces: changing one amount must leave every column where it is.
+        val slip = File(context.filesDir, "Pay slip.pdf").also { file ->
+            PDDocument().use { document ->
+                val page = PDPage(PDRectangle.A4)
+                document.addPage(page)
+                PDPageContentStream(document, page).use { cs ->
+                    listOf(
+                        "Earnings              |     Amount| Deductions            |    Amount", "Basic Pay             |   41025.00| Pension Fund          |   4127.00",
+                        "Special Allowance     |    1900.00| Income Tax            |   2300.00", "SR A/C Debit          |       0.48| Prof Tax              |    200.00",
+                        "                      |           | Festival Adv (1/10)   |   7300.00", "Gross                 |   42925.48| Total                 |  13927.00"
+                    ).forEachIndexed { row, text ->
+                        cs.beginText()
+                        cs.setFont(PDType1Font.COURIER_BOLD, 10f)
+                        cs.newLineAtOffset(60f, 700f - 18 * row)
+                        cs.showText(text)
+                        cs.endText()
+                    }
+                }
+                document.save(file)
+            }
+        }
+        ActivityScenario.launch<ViewerActivity>(
+            Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java).setDataAndType(Uri.fromFile(slip), "application/pdf")
+        ).use { app ->
+            fun cell(text: String) = compose.onAllNodesWithContentDescription(text, useUnmergedTree = true)
+            fun waitForCell(text: String) = compose.waitUntil(20_000) { compose.waitForIdle(); cell(text).fetchSemanticsNodes().isNotEmpty() }
+            waitFor(R.string.viewer_annotate)
+            tap(R.string.nav_tab_tools)
+            waitFor(R.string.tool_edit_text)
+            compose.onAllNodesWithText(context.getString(R.string.tool_edit_text)).onFirst().performClick()
+            for ((from, to) in listOf("41025.00" to "141025.00", "Pension Fund" to "Pension Fund (New)")) {
+                waitForCell(from)
+                Thread.sleep(600)
+                cell(from).onFirst().performTouchInput { click(center) }
+                compose.waitForIdle()
+                if (from[0] == '4') app.shoot("$theme-n0-cell")
+                tap(R.string.viewer_pick_edit)
+                compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                Thread.sleep(900)
+                compose.onNode(hasSetTextAction()).performTextReplacement(to)
+                compose.waitForIdle()
+                if (from[0] == '4') app.shoot("$theme-n1-cell-typing")
+                tap(R.string.action_done)
+                waitForCell(to)
+            }
+            Thread.sleep(1500)
+            app.shoot("$theme-n2-cell-done")
+        }
         @Suppress("DEPRECATION")
         val papers = File(android.os.Environment.getExternalStorageDirectory(), "Papers").apply { mkdirs() }
         listOf("Lease 2026.pdf", "Gas bill.pdf", "Riverside survey.pdf").forEach { File(papers, it).writeText("%PDF-1.4 $it") }
