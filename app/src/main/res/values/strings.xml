@@ -688,7 +688,6 @@ Saved to: %1$s</string>
         <item quantity="other">%1$d selected</item>
     </plurals>
     <string name="viewer_rotate">Rotate</string>
-    <string name="viewer_reorder">Reorder</string>
     <string name="viewer_extract">Extract</string>
     <string name="viewer_rotate_page">Rotate page %1$d</string>
     <string name="viewer_left">Left</string>
@@ -783,8 +782,6 @@ Saved to: %1$s</string>
     <string name="viewer_continue">Continue</string>
     <string name="viewer_redact_title">Redact for good</string>
     <string name="viewer_redact_explanation">Drag over what must go. In the saved or shared copy, the words under each box are gone and read as XXXX. The page becomes a picture that you can still search.</string>
-    <string name="viewer_delete_title">Remove pages %1$s?</string>
-    <string name="viewer_delete_explanation">This saves a new PDF without them. The original keeps all its pages.</string>
     <string name="viewer_remove">Remove</string>
     <string name="viewer_saved_title">New PDF saved</string>
     <string name="viewer_add_text">Add text</string>
@@ -1165,5 +1162,22 @@ Saved to: %1$s</string>
     <plurals name="picker_add">
         <item quantity="one">Use %1$d file</item>
         <item quantity="other">Use %1$d files</item>
+    </plurals>
+    <string name="viewer_move">Move</string>
+    <string name="viewer_drag_hint">Hold a page and drag it to move it</string>
+    <string name="viewer_arranging">Moving the pages…</string>
+    <plurals name="viewer_move_title">
+        <item quantity="one">Move page %1$s</item>
+        <item quantity="other">Move pages %1$s</item>
+    </plurals>
+    <string name="viewer_move_to">New place, 1 to %1$d</string>
+    <string name="viewer_move_first">The first of them goes there, and the others follow.</string>
+    <plurals name="viewer_pages_moved">
+        <item quantity="one">Page %1$s moved</item>
+        <item quantity="other">Pages %1$s moved</item>
+    </plurals>
+    <plurals name="viewer_pages_removed">
+        <item quantity="one">Page %1$s removed</item>
+        <item quantity="other">Pages %1$s removed</item>
     </plurals>
 </resources>

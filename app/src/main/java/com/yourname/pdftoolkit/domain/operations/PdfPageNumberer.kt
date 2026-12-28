@@ -5,6 +5,7 @@ import android.net.Uri
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.yourname.pdftoolkit.ui.viewer.PageGeometry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -110,9 +111,10 @@ class PdfPageNumberer {
                 }
                 
                 val page = document.getPage(pageIndex)
-                val pageRect = page.mediaBox
-                val pageWidth = pageRect.width
-                val pageHeight = pageRect.height
+                // The page as it is seen: cropped, and turned.
+                val shown = PageGeometry.of(page)
+                val pageWidth = shown.width
+                val pageHeight = shown.height
                 
                 // Calculate current page number
                 val currentPageNum = options.startNumber + (pageNumber - options.startPage)
@@ -140,6 +142,7 @@ class PdfPageNumberer {
                     true,
                     true
                 ).use { contentStream ->
+                    contentStream.transform(shown.shownToPage())
                     contentStream.beginText()
                     contentStream.setFont(font, options.fontSize)
                     contentStream.newLineAtOffset(x, y)

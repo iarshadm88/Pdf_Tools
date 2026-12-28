@@ -8,11 +8,12 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
-import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix
+import com.yourname.pdftoolkit.ui.viewer.Lettering
+import com.yourname.pdftoolkit.ui.viewer.PageGeometry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -135,13 +136,15 @@ class PdfWatermarker {
                 else -> null
             }
             
+            val label = (config.type as? WatermarkType.Text)?.let { Lettering.of(it.content) }
+
             // Apply watermark to each page
             pagesToProcess.forEachIndexed { index, pageIndex ->
                 val page = document.getPage(pageIndex)
                 
                 when (config.type) {
                     is WatermarkType.Text -> {
-                        addTextWatermark(document, page, config.type, config.position, config.opacity)
+                        addTextWatermark(document, page, label!!, config.type, config.position, config.opacity)
                     }
                     is WatermarkType.Image -> {
                         watermarkBitmap?.let {
@@ -196,13 +199,15 @@ class PdfWatermarker {
     private fun addTextWatermark(
         document: PDDocument,
         page: PDPage,
+        label: Lettering,
         textConfig: WatermarkType.Text,
         position: WatermarkPosition,
         opacity: Float
     ) {
-        val pageRect = page.mediaBox
-        val pageWidth = pageRect.width
-        val pageHeight = pageRect.height
+        // The page as it is seen: cropped, and turned.
+        val shown = PageGeometry.of(page)
+        val pageWidth = shown.width
+        val pageHeight = shown.height
         
         val contentStream = PDPageContentStream(
             document,
@@ -218,74 +223,38 @@ class PdfWatermarker {
             graphicsState.nonStrokingAlphaConstant = opacity
             graphicsState.strokingAlphaConstant = opacity
             contentStream.setGraphicsStateParameters(graphicsState)
+            contentStream.transform(shown.shownToPage())
             
-            // Set font
-            val font = PDType1Font.HELVETICA_BOLD
-            contentStream.setFont(font, textConfig.fontSize)
             contentStream.setNonStrokingColor(128, 128, 128) // Gray color
-            
-            // Calculate text dimensions
-            val textWidth = font.getStringWidth(textConfig.content) / 1000 * textConfig.fontSize
+            val textWidth = label.width * textConfig.fontSize
             val textHeight = textConfig.fontSize
-            
+            fun put(x: Float, y: Float, dx: Float, dy: Float) {
+                val matrix = Matrix()
+                matrix.translate(x, y)
+                matrix.rotate(Math.toRadians(textConfig.rotation.toDouble()))
+                matrix.translate(dx, dy)
+                label.draw(contentStream, matrix, textConfig.fontSize)
+            }
             if (position == WatermarkPosition.TILED) {
-                // Tiled watermark
-                addTiledTextWatermark(contentStream, textConfig, font, pageWidth, pageHeight)
+                val spacing = textWidth * 1.5f
+                val verticalSpacing = textConfig.fontSize * 3
+                var y = 0f
+                while (y < pageHeight + verticalSpacing) {
+                    var x = 0f
+                    while (x < pageWidth + spacing) {
+                        put(x, y, 0f, 0f)
+                        x += spacing
+                    }
+                    y += verticalSpacing
+                }
             } else {
-                // Single position watermark
                 val (x, y) = calculatePosition(position, pageWidth, pageHeight, textWidth, textHeight)
-                
-                contentStream.beginText()
-                
-                // Apply rotation
-                val radians = Math.toRadians(textConfig.rotation.toDouble())
-                val rotationMatrix = Matrix()
                 // Turned around its middle, so that it stays where it was put. Letters stand on the
                 // line, and capitals are about 0.7 of the size high.
-                rotationMatrix.translate(x + textWidth / 2, y + textHeight / 2)
-                rotationMatrix.rotate(radians)
-                rotationMatrix.translate(-textWidth / 2, -textHeight * 0.35f)
-                contentStream.setTextMatrix(rotationMatrix)
-                
-                contentStream.showText(textConfig.content)
-                contentStream.endText()
+                put(x + textWidth / 2, y + textHeight / 2, -textWidth / 2, -textHeight * 0.35f)
             }
         } finally {
             contentStream.close()
-        }
-    }
-    
-    /**
-     * Add tiled text watermark across the page.
-     */
-    private fun addTiledTextWatermark(
-        contentStream: PDPageContentStream,
-        textConfig: WatermarkType.Text,
-        font: PDType1Font,
-        pageWidth: Float,
-        pageHeight: Float
-    ) {
-        val textWidth = font.getStringWidth(textConfig.content) / 1000 * textConfig.fontSize
-        val spacing = textWidth * 1.5f
-        val verticalSpacing = textConfig.fontSize * 3
-        
-        var y = 0f
-        while (y < pageHeight + verticalSpacing) {
-            var x = 0f
-            while (x < pageWidth + spacing) {
-                contentStream.beginText()
-                
-                val radians = Math.toRadians(textConfig.rotation.toDouble())
-                val rotationMatrix = Matrix()
-                rotationMatrix.translate(x, y)
-                rotationMatrix.rotate(radians)
-                contentStream.setTextMatrix(rotationMatrix)
-                contentStream.showText(textConfig.content)
-                contentStream.endText()
-                
-                x += spacing
-            }
-            y += verticalSpacing
         }
     }
     
@@ -300,9 +269,10 @@ class PdfWatermarker {
         position: WatermarkPosition,
         opacity: Float
     ) {
-        val pageRect = page.mediaBox
-        val pageWidth = pageRect.width
-        val pageHeight = pageRect.height
+        // The page as it is seen: cropped, and turned.
+        val shown = PageGeometry.of(page)
+        val pageWidth = shown.width
+        val pageHeight = shown.height
         
         val contentStream = PDPageContentStream(
             document,
@@ -318,6 +288,7 @@ class PdfWatermarker {
             graphicsState.nonStrokingAlphaConstant = opacity
             graphicsState.strokingAlphaConstant = opacity
             contentStream.setGraphicsStateParameters(graphicsState)
+            contentStream.transform(shown.shownToPage())
             
             // Create PDF image from bitmap
             val pdImage = LosslessFactory.createFromImage(document, bitmap)

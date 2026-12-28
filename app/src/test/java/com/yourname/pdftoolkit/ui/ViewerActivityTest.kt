@@ -450,6 +450,52 @@ class ViewerActivityTest {
         }
     }
 
+    /** Pages of growing height, so that each can be told by its shape. */
+    private fun numbered(name: String, pages: Int): Uri = File(context.filesDir, name).let { file ->
+        PDDocument().use { document ->
+            repeat(pages) { document.addPage(PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(600f, 700f + it * 50))) }
+            document.save(file)
+        }
+        Uri.fromFile(file)
+    }
+
+    @Test
+    fun `pages are dragged to another place, deleted and brought back`() {
+        val file = numbered("Order.pdf", 6)
+        open(file).use {
+            fun cell(number: Int) = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, number)).filterToOne(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick))
+            fun moved(pages: String) = context.resources.getQuantityString(R.plurals.viewer_pages_moved, 1, pages)
+            /** The newest version that was written, by the heights of its pages. */
+            fun order(): List<Int> = context.cacheDir.parentFile!!.walk().filter { f -> f.isFile && f.parentFile?.parentFile?.name == "lines" || f.isFile && f.parentFile?.name == "lines" }
+                .maxByOrNull { f -> f.path.substringAfter("/lines/").takeWhile(Char::isDigit).toIntOrNull() ?: -1 }
+                ?.let { f -> runCatching { PDDocument.load(f).use { d -> d.pages.map { page -> ((page.mediaBox.height - 700f) / 50).toInt() } } }.getOrNull() }.orEmpty()
+            compose.onNodeWithText(context.getString(R.string.viewer_pages)).performClick()
+            compose.waitForIdle()
+            waitFor(context.getString(R.string.action_select))
+            // Hold page 1 and take it to where page 3 is.
+            val from = cell(1).fetchSemanticsNode().boundsInRoot.center
+            val to = cell(3).fetchSemanticsNode().boundsInRoot.center
+            compose.onAllNodes(isRoot()).onFirst().performTouchInput {
+                down(from)
+                advanceEventTime(900)
+                move()
+                repeat(10) { step -> moveTo(androidx.compose.ui.geometry.lerp(from, to, (step + 1) / 10f)); advanceEventTime(16) }
+            }
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onFirst().performTouchInput { up() }
+            waitFor(moved("1"))
+            compose.waitUntil(20_000) { compose.waitForIdle(); order() == listOf(1, 2, 0, 3, 4, 5) }
+            // It is still selected, in its new place. Remove it.
+            compose.waitForIdle()
+            cell(3).assertIsSelected()
+            compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
+            waitFor(context.resources.getQuantityString(R.plurals.viewer_pages_removed, 1, "3"))
+            assertEquals(listOf(1, 2, 3, 4, 5), order())
+            compose.onNodeWithText(context.getString(R.string.pdf_undo)).performClick()
+            compose.waitUntil(20_000) { compose.waitForIdle(); runCatching { cell(6).assertExists() }.isSuccess }
+        }
+    }
+
     /** Where the stamp is, how wide it is on screen, and whether it is selected. */
     private fun stamp() = compose.onNodeWithContentDescription("APPROVED", useUnmergedTree = true)
 

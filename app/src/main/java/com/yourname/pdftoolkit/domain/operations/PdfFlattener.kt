@@ -118,7 +118,12 @@ class PdfFlattener {
 
                     try {
                         val imageXObject = LosslessFactory.createFromImage(document, bitmap)
-                        val pageRect = page.mediaBox
+                        // The picture shows the page cropped and turned, so that is what the page becomes.
+                        val shown = com.yourname.pdftoolkit.ui.viewer.PageGeometry.of(page)
+                        val pageRect = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(shown.width, shown.height)
+                        page.rotation = 0
+                        page.mediaBox = pageRect
+                        page.cropBox = pageRect
                         PDPageContentStream(
                             document, page,
                             PDPageContentStream.AppendMode.OVERWRITE,

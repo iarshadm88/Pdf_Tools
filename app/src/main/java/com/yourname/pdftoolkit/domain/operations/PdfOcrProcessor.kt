@@ -9,10 +9,10 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
-import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
-import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.rendering.PDFRenderer
+import com.yourname.pdftoolkit.ui.viewer.HiddenText
+import com.yourname.pdftoolkit.ui.viewer.PageBox
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -120,7 +120,6 @@ class PdfOcrProcessor(private val context: Context) {
     private companion object {
         private const val MAX_OCR_PIXELS = 4_000_000 // ~4MP per page
         private const val OCR_CHUNK_SIZE = 3
-        private const val MAX_WORDS_PER_PAGE = 1000
     }
     
     /**
@@ -322,7 +321,12 @@ class PdfOcrProcessor(private val context: Context) {
                     val words = performOcrOnBitmap(pageImage)
 
                     if (words.isNotEmpty()) {
-                        addTextLayerToPage(document, page, words, pageImage.width, pageImage.height, dpi)
+                        HiddenText.add(document, pageIndex, words.mapNotNull { word ->
+                            val box = word.boundingBox ?: return@mapNotNull null
+                            val w = pageImage.width.toFloat()
+                            val h = pageImage.height.toFloat()
+                            word.text to PageBox(box.left / w, box.top / h, box.right / w, box.bottom / h)
+                        })
                     }
                 } finally {
                     pageImage.recycle()
@@ -602,56 +606,6 @@ class PdfOcrProcessor(private val context: Context) {
         return sample.coerceAtLeast(1)
     }
     
-    /**
-     * Add invisible text layer to a page for searchability.
-     * Places each word individually at its detected position scaled to PDF point space.
-     */
-    private fun addTextLayerToPage(
-        document: PDDocument,
-        page: PDPage,
-        words: List<OcrWord>,
-        imageWidth: Int,
-        imageHeight: Int,
-        dpi: Float
-    ) {
-        val cropBox = page.cropBox
-        val font = PDType1Font.HELVETICA
-
-        val contentStream = PDPageContentStream(
-            document,
-            page,
-            PDPageContentStream.AppendMode.APPEND,
-            true,
-            true
-        )
-
-        try {
-            val graphicsState = PDExtendedGraphicsState()
-            graphicsState.nonStrokingAlphaConstant = 0f
-            contentStream.setGraphicsStateParameters(graphicsState)
-
-            val scale = 72f / dpi
-            for (word in words.take(MAX_WORDS_PER_PAGE)) {
-                val box = word.boundingBox ?: continue
-                val cleanText = word.text.filter { it.code < 256 }
-                if (cleanText.isBlank()) continue
-
-                val pdfX = cropBox.lowerLeftX + box.left * scale
-                val pdfY = cropBox.upperRightY - box.bottom * scale
-                val boxHeightPts = (box.bottom - box.top) * scale
-                val fontSize = (boxHeightPts * 0.8f).coerceIn(4f, 24f)
-
-                contentStream.beginText()
-                contentStream.setFont(font, fontSize)
-                contentStream.newLineAtOffset(pdfX, pdfY)
-                contentStream.showText(cleanText)
-                contentStream.endText()
-            }
-        } finally {
-            contentStream.close()
-        }
-    }
-
     /**
      * Build Markdown formatted text from recognized OCR words.
      * Uses bounding box layout analysis to structure headers, paragraphs, and list items.

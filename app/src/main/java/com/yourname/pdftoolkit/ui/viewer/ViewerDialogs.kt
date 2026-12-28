@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +55,30 @@ internal fun GoToPageDialog(page: Int, pageCount: Int, onGo: (Int) -> Unit, onDi
             isError = input.isNotBlank() && chosen == null, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { chosen?.let(onGo) }),
+            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Moving pages by number: for far away, and without dragging. */
+@Composable
+internal fun MovePagesDialog(pages: Set<Int>, pageCount: Int, onMove: (Int) -> Unit, onDismiss: () -> Unit) {
+    val last = pageCount - pages.size + 1
+    var input by remember { mutableStateOf("${(pages.minOrNull() ?: 0) + 1}") }
+    val chosen = input.trim().toIntOrNull()?.takeIf { it in 1..last }
+    val names = PageRanges.format(pages.map { it + 1 })
+    LightboxDialog(
+        pluralStringResource(R.plurals.viewer_move_title, pages.size, names), onDismiss,
+        stringResource(R.string.viewer_move), { chosen?.let(onMove) },
+        stringResource(R.string.action_cancel), confirmEnabled = chosen != null
+    ) {
+        OutlinedTextField(
+            input, { input = it.take(7) },
+            label = { Text(stringResource(R.string.viewer_move_to, last)) },
+            supportingText = if (pages.size > 1) ({ Text(stringResource(R.string.viewer_move_first)) }) else null,
+            isError = input.isNotBlank() && chosen == null, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { chosen?.let(onMove) }),
             shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
         )
     }

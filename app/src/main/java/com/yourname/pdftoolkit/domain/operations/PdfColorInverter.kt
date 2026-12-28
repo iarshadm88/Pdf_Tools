@@ -111,9 +111,9 @@ object PdfColorInverter {
                             page.close()
                         }
                     } else {
-                        val box = sourceDoc!!.getPage(i).mediaBox ?: PDRectangle.A4
-                        pageWidthPt = box.width
-                        pageHeightPt = box.height
+                        val shown = com.yourname.pdftoolkit.ui.viewer.PageGeometry.of(sourceDoc!!.getPage(i))
+                        pageWidthPt = shown.width
+                        pageHeightPt = shown.height
                         pageBitmap = pdfBoxRenderer!!.renderImageWithDPI(i, dpi.toFloat())
                     }
 

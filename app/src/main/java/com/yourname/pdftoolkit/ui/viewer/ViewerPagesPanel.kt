@@ -5,13 +5,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,11 +22,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
+import com.yourname.pdftoolkit.ui.components.PageDragGrid
 import com.yourname.pdftoolkit.ui.design.*
 import com.yourname.pdftoolkit.ui.theme.Lightbox
 
@@ -37,7 +36,6 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
  * Every page at a glance. The page being read can be turned straight away; selecting pages
  * swaps in the actions for a selection.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ViewerPagesPanel(
     visible: Boolean,
@@ -45,6 +43,8 @@ internal fun ViewerPagesPanel(
     pageCount: Int,
     pageVersions: Map<Int, Int>,
     loadThumbnail: suspend (Int) -> Bitmap?,
+    /** A number for each page that it keeps when it moves. */
+    ids: List<Int>,
     selecting: Boolean,
     selection: Set<Int>,
     onSelecting: (Boolean) -> Unit,
@@ -53,11 +53,12 @@ internal fun ViewerPagesPanel(
     onOpenPage: (Int) -> Unit,
     onRotateCurrent: (Int) -> Unit,
     onRotateSelection: () -> Unit,
-    onReorder: () -> Unit,
+    onMoved: suspend (List<Int>, Set<Int>) -> Unit,
+    onMove: () -> Unit,
     onExtract: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
-    /** Shown after turning pages: what happened, undo and save. */
+    /** Shown after turning, moving or removing pages: what happened, undo and save. */
     changeBar: (@Composable () -> Unit)?
 ) {
     AnimatedVisibility(visible, enter = fadeIn(tween(LightboxMotion.QUICK)), exit = fadeOut(tween(LightboxMotion.QUICK))) {
@@ -83,49 +84,59 @@ internal fun ViewerPagesPanel(
                         QuietButton(stringResource(R.string.action_select), { onSelecting(true) })
                     }
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
-                    state = grid,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 240.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(pageCount, key = { it }) { index ->
-                        val isSelected = selecting && index in selection
-                        val isCurrent = !selecting && index == page - 1
-                        val label = stringResource(R.string.cd_page_number, index + 1)
-                        fun toggle() = onSelection(if (index in selection) selection - index else selection + index)
-                        Column(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .combinedClickable(
-                                    onClick = { if (selecting) toggle() else onOpenPage(index) },
-                                    onLongClickLabel = stringResource(R.string.action_select),
-                                    onLongClick = { if (!selecting) { onSelecting(true); onSelection(setOf(index)) } else toggle() }
-                                )
-                                .semantics(mergeDescendants = true) { contentDescription = label; selected = isSelected || isCurrent }
-                                .padding(2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                Modifier.fillMaxWidth().aspectRatio(0.707f)
-                                    .then(
-                                        if (isSelected || isCurrent) Modifier.border(3.dp, Lightbox.colors.accentLine, RoundedCornerShape(6.dp))
-                                        else Modifier
-                                    )
-                                    .padding(5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                PageThumbnail(index, pageVersions[index] ?: 0, loadThumbnail, Modifier.fillMaxSize())
-                                if (selecting) SelectionMark(isSelected, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                PageDragGrid(
+                    ids, selection.mapNotNull { ids.getOrNull(it) }.toSet(), grid,
+                    onHold = { id ->
+                        val index = ids.indexOf(id)
+                        if (!selecting) {
+                            onSelecting(true)
+                            onSelection(setOf(index))
+                        } else if (index !in selection) onSelection(selection + index)
+                    },
+                    onMoved = { order, moved -> onMoved(order.map(ids::indexOf), moved.map(ids::indexOf).toSet()) },
+                    modifier = Modifier.weight(1f)
+                ) { id, position, held ->
+                    val index = ids.indexOf(id)
+                    val isSelected = selecting && index in selection
+                    val isCurrent = !selecting && index == page - 1
+                    val label = stringResource(R.string.cd_page_number, position + 1)
+                    val hold = stringResource(R.string.action_select)
+                    fun toggle() = onSelection(if (index in selection) selection - index else selection + index)
+                    Column(
+                        (if (held > 0) Modifier else Modifier.clip(RoundedCornerShape(10.dp)).clickable { if (selecting) toggle() else onOpenPage(index) })
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = label
+                                selected = isSelected || isCurrent
+                                if (held == 0) onLongClick(hold) {
+                                    if (!selecting) onSelecting(true)
+                                    onSelection(selection + index)
+                                    true
+                                }
                             }
-                            Text(
-                                "${index + 1}",
-                                style = if (isSelected || isCurrent) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(vertical = 6.dp)
+                            .padding(2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(0.707f)
+                                .then(
+                                    if (isSelected || isCurrent) Modifier.border(3.dp, Lightbox.colors.accentLine, RoundedCornerShape(6.dp))
+                                    else Modifier
+                                )
+                                .padding(5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PageThumbnail(index, pageVersions[index] ?: 0, loadThumbnail, Modifier.fillMaxSize())
+                            if (held > 1) Text(
+                                "$held", Modifier.background(Lightbox.colors.accent, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
+                                color = Color.White, style = MaterialTheme.typography.titleMedium
                             )
+                            if (selecting && held == 0) SelectionMark(isSelected, Modifier.align(Alignment.TopEnd).padding(4.dp))
                         }
+                        Text(
+                            "${position + 1}",
+                            style = if (isSelected || isCurrent) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
                     }
                 }
             }
@@ -133,12 +144,16 @@ internal fun ViewerPagesPanel(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).widthIn(max = 520.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                changeBar?.invoke()
+                if (changeBar != null) changeBar()
+                else if (selecting && pageCount > 1) Text(
+                    stringResource(R.string.viewer_drag_hint), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
+                    color = Lightbox.colors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
                 FloatingSurface(Modifier.fillMaxWidth(), RoundedCornerShape(30.dp)) {
                     if (selecting) Row(Modifier.padding(6.dp)) {
                         val on = selection.isNotEmpty()
                         LabeledAction(LightboxIcons.RotateRight, stringResource(R.string.viewer_rotate), onRotateSelection, Modifier.weight(1f), on)
-                        LabeledAction(LightboxIcons.Reorder, stringResource(R.string.viewer_reorder), onReorder, Modifier.weight(1f))
+                        LabeledAction(LightboxIcons.Reorder, stringResource(R.string.viewer_move), onMove, Modifier.weight(1f), on && selection.size < pageCount)
                         LabeledAction(LightboxIcons.Extract, stringResource(R.string.viewer_extract), onExtract, Modifier.weight(1f), on)
                         LabeledAction(
                             LightboxIcons.Delete, stringResource(R.string.action_delete), onDelete, Modifier.weight(1f),

@@ -48,7 +48,9 @@ import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.data.StoredDocument
 import com.yourname.pdftoolkit.ui.viewer.PageBox
+import com.yourname.pdftoolkit.ui.viewer.PageArranger
 import com.yourname.pdftoolkit.ui.viewer.PageGeometry
+import com.yourname.pdftoolkit.ui.viewer.moved
 import com.yourname.pdftoolkit.ui.viewer.PageText
 import com.yourname.pdftoolkit.ui.viewer.PageTextReader
 import com.yourname.pdftoolkit.ui.viewer.PdfEditWriter
@@ -263,7 +265,16 @@ open class PdfViewerViewModel : ViewModel() {
             val page: Int, val before: File?, val after: File?,
             /** The change can be seen on other pages too. */ val everywhere: Boolean = false
         ) : EditHistoryEntry()
+        /** The pages were put in another [order], or some left out, with all that was [dropped] along with them. */
+        data class Arrange(
+            val before: File?, val after: File?, val order: List<Int>, val dropped: PdfEdits,
+            val droppedNotes: Map<Int, List<TextNote>>, val origins: List<Int>
+        ) : EditHistoryEntry()
     }
+
+    private val _origins = MutableStateFlow<List<Int>?>(null)
+    /** Which page of the opened PDF each page is, from 0. Null while all are where they were. */
+    open val origins: StateFlow<List<Int>?> = _origins.asStateFlow()
 
     private val undoStack = mutableListOf<EditHistoryEntry>()
     private val redoStack = mutableListOf<EditHistoryEntry>()
@@ -626,7 +637,7 @@ open class PdfViewerViewModel : ViewModel() {
     }
 
     private fun turnHistory(page: Int, degrees: Int, aspect: Float) {
-        fun turn(entry: EditHistoryEntry): EditHistoryEntry = when (entry) {
+        fun turn(entry: EditHistoryEntry, page: Int): EditHistoryEntry = when (entry) {
             is EditHistoryEntry.Stroke ->
                 if (entry.stroke.pageIndex == page) entry.copy(stroke = entry.stroke.rotated(QuarterTurn.normalize(degrees), aspect)) else entry
             is EditHistoryEntry.Note ->
@@ -635,8 +646,17 @@ open class PdfViewerViewModel : ViewModel() {
                 if (entry.item.pageIndex == page) entry.copy(item = entry.item.rotated(degrees)) else entry
             else -> entry
         }
-        undoStack.replaceAll { turn(it) }
-        redoStack.replaceAll { turn(it) }
+        // From the latest step backwards: before pages were moved, this one had another number.
+        fun turnAll(steps: MutableList<EditHistoryEntry>, across: (EditHistoryEntry.Arrange, Int) -> Int?) {
+            var number: Int? = page
+            for (i in steps.indices.reversed()) {
+                val at = number ?: return
+                val step = steps[i]
+                if (step is EditHistoryEntry.Arrange) number = across(step, at) else steps[i] = turn(step, at)
+            }
+        }
+        turnAll(undoStack) { step, at -> step.order.getOrNull(at) }
+        turnAll(redoStack) { step, at -> step.order.indexOf(at).takeIf { it >= 0 } }
     }
 
     /**
@@ -897,6 +917,77 @@ open class PdfViewerViewModel : ViewModel() {
         syncUndoRedoFlags()
     }
 
+    /**
+     * Shows the pages in this [order], from 0, without those that are missing in it. Drawings and notes go along.
+     * Undo puts everything back.
+     */
+    suspend fun arrangePages(context: Context, order: List<Int>) {
+        val stored = checkNotNull(stored) { "No document" }
+        val count = (_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: return
+        if (order == (0 until count).toList()) return
+        val before = _rewritten.value
+        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
+        linesFolder = target.parentFile?.parentFile
+        try {
+            PageArranger.arrange(checkNotNull(currentFile()), target, order)
+        } catch (e: Throwable) {
+            target.parentFile?.deleteRecursively()
+            throw e
+        }
+        val kept = order.toSet()
+        val entry = EditHistoryEntry.Arrange(
+            before, target, order, currentEdits().moved { it.takeIf { page -> page !in kept } }, originalNotes.filterKeys { it !in kept },
+            _origins.value ?: (0 until count).toList()
+        )
+        undoStack.add(entry)
+        redoStack.clear()
+        syncUndoRedoFlags()
+        showArranged(entry, forward = true)
+    }
+
+    private suspend fun showArranged(step: EditHistoryEntry.Arrange, forward: Boolean) {
+        clearSearch()
+        val place = HashMap<Int, Int>().apply { step.order.forEachIndexed { now, was -> if (forward) put(was, now) else put(now, was) } }
+        var edits = currentEdits().moved(place::get)
+        originalNotes = originalNotes.moved(place::get)
+        if (!forward) {
+            edits += step.dropped
+            originalNotes = originalNotes + step.droppedNotes
+        }
+        _annotations.value = edits.strokes
+        _textNotes.value = edits.notes
+        _textOverlays.value = edits.texts
+        _imageOverlays.value = edits.images
+        _redactions.value = edits.redactions
+        _rotations.value = edits.rotations
+        _selectedItem.value = null
+        _origins.value = (if (forward) step.order.map { step.origins[it] } else step.origins).takeIf { it != it.indices.toList() }
+        val count = if (forward) step.order.size else step.origins.size
+        val pictures = synchronized(thumbnails) { place.mapNotNull { (was, now) -> thumbnails.get(was)?.let { now to it } } }
+        // Never more pages on the screen than there are in the PDF.
+        val shrinks = count < ((_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: 0)
+        if (shrinks) _uiState.value = PdfViewerUiState.Loaded(count)
+        showVersion(if (forward) step.after else step.before, 0, everywhere = true) {
+            synchronized(thumbnails) { pictures.forEach { (now, picture) -> thumbnails.put(now, picture) } }
+        }
+        if (!shrinks) _uiState.value = PdfViewerUiState.Loaded(count)
+        withContext(Dispatchers.IO) { documentMutex.withLock { document?.let { _chapters.value = Chapters.read(it) } } }
+    }
+
+    private fun arrangeAgain(step: EditHistoryEntry.Arrange, forward: Boolean) {
+        // At once, so that saving starts from the right one.
+        _rewritten.value = if (forward) step.after else step.before
+        viewModelScope.launch {
+            try {
+                showArranged(step, forward)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PdfViewerVM", "The other order cannot be shown", e)
+            }
+        }
+    }
+
     private fun goTo(version: File?, page: Int, everywhere: Boolean) {
         // At once, so that saving and further changes start from the right one.
         _rewritten.value = version
@@ -912,7 +1003,7 @@ open class PdfViewerViewModel : ViewModel() {
     }
 
     /** Swaps the PDF behind the pages. Unless the change is [everywhere], only [page] is drawn again. */
-    private suspend fun showVersion(file: File?, page: Int, everywhere: Boolean) {
+    private suspend fun showVersion(file: File?, page: Int, everywhere: Boolean, before: () -> Unit = {}) {
         _rewritten.value = file
         withContext(Dispatchers.IO) {
             documentMutex.withLock {
@@ -939,7 +1030,7 @@ open class PdfViewerViewModel : ViewModel() {
                 } catch (e: Throwable) {
                     Log.e("PdfViewerVM", "Page renderer unavailable, using PDFBox", e)
                 }
-                val changed = if (everywhere) 0 until new.numberOfPages else page..page
+                val changed = if (everywhere) 0 until maxOf(new.numberOfPages, _pageShapes.value.size) else page..page
                 changed.forEach {
                     extractedTextCache.remove(it)
                     bitmapCache.remove(it)
@@ -951,6 +1042,7 @@ open class PdfViewerViewModel : ViewModel() {
                     pageSizes.clear()
                     _pageShapes.value = shapesOf(new)
                 }
+                before()
                 _pageVersions.update { versions -> versions + changed.associateWith { (versions[it] ?: 0) + 1 } }
             }
         }
@@ -1085,6 +1177,7 @@ open class PdfViewerViewModel : ViewModel() {
                 }
                 is EditHistoryEntry.Placed -> show(entry.after, entry.before)
                 is EditHistoryEntry.Line -> goTo(entry.before, entry.page, entry.everywhere)
+                is EditHistoryEntry.Arrange -> arrangeAgain(entry, forward = false)
                 is EditHistoryEntry.RedactItem -> {
                     _redactions.value = _redactions.value.filterNot { it.id == entry.item.id }
                 }
@@ -1109,6 +1202,7 @@ open class PdfViewerViewModel : ViewModel() {
             }
             is EditHistoryEntry.Placed -> show(entry.before, entry.after)
             is EditHistoryEntry.Line -> goTo(entry.after, entry.page, entry.everywhere)
+            is EditHistoryEntry.Arrange -> arrangeAgain(entry, forward = true)
             is EditHistoryEntry.RedactItem -> _redactions.value = _redactions.value + entry.item
         }
         syncUndoRedoFlags()

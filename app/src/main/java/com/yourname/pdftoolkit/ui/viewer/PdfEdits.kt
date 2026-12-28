@@ -19,6 +19,22 @@ data class PdfEdits(
     /** The PDF to start from, if lines of its own text were changed. */
     val rewritten: java.io.File? = null
 ) {
+    /** The same with every page number changed by [place]. Whatever lies on a page without a place is left out. */
+    internal fun moved(place: (Int) -> Int?): PdfEdits = PdfEdits(
+        strokes = strokes.mapNotNull { item -> place(item.pageIndex)?.let { item.copy(pageIndex = it) } },
+        notes = notes.moved(place),
+        texts = texts.mapNotNull { item -> place(item.pageIndex)?.let { item.copy(pageIndex = it) } },
+        images = images.mapNotNull { item -> place(item.pageIndex)?.let { item.copy(pageIndex = it) } },
+        redactions = redactions.mapNotNull { item -> place(item.pageIndex)?.let { item.copy(pageIndex = it) } },
+        rotations = rotations.moved(place),
+        rewritten = rewritten
+    )
+
+    internal operator fun plus(other: PdfEdits) = PdfEdits(
+        strokes + other.strokes, notes + other.notes, texts + other.texts, images + other.images,
+        redactions + other.redactions, rotations + other.rotations, rewritten
+    )
+
     fun hasFixedItemsOn(page: Int) =
         texts.any { it.pageIndex == page } || images.any { it.pageIndex == page }
 
@@ -45,6 +61,9 @@ data class PdfEdits(
         )
     }
 }
+
+internal fun <T> Map<Int, T>.moved(place: (Int) -> Int?): Map<Int, T> =
+    entries.mapNotNull { (page, value) -> place(page)?.let { it to value } }.toMap()
 
 internal fun AnnotationStroke.rotated(degrees: Int, aspect: Float) = copy(
     points = points.map { QuarterTurn.point(it, degrees) },

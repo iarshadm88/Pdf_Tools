@@ -267,9 +267,9 @@ class PdfEditWriter(
                 // Sideways text is grouped and written the way it runs, or its words fall apart.
                 words.groupBy { it.turn }.forEach { (turn, chars) ->
                     val upright = chars.map { it.copy(box = QuarterTurn.box(it.box, -turn)) }
-                    groupIntoWords(upright).forEach { hiddenText(cs, it.text, it.box, turn, geometry) }
+                    groupIntoWords(upright).forEach { HiddenText.put(cs, it.text, it.box, turn, geometry) }
                 }
-                boxes.forEach { hiddenText(cs, REDACTED_TEXT, it.pageBox(), 0, geometry) }
+                boxes.forEach { HiddenText.put(cs, REDACTED_TEXT, it.pageBox(), 0, geometry) }
                 cs.endText()
             }
         } finally {
@@ -322,25 +322,6 @@ class PdfEditWriter(
         // The page still comes out right, it just cannot be searched.
         Log.w(TAG, "No text layer for page $index: ${e.javaClass.simpleName}")
         emptyList()
-    }
-
-    /** [box] is on the page turned so that the text is upright; [turn] is how far it was turned. */
-    private fun hiddenText(cs: PDPageContentStream, text: String, box: PageBox, turn: Int, geometry: PageGeometry) {
-        if (text.isBlank() || !canEncode(text)) return
-        val upright = PageGeometry(0f, 0f, geometry.width, geometry.height, -turn)
-        val boxHeight = (box.bottom - box.top) * upright.height
-        val boxWidth = (box.right - box.left) * upright.width
-        val size = (boxHeight * 0.8f).coerceIn(1f, 200f)
-        val natural = TEXT_FONT.getStringWidth(text) / 1000f * size
-        if (natural <= 0f || boxWidth <= 0f) return
-        cs.setFont(TEXT_FONT, size)
-        cs.setTextMatrix(
-            Matrix(
-                boxWidth / natural, 0f, 0f, 1f,
-                box.left * upright.width, (1f - box.bottom) * upright.height + boxHeight * 0.2f
-            ).multiply(upright.shownToPage())
-        )
-        cs.showText(text)
     }
 
     private fun groupIntoWords(chars: List<TextChar>): List<TextChar> {

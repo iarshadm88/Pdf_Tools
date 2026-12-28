@@ -49,6 +49,7 @@ import com.yourname.pdftoolkit.data.SafUriManager
 import com.yourname.pdftoolkit.data.StoredDocument
 import com.yourname.pdftoolkit.ui.design.*
 import com.yourname.pdftoolkit.ui.theme.Lightbox
+import com.yourname.pdftoolkit.ui.components.PageMoves
 import com.yourname.pdftoolkit.ui.crop.CropPages
 import com.yourname.pdftoolkit.ui.crop.CropPane
 import com.yourname.pdftoolkit.ui.crop.CropState
@@ -87,7 +88,7 @@ private sealed interface Dialog {
     data class Text(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
     data class Stamp(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
     data class Risk(val title: Int, val text: Int, val go: () -> Unit) : Dialog
-    data class DeletePages(val pages: Set<Int>) : Dialog
+    data class MovePages(val pages: Set<Int>) : Dialog
     data class Saved(val result: ViewerOutput.Saved) : Dialog
     class Font(val font: FontFile, val typing: Typing, val kept: Boolean) : Dialog
 }
@@ -146,9 +147,9 @@ fun PdfViewerScreen(
     var selection by remember { mutableStateOf(emptySet<Int>()) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     var lastTurn by remember { mutableStateOf<Turn?>(null) }
-    // What cropping did, while it is the last thing that was done.
-    var lastCrop by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(toolState, lastTurn, saveState) { if (toolState !is PdfTool.None || lastTurn != null || saveState is SaveState.Success) lastCrop = null }
+    // What cropping, moving or removing pages did, while it is the last thing that was done.
+    var lastChange by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(toolState, lastTurn, saveState) { if ((toolState !is PdfTool.None && toolState !is PdfTool.Search) || lastTurn != null || saveState is SaveState.Success) lastChange = null }
     var busy by remember { mutableStateOf<Int?>(null) }
     var busyProgress by remember { mutableStateOf<Float?>(null) }
     var leaveAfterSaving by remember { mutableStateOf(false) }
@@ -164,8 +165,11 @@ fun PdfViewerScreen(
     }
     var tint by remember { mutableStateOf(PageTint.named(prefs.getString("page_tint", null))) }
     var bookmarks by remember(document.key) { mutableStateOf(Bookmarks.load(context, document.key)) }
+    // Bookmarks and the last page belong to the PDF as it was opened, also while its pages are in another order here.
+    val origins by viewModel.origins.collectAsState()
+    val marked = origins?.let { from -> bookmarks.map(from::indexOf).filter { it >= 0 }.sorted() } ?: bookmarks
     fun toggleBookmark(index: Int) {
-        bookmarks = Bookmarks.toggled(bookmarks, index)
+        bookmarks = Bookmarks.toggled(bookmarks, origins?.getOrNull(index) ?: index)
         Bookmarks.save(context, document.key, bookmarks)
     }
     var keepScreenOn by remember { mutableStateOf(prefs.getBoolean("keep_screen_on", false)) }
@@ -282,7 +286,7 @@ fun PdfViewerScreen(
     LaunchedEffect(pageCount, readingMode, positioned) {
         if (pageCount > 0 && positioned) snapshotFlow { page }.distinctUntilChanged().collect {
             viewModel.updateCurrentPage(it - 1)
-            prefs.edit().putInt(pageKey, it - 1).apply()
+            prefs.edit().putInt(pageKey, viewModel.origins.value?.getOrNull(it - 1) ?: (it - 1)).apply()
         }
     }
     LaunchedEffect(searchState.currentMatchIndex, searchState.matches) {
@@ -449,6 +453,29 @@ fun PdfViewerScreen(
         if (readingMode == PdfReadingMode.DUAL && left + 1 < pageCount) dialog = Dialog.WhichPage(left, degrees)
         else rotate(setOf(left), degrees)
     }
+
+    /** Shows the pages in another order, or without some, and says so with a way back. */
+    suspend fun arrange(order: List<Int>, said: String) {
+        if (busy != null) return
+        busy = R.string.viewer_arranging
+        busyProgress = null
+        try {
+            viewModel.arrangePages(context, order)
+            val pages = selection
+            selection = order.indices.filter { order[it] in pages }.toSet()
+            lastTurn = null
+            lastChange = said
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failed(e)
+        } finally {
+            busy = null
+        }
+    }
+
+    fun movedText(pages: Set<Int>) =
+        context.resources.getQuantityString(R.plurals.viewer_pages_moved, pages.size, PageRanges.format(pages.map { it + 1 }))
 
     // endregion
 
@@ -644,7 +671,7 @@ fun PdfViewerScreen(
                 onSelectionChange = { index, from, to -> selectedPage = index; selectedFrom = from; selectedTo = to },
                 viewModel = viewModel,
                 pageVersions = pageVersions,
-                bookmarks = bookmarks,
+                bookmarks = marked,
                 contentPadding = WindowInsets.systemBars.asPaddingValues().let {
                     PaddingValues(top = it.calculateTopPadding() + 66.dp, bottom = it.calculateBottomPadding() + 170.dp)
                 },
@@ -708,7 +735,7 @@ fun PdfViewerScreen(
                 ) else ViewerTopBar(
                     title, page, pageCount,
                     onBack = ::back,
-                    onGoToPage = { if (chapters.isEmpty() && bookmarks.isEmpty()) dialog = Dialog.GoToPage else panel = Panel.CHAPTERS },
+                    onGoToPage = { if (chapters.isEmpty() && marked.isEmpty()) dialog = Dialog.GoToPage else panel = Panel.CHAPTERS },
                     onSearch = { viewModel.setTool(PdfTool.Search) },
                     menu = { dismiss ->
                         @Composable
@@ -719,12 +746,12 @@ fun PdfViewerScreen(
                         )
                         if (unsaved) item(R.string.viewer_save_copy, LightboxIcons.Save) { saveCopy() }
                         if (pageCount > 0) {
-                            val marked = page - 1 in bookmarks
+                            val isMarked = page - 1 in marked
                             item(
-                                if (marked) R.string.viewer_bookmark_remove else R.string.viewer_bookmark_add,
-                                if (marked) LightboxIcons.Bookmarked else LightboxIcons.Bookmark
+                                if (isMarked) R.string.viewer_bookmark_remove else R.string.viewer_bookmark_add,
+                                if (isMarked) LightboxIcons.Bookmarked else LightboxIcons.Bookmark
                             ) { toggleBookmark(page - 1) }
-                            if (bookmarks.isNotEmpty()) item(R.string.viewer_bookmarks, LightboxIcons.ListRows) { panel = Panel.CHAPTERS }
+                            if (marked.isNotEmpty()) item(R.string.viewer_bookmarks, LightboxIcons.ListRows) { panel = Panel.CHAPTERS }
                             if (!readingAloud) item(R.string.viewer_read_aloud, LightboxIcons.Speak) {
                                 viewModel.setTool(PdfTool.None)
                                 reader.start(page - 1)
@@ -821,9 +848,9 @@ fun PdfViewerScreen(
                     )
                 } else if (readingAloud) ReadAloudBar(reader, page, pageCount) { reader.stop() }
                 else {
-                val cropped = lastCrop
-                if (cropped != null) ChangeBar(
-                    cropped, onUndo = { lastCrop = null; viewModel.undoAnnotation() }, onSave = { saveCopy() },
+                val cropped = lastChange
+                if (cropped != null && panel == Panel.NONE) ChangeBar(
+                    cropped, onUndo = { lastChange = null; viewModel.undoAnnotation() }, onSave = { saveCopy() },
                     Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
                 )
                 ViewerBottomBar(
@@ -845,6 +872,7 @@ fun PdfViewerScreen(
                 visible = panel == Panel.PAGES || (panel == Panel.SHARE && selecting),
                 page = page, pageCount = pageCount, pageVersions = pageVersions,
                 loadThumbnail = viewModel::loadThumbnail,
+                ids = origins ?: (0 until pageCount).toList(),
                 selecting = selecting, selection = selection,
                 onSelecting = { selecting = it; if (!it) selection = emptySet() },
                 onSelection = { selection = it },
@@ -852,16 +880,32 @@ fun PdfViewerScreen(
                 onOpenPage = { panel = Panel.NONE; jumpTo(it + 1) },
                 onRotateCurrent = ::rotateCurrent,
                 onRotateSelection = { rotate(selection, 90) },
-                onReorder = { ViewerTools.byId()["reorder"]?.let(::openTool) },
+                onMoved = { order, moved ->
+                    if (isSigned && !signedAccepted) afterWarnings(changes = true, drops = false) { scope.launch { arrange(order, movedText(moved)) } }
+                    else arrange(order, movedText(moved))
+                },
+                onMove = { dialog = Dialog.MovePages(selection) },
                 onExtract = {
                     val pages = selection.map { it + 1 }.sorted()
                     afterWarnings(changes = true, drops = true) {
                         withCurrentPdf { file -> dialog = Dialog.Saved(output.extract(file, title, pages) { busyProgress = it }) }
                     }
                 },
-                onDelete = { dialog = Dialog.DeletePages(selection) },
+                onDelete = {
+                    val gone = selection
+                    afterWarnings(changes = true, drops = false) {
+                        scope.launch {
+                            arrange(
+                                (0 until pageCount) - gone,
+                                context.resources.getQuantityString(R.plurals.viewer_pages_removed, gone.size, PageRanges.format(gone.map { it + 1 }))
+                            )
+                        }
+                    }
+                },
                 onShare = { panel = Panel.SHARE },
-                changeBar = if (turn == null) null else ({
+                changeBar = if (turn == null) lastChange?.let { said ->
+                    { ChangeBar(said, onUndo = { lastChange = null; selection = emptySet(); viewModel.undoAnnotation() }, onSave = { saveCopy() }) }
+                } else ({
                     val pages = PageRanges.format(turn.pages.map { it + 1 })
                     ChangeBar(
                         stringResource(if (turn.pages.size == 1) R.string.viewer_page_rotated else R.string.viewer_pages_rotated, pages),
@@ -874,14 +918,14 @@ fun PdfViewerScreen(
                 panel == Panel.SHARE, title, page, pageCount, if (selecting) selection else emptySet(), pageVersions,
                 viewModel::loadThumbnail, onDismiss = ::back, onShareFile = ::shareFile, onSharePages = ::sharePages
             )
-            ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, bookmarks, ::toggleBookmark, { panel = Panel.NONE; jumpTo(it) }, ::back)
+            ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, marked, ::toggleBookmark, { panel = Panel.NONE; jumpTo(it) }, ::back)
             if (panel == Panel.CROP) CropHere(
                 page - 1, viewModel, onBack = ::back, onFailed = ::failed,
                 onDone = { text ->
                     panel = Panel.NONE
                     lastTurn = null
                     zoom.reset()
-                    lastCrop = text
+                    lastChange = text
                 }
             )
             ViewerToolsSheet(panel == Panel.TOOLS, title, onDismiss = ::back) { tool ->
@@ -1006,20 +1050,12 @@ fun PdfViewerScreen(
             stringResource(open.title), close, stringResource(R.string.viewer_continue), { close(); open.go() },
             stringResource(R.string.action_cancel)
         ) { Explanation(stringResource(open.text)) }
-        is Dialog.DeletePages -> LightboxDialog(
-            stringResource(R.string.viewer_delete_title, PageRanges.format(open.pages.map { it + 1 })), close,
-            stringResource(R.string.viewer_remove), {
-                close()
-                afterWarnings(changes = true, drops = true) {
-                    withCurrentPdf { file ->
-                        dialog = Dialog.Saved(
-                            output.delete(file, title, open.pages.map { it + 1 }.toSet(), pageCount) { busyProgress = it }
-                        )
-                    }
-                }
-            },
-            stringResource(R.string.action_cancel), danger = true
-        ) { Explanation(stringResource(R.string.viewer_delete_explanation)) }
+        is Dialog.MovePages -> MovePagesDialog(open.pages, pageCount, { place ->
+            close()
+            afterWarnings(changes = true, drops = false) {
+                scope.launch { arrange(PageMoves.placed((0 until pageCount).toList(), open.pages, place - 1), movedText(open.pages)) }
+            }
+        }, close)
         is Dialog.Saved -> ResultDialog(
             isSuccess = true,
             title = stringResource(R.string.viewer_saved_title),
