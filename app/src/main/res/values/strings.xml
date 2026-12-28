@@ -991,10 +991,10 @@ Saved to: %1$s</string>
     <string name="crop_which_some">Some</string>
     <string name="crop_pages_label">Pages, like 1-3, 7</string>
     <string name="crop_pages_wrong">Page numbers from 1 to %1$d, like 1-3, 7</string>
-    <string name="crop_share">The same frame for</string>
-    <string name="crop_share_same">All pages</string>
-    <string name="crop_share_sides">Left and right pages</string>
-    <string name="crop_share_each">No two pages</string>
+    <string name="crop_share">Frame</string>
+    <string name="crop_share_same">Same on all pages</string>
+    <string name="crop_share_sides">Odd and even apart</string>
+    <string name="crop_share_each">One for each page</string>
     <string name="crop_share_odd_note">This frame is for pages 1, 3, 5 and so on. Go to the next page to set the other.</string>
     <string name="crop_share_even_note">This frame is for pages 2, 4, 6 and so on. Go to the next page to set the other.</string>
     <string name="crop_share_each_note">Every page has a frame of its own. Go through the pages to set them.</string>
