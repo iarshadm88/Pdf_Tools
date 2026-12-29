@@ -39,6 +39,8 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             say(false, "$name: $e")
             e.stackTrace.take(5).forEach { report.appendLine("        at $it") }
             photo("problem-${name.take(20).replace(' ', '-')}")
+            // A question that nobody answers would stop all that comes after it.
+            when (val ask = desk.ask) { is Ask.Password -> ask.answer.complete(null); is Ask.Choice -> ask.answer.complete(null); else -> Unit }
         }
     }
 
@@ -50,7 +52,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
 
     private suspend fun until(what: String, seconds: Int = 20, good: () -> Boolean) {
         repeat(seconds * 50) { if (good()) return; delay(20) }
-        error("Waited for: $what. ${desk.message ?: ""}")
+        error("Waited for: $what. ${desk.message ?: ""} ${desk.ask?.let { "Asking: ${it::class.simpleName}" } ?: ""} ${desk.busy?.let { "Busy: $it" } ?: ""}")
     }
 
     private suspend fun ready() { delay(60); until("being ready", 60) { desk.busy == null } }
@@ -362,6 +364,8 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             java.nio.file.Files.move(File(files, "x.pdf").toPath(), locked.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             desk.open(locked)
             until("the question") { desk.ask is Ask.Password }
+            // The field has to have the keyboard first.
+            until("the keyboard in the field") { desk.fieldFocused }; delay(250)
             type("wrong"); press(KeyEvent.VK_ENTER)
             until("the second question") { (desk.ask as? Ask.Password)?.wrong == true }
             photo("password", 300)
@@ -714,6 +718,8 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             require(lock.password.isEmpty()) { "The password is still there" }
             val unlock = desk.tools.start(Tool.UNLOCK, files = listOf(made))
             until("the question") { desk.ask is Ask.Password }
+            // The field has to have the keyboard first.
+            until("the keyboard in the field") { desk.fieldFocused }; delay(250)
             type("sesame"); press(KeyEvent.VK_ENTER)
             until("the file") { unlock.items.size == 1 }
             require(words(done(unlock).made.single().file) == words(survey))
