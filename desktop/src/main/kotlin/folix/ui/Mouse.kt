@@ -28,6 +28,23 @@ fun Modifier.pull(onMove: (Float) -> Unit, onDone: () -> Unit) = pointerInput(Un
     }
 }
 
+/** Pulling things about. [onStart] gets where the button went down, however quick the mouse is. */
+fun Modifier.pullAbout(key: Any?, onStart: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onMove: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit) = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        onStart(down.position, size)
+        var last = down.position
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            if (change.position != last) onMove(change.position - last, size)
+            last = change.position
+            change.consume()
+            if (!change.pressed) break
+        }
+    }
+}
+
 /** The wheel. True from [onTurn] if it was used up. */
 fun Modifier.wheel(key: Any?, first: Boolean = false, onTurn: (Float, androidx.compose.ui.geometry.Offset, PointerKeyboardModifiers) -> Boolean) = pointerInput(key) {
     awaitPointerEventScope {

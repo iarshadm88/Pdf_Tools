@@ -59,6 +59,12 @@ fun Reader(desk: Desk, tab: Tab, speaker: Speaker, onMenu: (PageMenu) -> Unit) =
     Column(Modifier.fillMaxSize()) {
         ReaderBar(desk, tab, width.value)
         if (tab.mode == Mode.ANNOTATE) PenBar(desk, tab, width.value)
+        if (tab.source?.document?.hasForm == true && !tab.formSeen && tab.mode == Mode.READ) Row(Modifier.fillMaxWidth().background(LocalColours.current.hover).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Sign(LightboxIcons.Form, 16.dp)
+            Words("There are fields to fill in here.", Modifier.weight(1f))
+            Press("Fill them in", height = 28.dp) { desk.tools.start(Tool.FORM, tab) }
+            IconPress(LightboxIcons.Close, "Not now", width = 28.dp, height = 28.dp, sign = 12.dp) { tab.formSeen = true }
+        }
         Row(Modifier.weight(1f).fillMaxWidth()) {
             if (settings.sidebar) Sidebar(desk, tab)
             Box(Modifier.weight(1f).fillMaxHeight()) { if (settings.layout == Layout.FIT) FitPages(desk, tab, onMenu) else ScrollingPages(desk, tab, onMenu) }

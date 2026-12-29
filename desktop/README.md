@@ -1,6 +1,7 @@
 # Folix for Windows
 
-Phase 2: tabs, reading, searching, annotating, organising pages and printing. The other tools follow.
+Phase 3: tabs, reading, searching, annotating, organising pages, printing, and the tools in `folix/tools`: merge, split, compress, crop, sign, forms,
+lock, watermark, header and footer, and pictures. Editing text, redaction, text recognition and the other conversions follow.
 
     ./gradlew run                       starts it
     ./gradlew test packageMsi           tests and makes the installer (on Windows)

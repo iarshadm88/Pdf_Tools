@@ -3,6 +3,7 @@ package folix.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -251,19 +252,34 @@ private fun day(time: Long): String {
     }
 }
 
-/** Every tool, where it will be. Those of later phases wait. */
+/** Every tool, where it will be. Those of the next phase wait. Files can be dropped on them. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun ToolList(desk: Desk, tab: Tab?, small: Boolean = false) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(if (small) 8.dp else 12.dp)) {
     val colours = LocalColours.current
     Words("Tools", Modifier.padding(start = 8.dp), size = 22, weight = FontWeight.Bold)
     val soon: (() -> Unit)? = null
     fun withPdf(then: (Tab) -> Unit): () -> Unit = { if (tab != null) then(tab) else desk.openThen(then) }
-    @Composable fun group(title: String, tools: List<Triple<ImageVector, String, (() -> Unit)?>>) = Column {
+    fun use(tool: Tool): () -> Unit = { desk.tools.start(tool, tab.takeIf { !tool.isPictures }) }
+    @Composable fun group(title: String, tools: List<Triple<ImageVector, String, Any?>>) = Column {
         Words(title, Modifier.padding(start = 8.dp, bottom = 3.dp), colours.muted, FontWeight.SemiBold)
         tools.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth()) {
-                pair.forEach { (icon, name, run) ->
-                    Row(Modifier.weight(1f).pressable(enabled = run != null, radius = 7.dp) { run?.invoke() }.height(31.dp).padding(horizontal = 8.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Sign(icon, 17.dp); Words(name) }
+                pair.forEach { (icon, name, what) ->
+                    @Suppress("UNCHECKED_CAST") val run = if (what is Tool) use(what) else what as (() -> Unit)?
+                    var over by remember { mutableStateOf(false) }
+                    val drop = remember(what) { object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+                        override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = true }
+                        override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
+                        override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
+                        override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                            over = false
+                            val files = event.files() ?: return false
+                            desk.tools.start(what as Tool, files = files)
+                            return true
+                        }
+                    } }
+                    Row(Modifier.weight(1f).then(if (what is Tool) Modifier.dragAndDropTarget({ it.isFiles }, drop) else Modifier).background(if (over) colours.hover else Color.Transparent, RoundedCornerShape(7.dp)).pressable(enabled = run != null, radius = 7.dp) { run?.invoke() }.height(31.dp).padding(horizontal = 8.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Sign(icon, 17.dp); Words(name) }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -273,13 +289,14 @@ fun ToolList(desk: Desk, tab: Tab?, small: Boolean = false) = Column(Modifier.fi
     group("Pages", listOf(
         Triple(i.Pages, "Organise pages", withPdf { it.mode = Mode.PAGES; desk.toolsOpen = false }), Triple(i.Print, "Print", withPdf { desk.ask = Ask.Print(it) }),
         Triple(i.Extract, "Extract pages", withPdf { it.mode = Mode.PAGES; desk.toolsOpen = false; desk.message = "Pick the pages, then press Extract" }),
-        Triple(i.Merge, "Merge", soon), Triple(i.Split, "Split", soon), Triple(i.Crop, "Crop", soon)
+        Triple(i.Merge, "Merge", Tool.MERGE), Triple(i.Split, "Split", Tool.SPLIT), Triple(i.Crop, "Crop", Tool.CROP)
     ))
-    group("Convert", listOf(Triple(i.Word, "Word to PDF", { desk.pickWord() }), Triple(i.Ocr, "Read a scan", withPdf { desk.readPage(it) }), Triple(i.Image, "PDF to images", soon), Triple(i.Image, "Images to PDF", soon), Triple(i.Web, "HTML to PDF", soon), Triple(i.Text, "Extract text", soon)))
+    group("Convert", listOf(Triple(i.Word, "Word to PDF", { desk.pickWord() }), Triple(i.Ocr, "Read a scan", withPdf { desk.readPage(it) }), Triple(i.Image, "PDF to images", soon), Triple(i.Image, "Images to PDF", Tool.MERGE), Triple(i.Web, "HTML to PDF", soon), Triple(i.Text, "Extract text", soon)))
     group("Document", listOf(
-        Triple(i.EditText, "Edit text", soon), Triple(i.Redact, "Redact", soon), Triple(i.Compress, "Compress", soon), Triple(i.Sign, "Sign", soon), Triple(i.Form, "Fill forms", soon), Triple(i.PageNumbers, "Header, footer", soon), Triple(i.Lock, "Lock", soon),
-        Triple(i.Unlock, "Unlock", soon), Triple(i.Watermark, "Watermark", soon), Triple(i.Flatten, "Flatten", soon), Triple(i.Invert, "Invert colours", soon), Triple(i.Repair, "Repair", soon), Triple(i.Info, "File details", soon), Triple(i.Hide, "Remove details", soon)
+        Triple(i.EditText, "Edit text", soon), Triple(i.Redact, "Redact", soon), Triple(i.Compress, "Compress", Tool.COMPRESS), Triple(i.Sign, "Sign", Tool.SIGN), Triple(i.Form, "Fill forms", Tool.FORM), Triple(i.PageNumbers, "Header, footer", Tool.EDGES), Triple(i.Lock, "Lock", Tool.LOCK),
+        Triple(i.Unlock, "Unlock", Tool.UNLOCK), Triple(i.Watermark, "Watermark", Tool.WATERMARK), Triple(i.Flatten, "Flatten", soon), Triple(i.Invert, "Invert colours", soon), Triple(i.Repair, "Repair", soon), Triple(i.Info, "File details", soon), Triple(i.Hide, "Remove details", soon)
     ))
-    group("Images", listOf(Triple(i.Compress, "Compress", soon), Triple(i.Resize, "Resize", soon), Triple(i.Swap, "Convert", soon), Triple(i.Hide, "Remove details", soon)))
-    Words("Pale ones come with the next phases.", Modifier.padding(horizontal = 8.dp), colours.muted, lines = 2)
+    group("Images", listOf(Triple(i.Compress, "Compress", Tool.PICTURE_COMPRESS), Triple(i.Resize, "Resize", Tool.PICTURE_RESIZE), Triple(i.Swap, "Convert", Tool.PICTURE_CONVERT), Triple(i.Hide, "Remove details", Tool.PICTURE_DETAILS)))
+    if (!small) Words("Drop files on a tool to use it on all of them.", Modifier.padding(horizontal = 8.dp), colours.muted, lines = 2)
+    Words("Pale ones come with the next phase.", Modifier.padding(horizontal = 8.dp), colours.muted, lines = 2)
 }

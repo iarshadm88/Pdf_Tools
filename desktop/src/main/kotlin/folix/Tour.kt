@@ -106,6 +106,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             override suspend fun save(title: String, folder: File?, name: String) = saveTo
             override suspend fun folder(title: String): File? = null
         }
+        desk.store.change { it.copy(outFolder = File(folder, "made").apply { deleteRecursively(); mkdirs() }.path) }
         val survey = File(files, "Riverside survey.pdf")
         val lease = File(files, "Lease agreement.pdf")
         val orchard = File(files, "Orchard plan.pdf")
@@ -406,6 +407,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         }
         photo("word", 1200)
 
+        tools(survey, lease)
         desk.store.settings.recents.forEachIndexed { i, recent -> desk.store.remember(recent.file) { it.copy(page = if (i % 2 == 0) minOf(3, it.pages - 2).coerceAtLeast(0) else 1.coerceAtMost(it.pages - 2).coerceAtLeast(0), pinned = i == 0) } }
         desk.show(null)
         photo("home", 2500)
@@ -441,4 +443,178 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         File(folder, "report.txt").writeText(report.toString())
     }
 
+    /** Runs a tool with Ctrl S and waits for what comes out. */
+    private suspend fun done(tool: ToolTab, seconds: Int = 60): Outcome {
+        delay(200)
+        press(KeyEvent.VK_CONTROL, KeyEvent.VK_S)
+        until("${tool.tool.title} to finish. Missing: ${tool.missing}", seconds) { tool.outcome != null && !tool.isBusy }
+        return tool.outcome!!.also { outcome -> require(outcome.problems.isEmpty()) { outcome.problems.toString() } }
+    }
+
+    private suspend fun open(tool: Tool, vararg files: File, tab: Tab? = null): ToolTab = desk.tools.start(tool, tab, files.toList()).also { opened -> ready(); until("the files") { opened.items.size == maxOf(files.size, if (tab != null) 1 else 0) } }
+
+    private suspend fun tools(survey: File, lease: File) {
+        val photo = File(files, "Hills.jpg").apply { writeBytes(Samples.noise(java.util.Random(3), 500)) }
+        val photos = File(files, "Gate.jpg").apply { writeBytes(Samples.noise(java.util.Random(9), 300)) }
+        val originals = listOf(survey, lease, photo).associateWith { it.readBytes().contentHashCode() }
+        desk.tools.start(Tool.MERGE)
+        photo("tool-empty")
+        step("Merge PDFs and a picture, in another order") {
+            val merge = open(Tool.MERGE, lease, photo, survey)
+            photo("tool-merge", 1500)
+            // Pulls the last file to the top of the list.
+            pull(listOf(100f * desk.density to 304f * desk.density, 100f * desk.density to 120f * desk.density))
+            require(merge.items.map { it.name } == listOf(survey.name, lease.name, photo.name)) { "${merge.items.map { it.name }}" }
+            val made = done(merge).made.single().file
+            val pages = words(made)
+            require(pages.size == words(survey).size + words(lease).size + 1 && pages.last().isEmpty()) { "${pages.size} pages" }
+            PDDocument.load(made).use { require(it.documentCatalog.documentOutline.children().count() == 4) { "The contents did not come along" } }
+            photo("tool-done", 600)
+        }
+        step("Split at chapters") {
+            val split = open(Tool.SPLIT, lease)
+            split.cut = CutKind.CHAPTERS
+            photo("tool-split", 1200)
+            val made = done(split).made
+            require(made.size == 4 && made[1].file.name == "Lease agreement, 2. Rent and costs.pdf") { made.map { it.file.name }.toString() }
+            require(made.sumOf { words(it.file).size } == words(lease).size)
+        }
+        step("Compress, seeing the real result first") {
+            val compress = open(Tool.COMPRESS, survey, photoPdf())
+            until("the sizes", 90) { compress.items.all { it.ready != null } }
+            photo("tool-compress", 1500)
+            val expected = compress.items.map { it.ready!!.size }
+            val made = done(compress).made
+            require(made.map { it.file.length() } == expected) { "${made.map { it.file.length() }} and not $expected" }
+            require(made[0].file.length() < survey.length() * 0.8 && words(made[0].file) == words(survey)) { "${survey.length()} to ${made[0].file.length()}" }
+        }
+        size(1900, 1000)
+        desk.store.change { it.copy(theme = Theme.DARK) }
+        desk.toolTab!!.outcome = null
+        photo("tool-compress-large-dark", 1500)
+        size(1280, 800)
+        desk.store.change { it.copy(theme = Theme.LIGHT) }
+        step("Watermark on every page but the first") {
+            val water = open(Tool.WATERMARK, survey)
+            water.water = water.water.copy(text = "DRAFT", color = 0xB3261E)
+            water.which = Pages.NOT_FIRST
+            water.page = 2
+            photo("tool-watermark", 1500)
+            val pages = words(done(water).made.single().file)
+            require("DRAFT" !in pages[0] && "DRAFT" in pages[2]) { "Not where it should be" }
+        }
+        step("Header and footer, typed") {
+            val edges = open(Tool.EDGES, lease)
+            edges.edges = EdgeSettings(mapOf("BOTTOM_CENTER" to "Page [page] of [pages]", "TOP_LEFT" to "[chapter]", "TOP_RIGHT" to "[date]"), line = true)
+            edges.page = 7
+            photo("tool-edges", 1500)
+            val count = words(lease).size
+            val made = done(edges).made.single().file
+            require("Page 8 of $count" in words(made)[7] && "2. Rent and costs" in words(made)[7]) { words(made)[7].takeLast(120) }
+        }
+        step("Lock, typing the password twice") {
+            val lock = open(Tool.LOCK, survey)
+            delay(300)
+            // The first field of the settings.
+            val right = window.contentPane.width * desk.density
+            click(right - 160f * desk.density to 137f * desk.density)
+            type("sesame")
+            press(KeyEvent.VK_TAB)
+            type("sesame")
+            require(lock.password == "sesame" && lock.again == "sesame") { "${lock.password.length} and ${lock.again.length} letters" }
+            photo("tool-lock", 500)
+            val made = done(lock).made.single().file
+            require(runCatching { Pdfium.open(made).close() }.exceptionOrNull() is WrongPasswordException && words(made, "sesame") == words(survey))
+            require(lock.password.isEmpty()) { "The password is still there" }
+            val unlock = desk.tools.start(Tool.UNLOCK, files = listOf(made))
+            until("the question") { desk.ask is Ask.Password }
+            type("sesame"); press(KeyEvent.VK_ENTER)
+            until("the file") { unlock.items.size == 1 }
+            require(words(done(unlock).made.single().file) == words(survey))
+        }
+        step("Crop, pulling the frame") {
+            val crop = open(Tool.CROP, lease)
+            until("the page") { crop.sheet != null && crop.crop != null }
+            delay(700)
+            val (x, y, wide) = crop.sheet!!
+            val high = wide * 842 / 595
+            pull(listOf(x + wide * 0.95f to y + high * 0.95f, x + wide * 0.75f to y + high * 0.6f))
+            photo("tool-crop", 500)
+            val frame = crop.crop!!.frame(0)
+            require(kotlin.math.abs(frame.right - 0.25f) < 0.03f && kotlin.math.abs(frame.bottom - 0.4f) < 0.03f) { "$frame" }
+            val made = done(crop).made.single().file
+            Pdfium.open(made).use { require(kotlin.math.abs(it.size(3).width - 595 * 0.7f) < 15) { "${it.size(3)}" } }
+        }
+        step("Sign, drawing with the mouse") {
+            val sign = open(Tool.SIGN, lease)
+            delay(600)
+            val right = window.contentPane.width * desk.density
+            click(right - 275f * desk.density to 138f * desk.density)
+            delay(500)
+            val middle = window.contentPane.width * desk.density / 2 to (window.contentPane.height / 2 + 20) * desk.density
+            pull(listOf(-150f to -30f, -110f to -70f, -90f to -20f, -50f to -65f, -30f to -25f, 40f to -45f, 140f to -50f).map { (dx, dy) -> middle.first + dx * desk.density to middle.second + dy * desk.density })
+            photo("tool-sign-pad", 400)
+            press(KeyEvent.VK_ENTER)
+            until("the signature") { sign.signature != null }
+            sign.signer = "Ada Example"
+            sign.withDate = true
+            delay(400)
+            val (x, y, wide) = sign.sheet!!
+            pull(listOf(x + wide * 0.7f to y + wide * 1.18f, x + wide * 0.3f to y + wide * 1.0f))
+            photo("tool-sign", 500)
+            require(sign.place.across < 0.4f) { "${sign.place}" }
+            Pdfium.open(done(sign).made.single().file).use { require("Ada Example" in it.words(0) && today() in it.words(0) && "Ada" !in it.words(1)) { it.words(0).takeLast(200) } }
+        }
+        step("Fill in a form, going on with Tab") {
+            val file = File(files, "Club form.pdf").also(Samples::form)
+            desk.open(file).join()
+            photo("read-form", 1000)
+            val form = desk.tools.start(Tool.FORM, desk.tab)
+            ready()
+            until("the form") { form.form != null && form.sheet != null }
+            delay(900)
+            val (x, y, wide) = form.sheet!!
+            val scale = wide / 595.28f
+            click(x + 300 * scale to y + (842 - 681) * scale)
+            type("Ada Example"); press(KeyEvent.VK_TAB)
+            type("Mill Lane 4"); press(KeyEvent.VK_TAB)
+            require(form.field == 2) { "At field ${form.field}" }
+            click(x + 300 * scale to y + (842 - 609) * scale)
+            photo("tool-form-list", 400)
+            press(KeyEvent.VK_ESCAPE)
+            form.values["day"] = "Saturday"
+            // On a small screen it has to come into view first.
+            form.field = 4
+            delay(700)
+            form.sheet!!.let { (x, y, _) -> click(x + 80 * scale to y + (842 - 445) * scale) }
+            photo("tool-form", 500)
+            require(form.filled == mapOf("name" to "Ada Example", "street" to "Mill Lane 4", "day" to "Saturday", "tools" to "on")) { "${form.filled}" }
+            val made = done(form).made.single().file
+            val again = folix.tools.Forms.open(folix.tools.Input(made), File(files, "blank.pdf"))
+            require(again.values["name"] == "Ada Example" && again.values["day"] == "Saturday" && again.values["tools"] == "on") { "${again.values}" }
+            desk.open(made).join()
+            photo("read-form-filled", 1000)
+        }
+        step("Pictures: smaller, another kind, and nothing hidden") {
+            val small = open(Tool.PICTURE_COMPRESS, photo, photos)
+            small.kind = folix.tools.PictureKind.WEBP
+            small.quality = 50
+            until("the pictures", 60) { small.items.all { it.ready?.how == small.pictureJob } }
+            photo("tool-pictures", 1200)
+            val made = done(small).made
+            require(made.all { it.file.extension == "webp" && it.file.length() < it.from!! / 2 }) { made.map { "${it.from} to ${it.file.length()}" }.toString() }
+            val resize = open(Tool.PICTURE_RESIZE, photo)
+            resize.width = "800"; resize.height = "600"
+            until("the picture", 60) { resize.items.single().ready?.how == resize.pictureJob }
+            photo("tool-resize", 900)
+            ImageIO.read(done(resize).made.single().file).let { require(it.width <= 800 && it.height == 600) { "${it.width} x ${it.height}" } }
+        }
+        step("The originals are as they were, and closing works") {
+            originals.forEach { (file, before) -> require(file.readBytes().contentHashCode() == before) { "${file.name} has changed" } }
+            require(File(folder, "made").walkTopDown().none { it.name.startsWith(".folix") }) { "Something was left behind" }
+            while (desk.tools.open.isNotEmpty()) { desk.showTool(desk.tools.open.last()); val count = desk.tools.open.size; press(KeyEvent.VK_CONTROL, KeyEvent.VK_W); until("one tool less") { desk.tools.open.size < count } }
+        }
+    }
+
+    private fun photoPdf() = File(files, "Photo pages.pdf").also { target -> PDDocument().use { document -> repeat(2) { folix.tools.Images.addPage(document, File(files, "Hills.jpg")) }; document.save(target) } }
 }

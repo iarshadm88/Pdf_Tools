@@ -3,7 +3,9 @@ package folix.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -60,9 +62,13 @@ fun TabStrip(desk: Desk, chrome: Chrome, logo: Painter) {
             .padding(start = 8.dp, end = chrome.right.dp), verticalAlignment = Alignment.Bottom
     ) {
         BoxWithConstraints(Modifier.weight(1f)) {
-            val each = ((maxWidth - 110.dp) / desk.tabs.size.coerceAtLeast(1)).coerceIn(56.dp, 216.dp)
-            Row(Modifier.onGloballyPositioned { end = it.size.width.toFloat() + it.positionInBar() }, Arrangement.spacedBy(4.dp), Alignment.Bottom) {
-                val home = desk.tab == null
+            val count = (desk.tabs.size + desk.tools.open.size).coerceAtLeast(1)
+            val room = maxWidth - 96.dp - 4.dp * count
+            // The one that is open keeps its name, however many there are.
+            val front = (room / count).coerceIn(136.dp, 216.dp)
+            val each = if (room / count >= 136.dp) front else ((room - front) / (count - 1).coerceAtLeast(1)).coerceIn(44.dp, 216.dp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).onGloballyPositioned { end = it.size.width.toFloat() + it.positionInBar() }, Arrangement.spacedBy(4.dp), Alignment.Bottom) {
+                val home = desk.tab == null && desk.toolTab == null
                 Hint("Home") {
                     Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (home) colours.ground else colours.bar).clickable(role = Role.Tab) { desk.show(null) }.semantics { contentDescription = "Home"; selected = home }, Alignment.Center) {
                         Image(logo, null, Modifier.size(24.dp))
@@ -73,7 +79,7 @@ fun TabStrip(desk: Desk, chrome: Chrome, logo: Painter) {
                         val on = desk.tab === tab
                         Hint(tab.file?.path ?: tab.name) {
                             Row(
-                                Modifier.width(each).height(34.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (on) colours.surface else colours.bar)
+                                Modifier.width(if (on) front else each).height(34.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (on) colours.surface else colours.bar)
                                     .onPointerEvent(PointerEventType.Press) { if (it.button == PointerButton.Tertiary) desk.close(tab) }
                                     .clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }.padding(start = 12.dp, end = 5.dp),
                                 Arrangement.spacedBy(6.dp), Alignment.CenterVertically
@@ -82,6 +88,21 @@ fun TabStrip(desk: Desk, chrome: Chrome, logo: Painter) {
                                 if (tab.isChanged) Box(Modifier.size(8.dp).background(colours.accentLine, CircleShape).semantics { contentDescription = "Not saved yet" })
                                 if (on || each > 110.dp) IconPress(LightboxIcons.Close, "Close ${tab.name}", if (on) "Ctrl W" else null, width = 24.dp, height = 24.dp, sign = 11.dp) { desk.close(tab) }
                             }
+                        }
+                    }
+                }
+                desk.tools.open.forEach { tool ->
+                    key(tool) {
+                        val on = desk.toolTab === tool
+                        Row(
+                            Modifier.width(if (on) front else each).height(34.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (on) colours.surface else colours.bar)
+                                .onPointerEvent(PointerEventType.Press) { if (it.button == PointerButton.Tertiary) desk.close(tool) }
+                                .clickable(role = Role.Tab) { desk.showTool(tool) }.semantics { selected = on }.padding(start = 10.dp, end = 5.dp),
+                            Arrangement.spacedBy(7.dp), Alignment.CenterVertically
+                        ) {
+                            Sign(signOf(tool.tool), 15.dp, if (on) colours.ink else colours.muted)
+                            Words(tool.tool.title, Modifier.weight(1f), if (on) colours.ink else colours.muted, if (on) FontWeight.SemiBold else FontWeight.Normal)
+                            if (on || each > 110.dp) IconPress(LightboxIcons.Close, "Close ${tool.tool.title}", if (on) "Ctrl W" else null, width = 24.dp, height = 24.dp, sign = 11.dp) { desk.close(tool) }
                         }
                     }
                 }

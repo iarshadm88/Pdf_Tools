@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 /** A window inside the window. Nothing behind it can be pressed. */
 @Composable
-private fun Front(onClose: () -> Unit, content: @Composable () -> Unit) = Box(
+internal fun Front(onClose: () -> Unit, content: @Composable () -> Unit) = Box(
     Modifier.fillMaxSize().background(Color(0x73000000)).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
         .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { onClose(); true } else false }, Alignment.Center
 ) { content() }
@@ -77,6 +77,7 @@ fun Questions(desk: Desk) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) { Press("Copy") { Sharing.copyText(desk, ask.text) }; Press("Close", Kind.MAIN) { desk.ask = null } }
             }
         }
+        is Ask.Pad -> Front({ desk.ask = null }) { SignPad(ask.draws, { desk.ask = null }) { png, keep -> desk.ask = null; desk.tools.useSignature(ask.tool, png, keep) } }
         is Ask.Print -> Front({ desk.ask = null }) { PrintWindow(desk, ask.tab) }
     }
     if (desk.settingsOpen && desk.ask == null) Front({ desk.settingsOpen = false }) { SettingsWindow(desk) }
@@ -196,7 +197,7 @@ private fun Modifier.greyed() = tintedBy(ColorFilter.colorMatrix(ColorMatrix().a
 
 /** One of several, from a list that opens. */
 @Composable
-private fun <T> Pick(title: String, options: List<Pair<T, String>>, chosen: T?, onPick: (T) -> Unit) {
+internal fun <T> Pick(title: String, options: List<Pair<T, String>>, chosen: T?, onPick: (T) -> Unit) {
     val colours = LocalColours.current
     var open by remember { mutableStateOf(false) }
     Column {

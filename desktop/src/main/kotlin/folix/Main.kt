@@ -64,13 +64,13 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
         }
     }
     Window(
-        ::close, state, title = desk.tab?.name?.let { "$it - Folix" } ?: "Folix", icon = logo,
+        ::close, state, title = (desk.toolTab?.tool?.title ?: desk.tab?.name)?.let { "$it - Folix" } ?: "Folix", icon = logo,
         onPreviewKeyEvent = { event -> keys(desk, speaker, desk.window!!, event) { isTyping(desk) } }
     ) {
         desk.window = window
         val chrome = remember { Chrome(window).also { desk.tabsInTitle = it.isOurs } }
         LaunchedEffect(Unit) {
-            window.minimumSize = Dimension(760, 520)
+            window.minimumSize = Dimension(760, 420)
             desk.chooser = WindowsChooser(window, desk)
             one.listen { more -> scope.launch { desk.open(more); window.isMinimized = false; window.toFront(); window.requestFocus() } }
             if (tour != null) { Tour(desk, window, tour).run(); exitProcess(0) }

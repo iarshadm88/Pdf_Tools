@@ -37,6 +37,8 @@ sealed interface Ask {
     /** Answers with the number of the button, or null if it was closed. The first button is the main one. */
     class Choice(val title: String, val text: String, val buttons: List<String>, val remember: String? = null, val answer: CompletableDeferred<Pair<Int, Boolean>?>) : Ask
     class Print(val tab: Tab) : Ask
+    /** To draw a signature, or to type it. */
+    class Pad(val tool: ToolTab, val draws: Boolean) : Ask
     class Text(val title: String, val text: String) : Ask
 }
 
@@ -46,6 +48,10 @@ class Desk(val store: Store) {
     val tabs = mutableStateListOf<Tab>()
     /** Null is the home page. */
     var tab by mutableStateOf<Tab?>(null)
+    /** The tool that is shown instead of a PDF. */
+    var toolTab by mutableStateOf<ToolTab?>(null)
+    var lastTab: Tab? = null
+    val tools = Toolbox(this)
     var ask by mutableStateOf<Ask?>(null)
     var message by mutableStateOf<String?>(null)
     var busy by mutableStateOf<String?>(null)
@@ -64,7 +70,7 @@ class Desk(val store: Store) {
     var refocus by mutableStateOf(0)
     /** Dots of this screen to a dp. */
     var density = 1f
-    private val copies: File by lazy { kotlin.io.path.createTempDirectory("folix-open").toFile() }
+    internal val copies: File by lazy { kotlin.io.path.createTempDirectory("folix-open").toFile() }
 
     val pens = mutableStateOf(
         mapOf<MarkKind?, Pen>(
@@ -101,7 +107,7 @@ class Desk(val store: Store) {
     /** One after the other, in the order they were asked for. */
     private val turns = kotlinx.coroutines.sync.Mutex()
 
-    private fun work(what: String, job: suspend () -> Unit): Job = scope.launch {
+    internal fun work(what: String, job: suspend () -> Unit): Job = scope.launch {
         turns.lock()
         busy = what
         try { job() } catch (e: Throwable) { fail(what, e) } finally { busy = null; turns.unlock() }
@@ -127,7 +133,7 @@ class Desk(val store: Store) {
     // region Opening
 
     /** Opens [file], asking for its password as often as needed. Null if the person gave up. */
-    private suspend fun load(file: File): Source? {
+    internal suspend fun load(file: File): Source? {
         var password: String? = null
         var tries = 0
         while (true) {
@@ -203,8 +209,21 @@ class Desk(val store: Store) {
         }
     }
 
+    fun showTool(to: ToolTab) {
+        lastTab = tab ?: lastTab
+        tab = null
+        toolTab = to
+        toolsOpen = false
+    }
+
+    fun close(tool: ToolTab) = scope.launch { tools.close(tool) }
+
+    /** OneDrive likes to move this one. */
+    fun documents(): File = listOfNotNull(System.getenv("OneDrive"), System.getProperty("user.home")).map { File(it, "Documents") }.firstOrNull { it.isDirectory } ?: File(System.getProperty("user.home"))
+
     fun show(to: Tab?) {
         tab = to
+        toolTab = null
         toolsOpen = false
         if (beside === to) beside = null
     }
@@ -220,12 +239,9 @@ class Desk(val store: Store) {
 
     fun convert(word: File) = work("Converting") { convertWord(word) }
 
-    private fun freeName(wanted: File): File {
-        if (!wanted.exists()) return wanted
-        return generateSequence(2) { it + 1 }.map { File(wanted.parentFile, "${wanted.nameWithoutExtension} ($it).${wanted.extension}") }.first { !it.exists() }
-    }
+    private fun freeName(wanted: File) = folix.tools.freeName(wanted)
 
-    private fun made(file: File) = store.remember(file) { it.copy(opened = System.currentTimeMillis(), size = file.length(), made = true, left = false) }
+    internal fun made(file: File) = store.remember(file) { it.copy(opened = System.currentTimeMillis(), size = file.length(), made = true, left = false) }
 
     // endregion
 
@@ -350,6 +366,7 @@ class Desk(val store: Store) {
     suspend fun closeAll(): Boolean {
         while (busy != null) delay(20)
         for (tab in tabs.toList()) if (!closeNow(tab)) return false
+        for (tool in tools.open.toList()) if (!tools.close(tool)) return false
         copies.deleteRecursively()
         return true
     }
@@ -388,6 +405,8 @@ class Desk(val store: Store) {
 
     /** Offers what was left behind when the app stopped without closing its files. */
     fun recover() = scope.launch {
+        // Copies that a stopped app has left behind.
+        launch(Dispatchers.IO) { runCatching { copies.parentFile.listFiles { file -> file.name.startsWith("folix-open") && file != copies && System.currentTimeMillis() - file.lastModified() > 86_400_000 }?.forEach { it.deleteRecursively() } } }
         val left = withContext(Dispatchers.IO) {
             store.recovery.listFiles { file -> file.extension == "json" }.orEmpty().mapNotNull { file -> runCatching { file to json.decodeFromString(Rescue.serializer(), file.readText()) }.getOrNull() }
         }
@@ -579,6 +598,18 @@ class Desk(val store: Store) {
     // endregion
 
     // region Other tools
+
+    fun pickOutFolder() = scope.launch { chooser.folder("Where new files go")?.let { folder -> store.change { it.copy(outBeside = false, outFolder = folder.absolutePath) } } }
+    fun pickFor(title: String, then: (File) -> Unit) = scope.launch { chooser.open(title, folix.tools.Images.KINDS)?.firstOrNull()?.let { file ->
+        val good = withContext(Dispatchers.IO) { runCatching { folix.tools.Images.read(file.readBytes(), file.name).close() }.isSuccess }
+        if (good) then(file.absoluteFile) else message = "${file.name} is not a picture that Folix can read"
+    } }
+    fun pickSignature(tool: ToolTab) = pickFor("Choose a picture of your signature") { file ->
+        work("Reading the picture") { val png = withContext(Dispatchers.IO) { folix.tools.Signing.withoutPaper(file.readBytes(), file.name) }; tools.useSignature(tool, png, true) }
+    }
+
+    /** Whether Folix has put a header or footer into one of these before. */
+    suspend fun hasEdges(items: List<Item>) = withContext(Dispatchers.IO) { items.any { item -> runCatching { item.input.opened(folix.tools.PdfHeaderFooter::isIn) }.getOrDefault(false) } }
 
     /** What is printed is what would be saved, without saving it. */
     fun print(tab: Tab, printer: javax.print.PrintService?, plan: folix.PrintPlan) = work("Printing") {

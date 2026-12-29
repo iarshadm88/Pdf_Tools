@@ -27,6 +27,8 @@ object Sharing {
         runCatching { put(Files(listOf(file))) }.onSuccess { desk.message = if (tab.isChanged) "Copied as it was last saved. Your new changes are not in it." else "Copied. Paste it where you want it." }.onFailure { desk.message = "Another app is using the clipboard. Try again." }
     }
 
+    fun copy(desk: Desk, files: List<File>) { runCatching { put(Files(files)) }.onSuccess { desk.message = "Copied. Paste ${if (files.size == 1) "it" else "them"} where you want." }.onFailure { desk.message = "Another app is using the clipboard. Try again." } }
+
     fun show(desk: Desk, tab: Tab) = tab.file?.let { show(desk, it) }
 
     fun show(desk: Desk, file: File) {

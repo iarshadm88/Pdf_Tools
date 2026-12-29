@@ -1,14 +1,19 @@
 package folix
 
+import org.apache.pdfbox.cos.COSDictionary
 import org.apache.pdfbox.cos.COSName
 import org.apache.pdfbox.io.MemoryUsageSetting
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.PDResources
 import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.font.PDType0Font
+import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream
+import org.apache.pdfbox.pdmodel.interactive.form.*
 import java.awt.Color
 import java.awt.Font
 import java.awt.RenderingHints
@@ -55,7 +60,7 @@ object Samples {
     }
 
     /** Hills with grain, so that it takes as much room as a real photo. */
-    private fun noise(random: Random, kb: Int): ByteArray {
+    internal fun noise(random: Random, kb: Int): ByteArray {
         val image = BufferedImage(SIDE, SIDE, BufferedImage.TYPE_INT_RGB)
         val row = IntArray(SIDE)
         val phase = random.nextInt(1000)
@@ -76,6 +81,40 @@ object Samples {
         }
         writer.dispose()
         return out.toByteArray()
+    }
+
+    /** A form to join a club, with each kind of field. */
+    fun form(target: File) = PDDocument().use { document ->
+        val page = PDPage(PDRectangle.A4).also(document::addPage)
+        val font = PDType0Font.load(document, AppFiles.face("FolixBook-Regular.ttf"), true)
+        val form = PDAcroForm(document).also { document.documentCatalog.acroForm = it }
+        form.defaultResources = PDResources().apply { put(COSName.getPDFName("Helv"), PDType1Font.HELVETICA) }
+        form.defaultAppearance = "/Helv 12 Tf 0 g"
+        fun place(field: PDTerminalField, x: Float, y: Float, w: Float, h: Float) = field.widgets[0].let { it.rectangle = PDRectangle(x, y, w, h); it.page = page; it.isPrinted = true; page.annotations = page.annotations + it }
+        fun look(square: Boolean) = PDAppearanceStream(document).apply { bBox = PDRectangle(16f, 16f); resources = PDResources() }.also { look -> PDPageContentStream(document, look, look.stream.createOutputStream()).use { if (square) { it.addRect(4f, 4f, 8f, 8f); it.fill() } } }
+        PDPageContentStream(document, page).use { content ->
+            fun line(text: String, x: Float, y: Float, size: Float = 12f) { content.beginText(); content.setFont(font, size); content.newLineAtOffset(x, y); content.showText(text); content.endText() }
+            line("Join the orchard club", 72f, 750f, 24f)
+            line("Please fill in every line and bring this page to the spring meeting.", 72f, 720f)
+            line("Name", 72f, 676f); line("Street", 72f, 640f); line("Day", 72f, 604f); line("Why you would like to join", 72f, 568f)
+            line("I can bring tools", 96f, 440f); line("I have read the rules", 96f, 414f)
+            content.setLineWidth(0.7f)
+            listOf(670f, 634f, 598f).forEach { y -> content.addRect(170f, y, 330f, 22f) }
+            content.addRect(72f, 470f, 428f, 90f); content.addRect(72f, 437f, 16f, 16f); content.addRect(72f, 411f, 16f, 16f)
+            content.stroke()
+        }
+        fun text(name: String, label: String, many: Boolean = false) = PDTextField(form).apply { partialName = name; alternateFieldName = label; defaultAppearance = "/Helv 12 Tf 0 g"; isMultiline = many }
+        fun tick(name: String, label: String) = PDCheckBox(form).apply {
+            partialName = name; alternateFieldName = label
+            val looks = COSDictionary().apply { setItem(COSName.getPDFName("Yes"), look(true)); setItem(COSName.OFF, look(false)) }
+            widgets[0].cosObject.setItem(COSName.AP, COSDictionary().apply { setItem(COSName.N, looks) }); widgets[0].cosObject.setItem(COSName.AS, COSName.OFF)
+        }
+        val name = text("name", "Name"); val street = text("street", "Street"); val why = text("why", "Why you would like to join", true)
+        val day = PDComboBox(form).apply { partialName = "day"; alternateFieldName = "Day"; defaultAppearance = "/Helv 12 Tf 0 g"; setOptions(listOf("Monday", "Wednesday", "Saturday")) }
+        val tools = tick("tools", "I can bring tools"); val rules = tick("rules", "I have read the rules")
+        form.fields = listOf(name, street, day, why, tools, rules)
+        place(name, 170f, 670f, 330f, 22f); place(street, 170f, 634f, 330f, 22f); place(day, 170f, 598f, 330f, 22f); place(why, 72f, 470f, 428f, 90f); place(tools, 72f, 437f, 16f, 16f); place(rules, 72f, 411f, 16f, 16f)
+        document.save(target)
     }
 
     fun letter(target: File) = PDDocument().use { document ->

@@ -33,6 +33,12 @@ private interface PdfiumLibrary : Library {
     fun FPDFBitmap_CreateEx(width: Int, height: Int, format: Int, pixels: Pointer, stride: Int): Pointer?
     fun FPDFBitmap_Destroy(bitmap: Pointer)
     fun FPDF_RenderPageBitmap(bitmap: Pointer, page: Pointer, x: Int, y: Int, width: Int, height: Int, turn: Int, flags: Int)
+    fun FPDF_GetFormType(document: Pointer): Int
+    fun FPDFDOC_InitFormFillEnvironment(document: Pointer, info: Pointer): Pointer?
+    fun FPDFDOC_ExitFormFillEnvironment(form: Pointer)
+    fun FORM_OnAfterLoadPage(page: Pointer, form: Pointer)
+    fun FORM_OnBeforeClosePage(page: Pointer, form: Pointer)
+    fun FPDF_FFLDraw(form: Pointer, bitmap: Pointer, page: Pointer, x: Int, y: Int, width: Int, height: Int, turn: Int, flags: Int)
     fun FPDF_PageToDevice(page: Pointer, x: Int, y: Int, width: Int, height: Int, turn: Int, pageX: Double, pageY: Double, outX: IntByReference, outY: IntByReference): Int
     fun FPDFText_LoadPage(page: Pointer): Pointer?
     fun FPDFText_ClosePage(text: Pointer)
@@ -117,6 +123,13 @@ object Pdfium {
         val isEncrypted = library.FPDF_GetSecurityHandlerRevision(pointer) >= 0
         val isSigned = library.FPDF_GetSignatureCount(pointer) > 0
 
+        /** Whether there are fields to fill in. */
+        val hasForm = library.FPDF_GetFormType(pointer) in 1..3
+        // PDFium reads this for as long as the form is there: nothing but its version, because nothing is typed through it.
+        private val formInfo = Memory(1024).apply { clear() }
+        /** Fields are not drawn with the page, but by the part of PDFium that would also let people type in them. */
+        private val form: Pointer? = if (!hasForm) null else listOf(1, 2).firstNotNullOfOrNull { version -> formInfo.setInt(0, version); library.FPDFDOC_InitFormFillEnvironment(pointer, formInfo) }
+
         /** Annotations that are not drawn: the window draws them itself, or they were removed. */
         private val hidden = HashMap<Int, Set<Int>>()
 
@@ -155,7 +168,13 @@ object Pdfium {
                 }
                 val bitmap = library.FPDFBitmap_CreateEx(width, rows, BGRX, pixels, width * 4)
                 try {
-                    library.FPDF_RenderPageBitmap(bitmap ?: throw IOException("Not enough memory"), page, 0, -top, width, height, turn, ANNOTATIONS or (if (printing) PRINTING else 0))
+                    val flags = ANNOTATIONS or (if (printing) PRINTING else 0)
+                    library.FPDF_RenderPageBitmap(bitmap ?: throw IOException("Not enough memory"), page, 0, -top, width, height, turn, flags)
+                    if (form != null) {
+                        library.FORM_OnAfterLoadPage(page, form)
+                        library.FPDF_FFLDraw(form, bitmap, page, 0, -top, width, height, turn, flags)
+                        library.FORM_OnBeforeClosePage(page, form)
+                    }
                 } finally {
                     bitmap?.let(library::FPDFBitmap_Destroy)
                 }
@@ -303,7 +322,7 @@ object Pdfium {
         }
 
         override fun close() = synchronized(lock) {
-            if (!closed) library.FPDF_CloseDocument(pointer)
+            if (!closed) { form?.let(library::FPDFDOC_ExitFormFillEnvironment); library.FPDF_CloseDocument(pointer) }
             closed = true
         }
     }

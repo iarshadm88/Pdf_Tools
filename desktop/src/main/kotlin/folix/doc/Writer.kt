@@ -61,7 +61,7 @@ object Writer {
     fun isUntouched(content: Content) = content.marks.isEmpty() && content.removed.isEmpty()
 
     /** A locked PDF stays locked, with the password it was opened with. */
-    private fun protect(document: PDDocument, password: String?) {
+    internal fun protect(document: PDDocument, password: String?) {
         if (!document.isEncrypted) return
         if (password.isNullOrEmpty()) {
             // It opened without a password, and its owner allows changes: there is nothing to keep secret.
@@ -69,6 +69,11 @@ object Writer {
         } else {
             document.protect(StandardProtectionPolicy(password, password, document.currentAccessPermission).apply { encryptionKeyLength = 256; isPreferAES = true })
         }
+    }
+
+    /** The same for a new PDF with pages of a locked one, which gave [rights]. */
+    internal fun lock(document: PDDocument, password: String?, rights: org.apache.pdfbox.pdmodel.encryption.AccessPermission) {
+        if (!password.isNullOrEmpty()) document.protect(StandardProtectionPolicy(password, password, rights).apply { encryptionKeyLength = 256; isPreferAES = true })
     }
 
     private fun arrange(document: PDDocument, base: Source?, content: Content, others: MutableMap<Source, PDDocument>): List<PDPage> {
@@ -108,7 +113,7 @@ object Writer {
         return pages
     }
 
-    private fun settle(page: PDPage) {
+    internal fun settle(page: PDPage) {
         page.resources?.let { page.resources = it }
         val media = page.mediaBox
         val crop = page.cropBox
@@ -118,18 +123,20 @@ object Writer {
     }
 
     /** A copy of a page that brings nothing along but what is on it. */
-    private fun foreign(document: PDDocument, page: PDPage): PDPage {
+    internal fun foreign(document: PDDocument, page: PDPage): PDPage {
         val copy = document.importPage(page)
         copy.resources = page.resources
         listOf("StructParents", "B", "PieceInfo", "Metadata", "AA", "Tabs").forEach { copy.cosObject.removeItem(COSName.getPDFName(it)) }
         val annotations = page.cosObject.getDictionaryObject(COSName.ANNOTS) as? COSArray ?: return copy
         val kept = COSArray()
+        val fields = mutableListOf<COSDictionary>()
         for (i in 0 until annotations.size()) {
             val item = annotations.getObject(i) as? COSDictionary ?: continue
             val action = item.getDictionaryObject(COSName.A) as? COSDictionary
             when (item.getNameAsString(COSName.SUBTYPE)) {
-                // Fields belong to the form of the other file, and small windows to their notes.
-                "Widget", "Popup" -> continue
+                // Fields belong to the form of the other file. What is filled in becomes a part of the page.
+                "Widget" -> { fields += item; continue }
+                "Popup" -> continue
                 // Leads to pages that are not here. Addresses still work.
                 "Link" -> if (action == null || action.getNameAsString(COSName.S) != "URI") continue
             }
@@ -139,6 +146,7 @@ object Writer {
             })
         }
         if (kept.size() == 0) copy.cosObject.removeItem(COSName.ANNOTS) else copy.cosObject.setItem(COSName.ANNOTS, kept)
+        folix.tools.Burn.into(document, copy, fields)
         return copy
     }
 

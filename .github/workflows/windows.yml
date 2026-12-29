@@ -55,7 +55,7 @@ jobs:
           if ($LASTEXITCODE) { Select-String -Path build.txt -Pattern '^e: |FAILED|went wrong|^> ' | Select-Object -First 30 | ForEach-Object { "::error title=Build::$($_.Line)" }; exit 1 }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item (Get-ChildItem build/compose/binaries/main/msi/*.msi) out/
-          Compress-Archive -Path build/compose/binaries/main/app/Folix -DestinationPath out/Folix-0.2.0-portable.zip -CompressionLevel Optimal
+          Compress-Archive -Path build/compose/binaries/main/app/Folix -DestinationPath out/Folix-0.3.0-portable.zip -CompressionLevel Optimal
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object out/sizes.txt
 
       - name: Install for one person, without asking for an administrator
@@ -121,12 +121,12 @@ jobs:
       - name: A newer version replaces it, and it can be removed
         if: always() && env.EXE
         run: |
-          ./gradlew.bat packageMsi '-PFOLIX_VERSION=0.2.1' --console=plain -q
-          $next = (Get-ChildItem build/compose/binaries/main/msi/*0.2.1*.msi).FullName
+          ./gradlew.bat packageMsi '-PFOLIX_VERSION=0.3.1' --console=plain -q
+          $next = (Get-ChildItem build/compose/binaries/main/msi/*0.3.1*.msi).FullName
           Start-Process msiexec -ArgumentList "/i `"$next`" /qn" -Wait
           $found = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Folix')
-          $good = $found.Count -eq 1 -and $found[0].DisplayVersion -eq '0.2.1' -and (Test-Path $env:EXE)
-          "::notice title=Update::$(if ($good) { 'OK    0.2.1 took the place of 0.2.0' } else { "WRONG $($found | ForEach-Object DisplayVersion)" })"
+          $good = $found.Count -eq 1 -and $found[0].DisplayVersion -eq '0.3.1' -and (Test-Path $env:EXE)
+          "::notice title=Update::$(if ($good) { 'OK    0.3.1 took the place of 0.3.0' } else { "WRONG $($found | ForEach-Object DisplayVersion)" })"
           Start-Process msiexec -ArgumentList "/x `"$next`" /qn" -Wait
           "::notice title=Remove::$(if (Test-Path $env:EXE) { 'WRONG it is still there' } else { 'OK    nothing is left of the program' })"
           if (-not $good) { exit 1 }
@@ -138,7 +138,7 @@ jobs:
           $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
           $quality = New-Object Drawing.Imaging.EncoderParameters 1
           $quality.Param[0] = New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality, [long]62)
-          foreach ($name in 'tour/home', 'tour/read-menu', 'tour/read-fit', 'tour/annotate', 'tour/search', 'tour/pages-beside', 'tour/print', 'tour/annotate-large-dark', 'tour/home-dark', 'tour/question-replace', 'tour-150/read-scroll', 'tour-150/annotate', 'tour-150/home', 'self-test/printed') {
+          foreach ($name in 'tour/home', 'tour/tools', 'tour/tool-merge', 'tour/tool-compress', 'tour/tool-edges', 'tour/tool-crop', 'tour/tool-sign', 'tour/read-form-filled', 'tour/tool-compress-large-dark', 'tour-150/tool-compress', 'tour-150/tool-watermark', 'tour-150/tool-sign-pad', 'tour-150/tool-form', 'tour-150/tool-lock') {
             if (-not (Test-Path "out/$name.png")) { "No $name"; continue }
             $image = [Drawing.Image]::FromFile("$PWD\out\$name.png")
             $scale = [Math]::Min(1, 1000 / $image.Width)
@@ -156,12 +156,12 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          path: desktop/out/Folix-0.2.0.msi
+          path: desktop/out/Folix-0.3.0.msi
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: desktop/out/Folix-0.2.0-portable.zip
+          path: desktop/out/Folix-0.3.0-portable.zip
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v4

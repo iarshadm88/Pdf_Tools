@@ -32,6 +32,13 @@ import java.awt.datatransfer.DataFlavor
 import java.io.File
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalComposeUiApi::class)
+internal val DragAndDropEvent.isFiles get() = awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+
+/** The files that were dropped, if they are files. */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun DragAndDropEvent.files(): List<File>? = runCatching { (awtTransferable.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<File>() }.getOrNull()
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun App(desk: Desk, speaker: Speaker, chrome: Chrome, logo: Painter) {
@@ -46,8 +53,8 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome, logo: Painter) {
             override fun onEnded(event: DragAndDropEvent) { dropping = false }
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 dropping = false
-                val files = runCatching { (event.awtTransferable.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<File>() }.getOrNull() ?: return false
-                desk.open(files)
+                val files = event.files() ?: return false
+                desk.toolTab?.let { desk.tools.add(it, files) } ?: desk.open(files)
                 return true
             }
         }
@@ -58,12 +65,17 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome, logo: Painter) {
     desk.tabs.forEach { tab -> key(tab) { LaunchedEffect(tab) { snapshotFlow { tab.content }.collectLatest { delay(1500); desk.rescue(tab) } } } }
     val keyboard = remember { FocusRequester() }
     val tab = desk.tab
-    LaunchedEffect(tab, tab?.mode, tab?.typing, desk.ask, desk.store.settings.layout, desk.refocus) { if (tab?.typing == null && desk.ask == null) runCatching { keyboard.requestFocus() } }
+    LaunchedEffect(tab, desk.toolTab, tab?.mode, tab?.typing, desk.ask, desk.store.settings.layout, desk.refocus) { if (tab?.typing == null && desk.ask == null) runCatching { keyboard.requestFocus() } }
     CompositionLocalProvider(LocalColours provides colours, LocalDesk provides desk) {
-        Column(Modifier.fillMaxSize().background(colours.ground).dragAndDropTarget({ it.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) }, drop)) {
+        Column(Modifier.fillMaxSize().background(colours.ground).dragAndDropTarget({ it.isFiles }, drop)) {
             TabStrip(desk, chrome, logo)
             Box(Modifier.weight(1f).fillMaxWidth().focusRequester(keyboard).focusable()) {
+                val tool = desk.toolTab
                 when {
+                    tool != null -> {
+                        key(tool) { ToolView(desk, tool) }
+                        (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
+                    }
                     tab == null -> {
                         Home(desk)
                         (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
@@ -129,12 +141,22 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
     if (event.isCtrlPressed && !event.isAltPressed) {
         when (key) {
             Key.O -> desk.pickAndOpen()
-            Key.W, Key.F4 -> tab?.let(desk::close) ?: return false
-            Key.Tab -> { val all = listOf(null) + desk.tabs; desk.show(all[(all.indexOf(tab) + (if (event.isShiftPressed) -1 else 1) + all.size) % all.size]) }
-            Key.S -> if (tab == null || desk.busy != null) return false else if (event.isShiftPressed) desk.saveAs(tab) else desk.save(tab)
+            Key.W, Key.F4 -> desk.toolTab?.let(desk::close) ?: tab?.let(desk::close) ?: return false
+            Key.Tab -> {
+                val all: List<Any?> = listOf(null) + desk.tabs + desk.tools.open
+                val next = all[(all.indexOf(desk.toolTab ?: tab) + (if (event.isShiftPressed) -1 else 1) + all.size) % all.size]
+                if (next is ToolTab) desk.showTool(next) else desk.show(next as Tab?)
+            }
+            Key.S -> if (desk.toolTab != null) desk.toolTab?.let { if (it.outcome == null) desk.tools.run(it) } else if (tab == null || desk.busy != null) return false else if (event.isShiftPressed) desk.saveAs(tab) else desk.save(tab)
             Key.P -> tab?.let { desk.ask = Ask.Print(it) } ?: return false
             else -> return if (tab == null || typing() && key != Key.F) false else control(desk, tab, event)
         }
+        return true
+    }
+    desk.toolTab?.let { tool ->
+        val step = when (key) { Key.PageDown -> 1; Key.PageUp -> -1; Key.DirectionRight -> 1; Key.DirectionLeft -> -1; else -> 0 }
+        if (typing() || step == 0 || tool.current == null) return false
+        tool.page = (tool.page + step).coerceIn(0, tool.current!!.pages - 1)
         return true
     }
     if (tab == null) return false

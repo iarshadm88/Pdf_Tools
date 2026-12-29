@@ -16,6 +16,12 @@ When one of these is mended on one side, look at the other.
 | `src/main/kotlin/folix/doc/PageTint.kt`, the colours | `…/ui/viewer/PageTint.kt` | written anew around them |
 | `src/main/kotlin/folix/doc/Marks.kt`, stamps and shapes | `…/ui/viewer/Markup.kt` | written anew around them |
 | `src/main/kotlin/folix/doc/Writer.kt`, putting pages in order | `…/ui/viewer/PageArranger.kt` | also pages of other files, and turned ones |
+| `src/main/kotlin/folix/tools/HeaderFooter.kt` | `…/domain/operations/PdfHeaderFooter.kt` | reading and writing the file; keeps a lock |
+| `src/main/kotlin/folix/tools/Crop.kt` | `…/ui/crop/CropState.kt`, `CropWriter.kt`, `CropPages.kt` (content of a page), `…/ui/components/ToolPreview.kt` (CropMargins) | draws with PDFium |
+| `src/main/kotlin/folix/tools/Forms.kt` | `…/ui/forms/PdfForm.kt`, `…/domain/operations/PdfFormFiller.kt` | put together, plain values |
+| `src/main/kotlin/folix/tools/Watermark.kt` | `…/domain/operations/PdfWatermarker.kt` | written anew around it: colours, and all over the page |
+| `src/main/kotlin/folix/tools/Letters.kt` | `…/ui/viewer/Lettering.kt` | outlines from the fonts of the computer |
+| `src/main/kotlin/folix/tools/PageRebuild.kt`, hidden words | `…/ui/viewer/HiddenText.kt` | words come from PDFium |
 | `src/main/kotlin/folix/ui/Look.kt`, the colours | `…/ui/theme/Color.kt` | two colours more, for windows |
 
 Used from `app/` while building, not copied: the Word page (`assets/docx_viewer`), the fonts for editing text

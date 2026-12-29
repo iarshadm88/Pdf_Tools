@@ -137,6 +137,8 @@ class Tab(source: Source?, content: Content, name: String) {
     // region What is shown
 
     var mode by mutableStateOf(Mode.READ)
+    /** The word about its form was closed. */
+    var formSeen by mutableStateOf(false)
     var page by mutableIntStateOf(0)
     val list = LazyListState()
     /** Where pages are in the window: left, top, and dots to a point. Pages of the organiser have their middle here. */
