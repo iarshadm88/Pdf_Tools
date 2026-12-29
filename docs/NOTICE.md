@@ -34,6 +34,7 @@ Changes on the `feature/redesign` branch, from December 2026:
 - the PDF's own text is changed right on the page, line by line or cell by cell
 - a font file can be added for PDFs that only name their font
 - cropping fits itself to the content, on any pages and in any shape, hides or deletes the edges, and works inside the viewer
+- the page number tool became headers and footers: text, numbers, dates, chapters and a logo, which can be replaced or removed later
 - pages are dragged, removed and brought back in the viewer; forms are filled in on the page; compressing shows before and after
 - the tool screens were written anew; watermarks take any script; page numbers, watermarks, OCR text and flattening follow turned pages; form values are drawn
 - the PDF tool screens accept the PDF that is open in the viewer

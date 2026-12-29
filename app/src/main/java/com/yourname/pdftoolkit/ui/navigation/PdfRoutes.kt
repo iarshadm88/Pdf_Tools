@@ -78,7 +78,7 @@ fun NavGraphBuilder.pdfToolScreens(navController: NavHostController) {
     tool(Screen.FillForms) { back, uri -> FillFormsScreen(back, initialUri = uri) }
     tool(Screen.Flatten) { back, uri -> FlattenScreen(back, initialUri = uri) }
     tool(Screen.InvertPdf) { back, uri -> InvertPdfScreen(back, initialUri = uri) }
-    tool(Screen.PageNumber) { back, uri -> PageNumberScreen(back, initialUri = uri) }
+    tool(Screen.PageNumber) { back, uri -> HeaderFooterScreen(back, initialUri = uri) }
     tool(Screen.Metadata) { back, uri -> MetadataScreen(back, initialUri = uri) }
     tool(Screen.Repair) { back, uri -> RepairScreen(back, initialUri = uri) }
 }

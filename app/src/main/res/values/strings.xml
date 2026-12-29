@@ -101,7 +101,7 @@
     <!-- Tool Names - Optimize -->
     <string name="tool_compress_pdf">Compress PDF</string>
     <string name="tool_repair_pdf">Repair PDF</string>
-    <string name="tool_page_numbers">Page Numbers</string>
+    <string name="tool_page_numbers">Header and Footer</string>
     <string name="tool_view_metadata">View Metadata</string>
 
     <!-- Tool Descriptions -->
@@ -166,7 +166,7 @@
     <string name="desc_flatten_pdf">Merge annotations to content</string>
     <string name="desc_compress_pdf">Reduce PDF file size</string>
     <string name="desc_repair_pdf">Fix corrupted PDF files</string>
-    <string name="desc_page_numbers">Add page numbers to your PDF</string>
+    <string name="desc_page_numbers">Page numbers, text, dates or a logo on every page</string>
     <string name="desc_view_metadata">View and edit PDF properties</string>
     <string name="desc_reorder_pages">Reorder PDF pages</string>
     <string name="desc_delete_pages">Remove pages from PDF</string>
@@ -517,8 +517,6 @@
     <string name="repair_analyzing_structure">Analyzing PDF structure...</string>
     <string name="extract_title">Extract Text</string>
     <string name="extract_no_pdf_subtitle">Select a PDF to extract text content</string>
-    <string name="pagenum_title">Page Numbers</string>
-    <string name="pagenum_no_pdf_subtitle">Select a PDF to add page numbers</string>
     <string name="licenses_title">Open Source Licenses</string>
     <string name="cd_open_link">Open link</string>
 
@@ -900,10 +898,8 @@
     <string name="place_middle">Middle</string>
     <string name="place_everywhere">All over the page</string>
     <string name="place_top_left">Top left</string>
-    <string name="place_top_middle">Top middle</string>
     <string name="place_top_right">Top right</string>
     <string name="place_bottom_left">Bottom left</string>
-    <string name="place_bottom_middle">Bottom middle</string>
     <string name="place_bottom_right">Bottom right</string>
     <string name="side_left">Left</string>
     <string name="side_top">Top</string>
@@ -914,11 +910,6 @@
     <string name="watermark_picture">Picture</string>
     <string name="watermark_other_image">Choose another picture</string>
     <string name="watermark_strength">How strong</string>
-    <string name="pagenum_working">Adding page numbers…</string>
-    <string name="pagenum_add">Add page numbers</string>
-    <string name="pagenum_first">First page with a number</string>
-    <string name="pagenum_done">Page numbers added</string>
-    <string name="pagenum_result">Pages with a number: %1$d</string>
     <string name="crop_working">Cropping…</string>
     <string name="crop_no_pdf">Cut off the edges, or keep just one part of a page</string>
     <string name="crop_opening">Opening the PDF…</string>
@@ -1335,5 +1326,58 @@
     <plurals name="merge_done_note">
         <item quantity="one">%1$d file in one PDF.</item>
         <item quantity="other">%1$d files in one PDF.</item>
+    </plurals>
+    <string name="edge_no_pdf">Put page numbers, text, dates or a logo at the edges of its pages</string>
+    <string name="edge_top_left">Header, left</string>
+    <string name="edge_top_middle">Header, middle</string>
+    <string name="edge_top_right">Header, right</string>
+    <string name="edge_bottom_left">Footer, left</string>
+    <string name="edge_bottom_middle">Footer, middle</string>
+    <string name="edge_bottom_right">Footer, right</string>
+    <string name="edge_empty">Empty</string>
+    <string name="edge_text">Text</string>
+    <string name="edge_part_page">Page number</string>
+    <string name="edge_part_pages">Total pages</string>
+    <string name="edge_part_date">Date</string>
+    <string name="edge_part_file">File name</string>
+    <string name="edge_part_chapter">Chapter</string>
+    <string name="edge_quick">Ready-made</string>
+    <string name="edge_add_logo">Add a logo</string>
+    <string name="edge_logo_here">Put the logo here</string>
+    <string name="edge_logo_size">Logo height</string>
+    <string name="edge_other_logo">Another logo</string>
+    <string name="edge_no_logo">Remove the logo</string>
+    <string name="edge_logo_unreadable">This picture cannot be used.</string>
+    <string name="edge_mm">%1$d mm</string>
+    <string name="edge_pages">Pages</string>
+    <string name="edge_not_first">Not the first</string>
+    <string name="edge_shown">Page shown above, of %1$d</string>
+    <string name="edge_mirror">Swap left and right on even pages</string>
+    <string name="edge_mirror_note">For paper that is printed on both sides, like a book</string>
+    <string name="edge_numbers">Page numbers</string>
+    <string name="edge_start">Start with</string>
+    <string name="edge_distance">Distance from the edge</string>
+    <string name="edge_bold">Bold</string>
+    <string name="edge_line">Thin line</string>
+    <string name="edge_grey">Grey</string>
+    <string name="edge_blue">Blue</string>
+    <string name="edge_red">Red</string>
+    <string name="edge_green">Green</string>
+    <string name="edge_room">Make room for it</string>
+    <string name="edge_room_note">The page becomes a little taller. Nothing on it moves or gets smaller.</string>
+    <string name="edge_has_one">There is one already</string>
+    <string name="edge_has_one_note">Folix added a header or footer to this PDF before. Saving puts the new one in its place.</string>
+    <string name="edge_remove">Save without it</string>
+    <string name="edge_removed">The header and footer are gone.</string>
+    <string name="edge_save">Add to the PDF</string>
+    <string name="edge_working">Writing on the pages…</string>
+    <string name="edge_done">Header and footer</string>
+    <plurals name="edge_done_note">
+        <item quantity="one">It is on %1$d page.</item>
+        <item quantity="other">It is on %1$d pages.</item>
+    </plurals>
+    <plurals name="edge_taken">
+        <item quantity="one">Something is already there on page %1$s.</item>
+        <item quantity="other">Something is already there on pages %1$s.</item>
     </plurals>
 </resources>

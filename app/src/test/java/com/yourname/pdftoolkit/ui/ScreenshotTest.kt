@@ -261,6 +261,8 @@ class ScreenshotTest {
             tap(R.string.nav_tab_tools)
             app.shoot("$theme-6-tools")
             tap(R.string.tool_compress_pdf)
+            // The turned page is written into a file first.
+            waitFor(R.string.save_choose_place)
             app.shoot("$theme-7-compress")
             try {
                 compose.onAllNodes(hasText(context.getString(R.string.tool_compress_pdf)) and hasClickAction()).onLast().performClick()
@@ -533,6 +535,29 @@ class ScreenshotTest {
                     app.shoot("tool-form-typing" + if (dark) "-dark" else "")
                 }
             }
+        }
+        // A header with a logo, a line and the chapter, and what it finds in its way.
+        runBlocking {
+            File(context.filesDir, "header_footer").mkdirs()
+            File(picture(0).path!!).copyTo(File(context.filesDir, "header_footer/logo_1"), overwrite = true)
+            com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(
+                context, "header_footer", "all",
+                """{"texts":{"TOP_RIGHT":"[file], [date]","BOTTOM_LEFT":"[chapter]","BOTTOM_RIGHT":"Page [page] of [pages]"},"logoSpot":"TOP_LEFT","logoHeight":30,"size":11,"color":1785824,"bold":true,"distance":24,"line":true,"style":"DIGITS","mirror":false}"""
+            )
+        }
+        for (dark in themes) ActivityScenario.launch(MainActivity::class.java).use { app ->
+            app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = dark) { com.yourname.pdftoolkit.ui.screens.HeaderFooterScreen({}, stored) } } }
+            Thread.sleep(3500)
+            compose.waitForIdle()
+            Thread.sleep(1500)
+            val suffix = if (dark) "-dark" else ""
+            app.shoot("tool-edge$suffix")
+            compose.onNodeWithContentDescription(context.getString(R.string.edge_top_left)).performClick()
+            app.shoot("tool-edge-logo$suffix")
+            compose.onNodeWithText(context.getString(R.string.edge_mirror)).performScrollTo()
+            app.shoot("tool-edge-pages$suffix")
+            compose.onNodeWithText(context.getString(R.string.edge_line)).performScrollTo()
+            app.shoot("tool-edge-look$suffix")
         }
         for ((id, screen) in listOf<Pair<String, @androidx.compose.runtime.Composable () -> Unit>>(
             "html" to { com.yourname.pdftoolkit.ui.screens.HtmlToPdfScreen({}) },

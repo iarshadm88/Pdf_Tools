@@ -95,22 +95,6 @@ class PagesTest {
         }
     }
 
-    @Test
-    fun `page numbers stand at the bottom of a turned page`() {
-        val output = folder.newFile()
-        runBlocking {
-            output.outputStream().use {
-                PdfPageNumberer().addPageNumbers(context, Uri.fromFile(document(rotation = 90)), it, PageNumberOptions(format = PageNumberFormat.PREFIXED, position = PageNumberPosition.BOTTOM_CENTER)).getOrThrow()
-            }
-        }
-        PDDocument.load(output).use {
-            val number = chars(it).filter { char -> char.turn == 0 && char.text.isNotBlank() }
-            assertTrue(number.isNotEmpty())
-            assertTrue(chars(it).joinToString { c -> "${c.text} ${c.turn} ${c.box}" }, number.all { char -> char.box.top > 0.85f })
-            assertEquals(0.5f, (number.first().box.left + number.last().box.right) / 2, 0.02f)
-        }
-    }
-
     private fun watermarked(text: String, source: File): Pair<WatermarkResult, File> {
         val output = folder.newFile()
         return runBlocking {

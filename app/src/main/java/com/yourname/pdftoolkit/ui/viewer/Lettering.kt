@@ -5,6 +5,7 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.Typeface
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.util.Matrix
 import java.io.IOException
@@ -15,10 +16,10 @@ internal sealed class Lettering(val width: Float) {
     /** Draws it with its start on the line at the origin of [matrix]. */
     abstract fun draw(cs: PDPageContentStream, matrix: Matrix, size: Float)
 
-    private class Plain(private val text: String) : Lettering(FONT.getStringWidth(text) / 1000f) {
+    private class Plain(private val text: String, private val font: PDFont) : Lettering(font.getStringWidth(text) / 1000f) {
         override fun draw(cs: PDPageContentStream, matrix: Matrix, size: Float) {
             cs.beginText()
-            cs.setFont(FONT, size)
+            cs.setFont(font, size)
             cs.setTextMatrix(matrix)
             cs.showText(text)
             cs.endText()
@@ -41,18 +42,17 @@ internal sealed class Lettering(val width: Float) {
     }
 
     companion object {
-        private val FONT = PDType1Font.HELVETICA_BOLD
         private const val DRAWN = 200f
 
         /** As text if the font every PDF viewer has can write it. Otherwise the phone's own letters are traced, joined the way their script wants it. */
-        fun of(text: String): Lettering {
+        fun of(text: String, bold: Boolean = true): Lettering {
             try {
-                return Plain(text)
+                return Plain(text, if (bold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA)
             } catch (e: IllegalArgumentException) {
                 // Not in this font.
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 textSize = DRAWN
             }
             val path = Path()
