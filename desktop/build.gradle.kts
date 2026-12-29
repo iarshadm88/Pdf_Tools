@@ -3,6 +3,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 plugins {
     kotlin("jvm") version "2.4.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    kotlin("plugin.serialization") version "2.4.21"
     id("org.jetbrains.compose") version "1.13.0"
 }
 
@@ -17,6 +18,8 @@ dependencies {
     implementation("org.apache.pdfbox:pdfbox:2.0.37")
     implementation("net.java.dev.jna:jna:5.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.runtime:jbr-api:1.12.0")
     natives("dev.nucleusframework:pdfium-jvm:161.0.8218.0")
     natives("org.bytedeco:tesseract:5.5.3-1.5.14:$platform")
     natives("org.bytedeco:leptonica:1.87.0-1.5.14:$platform")
@@ -71,6 +74,7 @@ compose.desktop.application {
         licenseFile = rootDir.resolve("../LICENSE")
         appResourcesRootDir = appFiles
         modules("java.instrument", "java.management", "java.naming", "jdk.unsupported", "jdk.accessibility", "jdk.crypto.ec")
+        fileAssociation(mimeType = "application/pdf", extension = "pdf", description = "PDF document", windowsIconFile = rootDir.resolve("icons/folix.ico"))
         windows {
             iconFile = rootDir.resolve("icons/folix.ico")
             // For one person, so that nobody has to be an administrator.

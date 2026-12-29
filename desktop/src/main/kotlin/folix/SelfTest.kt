@@ -3,7 +3,6 @@ package folix
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.text.PDFTextStripper
 import java.awt.image.BufferedImage
-import java.awt.print.PrinterJob
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -129,6 +128,13 @@ internal class SelfTest(private val folder: File, private val pages: Int, privat
 
         check("Print") { print() }
 
+        if (AppFiles.isWindows) try {
+            val voice = folix.desk.Speaker.Voice()
+            val time = timed { voice.say("The gate is open.") }
+            voice.process.destroy()
+            say("OK    Read aloud: a sentence in $time")
+        } catch (e: Exception) { say("NOT TESTED: reading aloud, this computer has no voice or no sound (${e.message})") }
+
         System.gc()
         val used = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } / 1_000_000
         say("Java memory at the end: $used MB. Java ${System.getProperty("java.version")}, ${System.getProperty("os.name")}")
@@ -139,7 +145,6 @@ internal class SelfTest(private val folder: File, private val pages: Int, privat
 
     private fun print(): String {
         val source = File(folder, "word.pdf").takeIf { it.exists() } ?: File(folder, "letter.pdf")
-        val job = PrinterJob.getPrinterJob()
         val wishes = HashPrintRequestAttributeSet()
         val printers = PrintServiceLookup.lookupPrintServices(null, null).map { it.name }
         return Pdfium.open(source).use { document ->
@@ -147,9 +152,9 @@ internal class SelfTest(private val folder: File, private val pages: Int, privat
                 val service = PrintServiceLookup.lookupPrintServices(null, null).firstOrNull { "Print to PDF" in it.name }
                     ?: return "NOT TESTED, this computer has no Print to PDF. Printers: $printers"
                 val target = File(folder, "printed.pdf")
-                job.printService = service
                 wishes.add(Destination(target.toURI()))
-                val time = timed { Printing.print(document, job, wishes) }
+                val plan = PrintPlan(List(document.pageCount) { it }, sheet = Printing.sheets(service).let { all -> all.firstOrNull { it.name == "A4" } ?: all.first() })
+                val time = timed { Printing.print(document, service, plan, "Folix test", wishes) }
                 // The printer goes on after Java is done.
                 val end = System.currentTimeMillis() + 60_000
                 while (runCatching { Pdfium.pageCount(target) }.getOrDefault(0) == 0 && System.currentTimeMillis() < end) Thread.sleep(500)
@@ -160,10 +165,7 @@ internal class SelfTest(private val folder: File, private val pages: Int, privat
             } else {
                 val target = File(folder, "printed.ps")
                 val factory = StreamPrintServiceFactory.lookupStreamPrintServiceFactories(DocFlavor.SERVICE_FORMATTED.PRINTABLE, "application/postscript").first()
-                target.outputStream().use { out ->
-                    job.printService = factory.getPrintService(out)
-                    Printing.print(document, job, wishes)
-                }
+                target.outputStream().use { out -> Printing.print(document, factory.getPrintService(out), PrintPlan(List(document.pageCount) { it }), "Folix test", wishes) }
                 "to PostScript, ${target.length() / 1000} KB. Printers: $printers"
             }
         }

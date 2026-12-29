@@ -1,0 +1,226 @@
+package folix.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import folix.desk.*
+import folix.doc.Mark
+import folix.doc.MarkKind
+import folix.doc.PageTint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.awt.datatransfer.DataFlavor
+import java.io.File
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@Composable
+fun App(desk: Desk, speaker: Speaker, chrome: Chrome, logo: Painter) {
+    val system = isSystemInDarkTheme()
+    val colours = when (desk.store.settings.theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.BLACK -> Black; Theme.SYSTEM -> if (system) Dark else Light }
+    var menu by remember { mutableStateOf<PageMenu?>(null) }
+    var dropping by remember { mutableStateOf(false) }
+    val drop = remember {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) { dropping = true }
+            override fun onExited(event: DragAndDropEvent) { dropping = false }
+            override fun onEnded(event: DragAndDropEvent) { dropping = false }
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                dropping = false
+                val files = runCatching { (event.awtTransferable.getTransferData(DataFlavor.javaFileListFlavor) as List<*>).filterIsInstance<File>() }.getOrNull() ?: return false
+                desk.open(files)
+                return true
+            }
+        }
+    }
+    // A message goes away by itself.
+    LaunchedEffect(desk.message) { if (desk.message != null) { delay(7000); desk.message = null } }
+    // Unsaved work is kept on the disk shortly after each change.
+    desk.tabs.forEach { tab -> key(tab) { LaunchedEffect(tab) { snapshotFlow { tab.content }.collectLatest { delay(1500); desk.rescue(tab) } } } }
+    val keyboard = remember { FocusRequester() }
+    val tab = desk.tab
+    LaunchedEffect(tab, tab?.mode, tab?.typing, desk.ask, desk.store.settings.layout, desk.refocus) { if (tab?.typing == null && desk.ask == null) runCatching { keyboard.requestFocus() } }
+    CompositionLocalProvider(LocalColours provides colours, LocalDesk provides desk) {
+        Column(Modifier.fillMaxSize().background(colours.ground).dragAndDropTarget({ it.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) }, drop)) {
+            TabStrip(desk, chrome, logo)
+            Box(Modifier.weight(1f).fillMaxWidth().focusRequester(keyboard).focusable()) {
+                when {
+                    tab == null -> {
+                        Home(desk)
+                        (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
+                    }
+                    tab.mode == Mode.PAGES -> key(tab) { Organiser(desk, tab) }
+                    else -> key(tab) { Reader(desk, tab, speaker) { menu = it } }
+                }
+                menu?.let { now -> Popover({ menu = null }, IntOffset(now.at.x.roundToInt(), now.at.y.roundToInt())) { RightMenu(desk, speaker, now) { menu = null } } }
+                Questions(desk)
+                if (dropping) Box(Modifier.fillMaxSize().padding(10.dp).border(3.dp, colours.accentLine, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RightMenu(desk: Desk, speaker: Speaker, menu: PageMenu, onClose: () -> Unit) = Card(Modifier.width(256.dp)) {
+    val tab = menu.tab
+    val page = menu.page
+    val picked = tab.pickedMark()?.takeIf { it.first.id == page.id }?.second
+    val chosen = tab.chosen?.takeIf { it.page == page.id }
+    @Composable fun item(text: String, keys: String = "", enabled: Boolean = true, danger: Boolean = false, run: () -> Unit) = MenuItem(text, keys, enabled = enabled, danger = danger) { onClose(); run() }
+    fun mark(kind: MarkKind) {
+        val lines = Tab.lines(page, chosen!!.range)
+        if (lines.isNotEmpty()) tab.add(page, Mark(kind, desk.pens.value[kind]?.color ?: Desk.RED, boxes = lines))
+        tab.chosen = null
+    }
+    if (picked != null) {
+        if (picked.kind == MarkKind.TEXT || picked.kind == MarkKind.NOTE) item("Change the words") { if (picked.kind == MarkKind.TEXT) tab.change(tab.content.with(page, tab.marks(page))); tab.typing = page.id to picked.id }
+        if (picked.kind.isItem && picked.turn != 0f) item("Stand it straight") { tab.replace(page, picked.copy(turn = 0f)) }
+        item("Bring to the front") { tab.change(tab.content.with(page, tab.marks(page) - picked + picked)) }
+        item("Delete", "Del", danger = true) { tab.remove(page, picked.id); tab.picked = null }
+        MenuLine()
+    } else if (chosen != null) {
+        val words = remember(chosen) { tab.text(chosen) }
+        item("Copy", "Ctrl C") { Sharing.copyText(desk, words) }
+        item("Search for this") { desk.search(tab, words.replace('\n', ' ').take(80)) }
+        MenuLine()
+        item("Highlight", "Ctrl H") { mark(MarkKind.HIGHLIGHT) }
+        item("Underline") { mark(MarkKind.UNDERLINE) }
+        item("Strike through") { mark(MarkKind.STRIKE) }
+        MenuLine()
+    }
+    item("Add a note here") {
+        val s = menu.spot
+        val note = Mark(MarkKind.NOTE, Desk.YELLOW, box = folix.doc.Box(s.x, s.y, s.x + Mark.NOTE, s.y + Mark.NOTE))
+        tab.add(page, note)
+        tab.typing = page.id to note.id
+    }
+    item("Read aloud from here") { speaker.start(desk, tab, chosen?.range?.first ?: 0) }
+    MenuLine()
+    val marked = tab.page in desk.bookmarks(tab)
+    item(if (marked) "Take the bookmark off" else "Bookmark this page", "Ctrl B") { desk.bookmark(tab, tab.page) }
+    item("Turn this page right") { desk.turn(tab, setOf(page.id), 1) }
+    item("Print", "Ctrl P") { desk.ask = Ask.Print(tab) }
+}
+
+/** The keyboard, wherever it is in the window. True if the key was used. */
+fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, typing: () -> Boolean): Boolean {
+    if (event.type != KeyEventType.KeyDown || desk.ask != null || desk.menus > 0) return false
+    val tab = desk.tab
+    val key = event.key
+    if (event.isCtrlPressed && !event.isAltPressed) {
+        when (key) {
+            Key.O -> desk.pickAndOpen()
+            Key.W, Key.F4 -> tab?.let(desk::close) ?: return false
+            Key.Tab -> { val all = listOf(null) + desk.tabs; desk.show(all[(all.indexOf(tab) + (if (event.isShiftPressed) -1 else 1) + all.size) % all.size]) }
+            Key.S -> if (tab == null || desk.busy != null) return false else if (event.isShiftPressed) desk.saveAs(tab) else desk.save(tab)
+            Key.P -> tab?.let { desk.ask = Ask.Print(it) } ?: return false
+            else -> return if (tab == null || typing() && key != Key.F) false else control(desk, tab, event)
+        }
+        return true
+    }
+    if (tab == null) return false
+    if (key == Key.F4 && !event.isAltPressed) { desk.store.change { it.copy(sidebar = !it.sidebar) }; return true }
+    if (key == Key.F3 && tab.search != null) { desk.next(tab, if (event.isShiftPressed) -1 else 1); return true }
+    if (typing()) return false
+    if (tab.mode == Mode.PAGES) return organise(desk, tab, event)
+    when (key) {
+        Key.Escape -> when {
+            desk.stamp != null -> desk.stamp = null
+            tab.picked != null -> tab.picked = null
+            tab.chosen != null -> tab.chosen = null
+            tab.search != null -> desk.search(tab, "")
+            speaker.isOn -> speaker.stop()
+            tab.mode == Mode.ANNOTATE -> tab.mode = Mode.READ
+            else -> return false
+        }
+        Key.Delete, Key.Backspace -> tab.pickedMark()?.let { (page, mark) -> tab.remove(page, mark.id); tab.picked = null } ?: return false
+        else -> {
+            val picked = tab.pickedMark()?.takeIf { !it.second.kind.isOnText && tab.mode == Mode.ANNOTATE }
+            val step = if (event.isShiftPressed) 10f else 1f
+            val by = when (key) { Key.DirectionLeft -> folix.doc.Spot(-step, 0f); Key.DirectionRight -> folix.doc.Spot(step, 0f); Key.DirectionUp -> folix.doc.Spot(0f, -step); Key.DirectionDown -> folix.doc.Spot(0f, step); else -> null }
+            if (picked != null && by != null) { tab.replace(picked.first, picked.second.moved(by)); return true }
+            return read(desk, tab, key, event.isShiftPressed)
+        }
+    }
+    return true
+}
+
+private fun control(desk: Desk, tab: Tab, event: KeyEvent): Boolean {
+    when (event.key) {
+        Key.F -> { if (tab.mode == Mode.PAGES) tab.mode = Mode.READ; desk.scope.launch { delay(30); runCatching { SearchFocus.requestFocus() } } }
+        Key.Z -> if (event.isShiftPressed) tab.redo() else tab.undo()
+        Key.Y -> tab.redo()
+        Key.Equals, Key.Plus, Key.NumPadAdd -> zoomBy(desk, 1.2f)
+        Key.Minus, Key.NumPadSubtract -> zoomBy(desk, 1 / 1.2f)
+        Key.Zero, Key.NumPad0 -> desk.store.change { it.copy(zoom = 1f) }
+        Key.C -> tab.chosen?.let { Sharing.copyText(desk, tab.text(it)) } ?: return false
+        Key.H -> tab.chosen?.let { chosen -> tab.find(chosen.page)?.let { page -> Tab.lines(page, chosen.range).takeIf { it.isNotEmpty() }?.let { tab.add(page, Mark(MarkKind.HIGHLIGHT, desk.pens.value[MarkKind.HIGHLIGHT]!!.color, boxes = it)) } }; tab.chosen = null } ?: return false
+        Key.B -> desk.bookmark(tab, tab.page)
+        Key.A -> if (tab.mode == Mode.PAGES) tab.pages = tab.content.pages.map { it.id }.toSet() else tab.content.pages.getOrNull(tab.page)?.let { page -> tab.chosen = Chosen(page.id, 0, page.source?.text(page.index)?.text?.length ?: 0) }
+        Key.D -> if (tab.mode == Mode.PAGES && tab.pages.isNotEmpty()) desk.put(tab, tab.content.pages.filter { it.id in tab.pages }, tab, tab.content.pages.indexOfLast { it.id in tab.pages } + 1, false) else return false
+        else -> return false
+    }
+    return true
+}
+
+private fun read(desk: Desk, tab: Tab, key: Key, shift: Boolean): Boolean {
+    val fit = desk.store.settings.layout == Layout.FIT
+    when (key) {
+        Key.DirectionRight, Key.PageDown -> turnPage(desk, tab, 1)
+        Key.DirectionLeft, Key.PageUp -> turnPage(desk, tab, -1)
+        Key.MoveHome -> tab.go(0)
+        Key.MoveEnd -> tab.go(tab.content.pages.lastIndex)
+        Key.DirectionDown, Key.DirectionUp, Key.Spacebar -> {
+            val down = key == Key.DirectionDown || key == Key.Spacebar && !shift
+            if (fit) turnPage(desk, tab, if (down) 1 else -1)
+            else tab.list.dispatchRawDelta((if (key == Key.Spacebar) tab.list.layoutInfo.viewportSize.height * 0.85f else 70 * desk.density) * if (down) 1 else -1)
+        }
+        else -> return false
+    }
+    return true
+}
+
+private fun organise(desk: Desk, tab: Tab, event: KeyEvent): Boolean {
+    val pages = tab.content.pages
+    val picked = tab.pages
+    val step = when (event.key) { Key.DirectionRight -> 1; Key.DirectionLeft -> -1; Key.DirectionDown -> tab.columns; Key.DirectionUp -> -tab.columns; else -> 0 }
+    when {
+        step != 0 && event.isAltPressed -> {
+            val first = pages.indexOfFirst { it.id in picked }
+            val last = pages.indexOfLast { it.id in picked }
+            if (first < 0) return true
+            desk.move(tab, picked, if (step > 0) minOf(last + 1 + step, pages.size) else maxOf(first + step, 0))
+        }
+        step != 0 -> {
+            val to = (tab.page + step).coerceIn(0, pages.lastIndex)
+            tab.page = to
+            tab.pages = if (event.isShiftPressed) picked + pages[to].id else setOf(pages[to].id)
+        }
+        event.key == Key.Delete || event.key == Key.Backspace -> if (picked.isNotEmpty()) desk.drop(tab, picked)
+        event.key == Key.R -> if (picked.isNotEmpty()) desk.turn(tab, picked, 1)
+        event.key == Key.L -> if (picked.isNotEmpty()) desk.turn(tab, picked, -1)
+        event.key == Key.Enter -> { tab.mode = Mode.READ; tab.go(tab.page, false) }
+        event.key == Key.Escape -> if (picked.isNotEmpty()) tab.pages = emptySet() else tab.mode = Mode.READ
+        else -> return false
+    }
+    return true
+}

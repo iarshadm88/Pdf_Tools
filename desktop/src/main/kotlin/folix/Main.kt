@@ -1,18 +1,31 @@
 package folix
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import folix.desk.Desk
+import folix.desk.Speaker
+import folix.desk.Store
+import folix.ui.App
+import folix.ui.Chrome
+import folix.ui.WindowsChooser
+import folix.ui.keys
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
-import java.awt.Robot
-import java.awt.event.KeyEvent
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.system.exitProcess
@@ -22,97 +35,70 @@ fun main(args: Array<String>) {
     after("--self-test")?.let { folder ->
         exitProcess(if (SelfTest(File(folder), after("--pages")?.toInt() ?: 1200, after("--picture-kb")?.toInt() ?: 1200).run()) 0 else 1)
     }
-    window(args.lastOrNull()?.takeIf { it.endsWith(".pdf", true) }?.let(::File), after("--pictures")?.let(::File), after("--stress")?.let(::File))
+    val tour = after("--tour")?.let(::File)
+    val files = if (tour != null) emptyList() else args.filter { !it.startsWith("--") }.map { File(it).absolutePath }
+    val store = if (tour != null) Store(File(tour, "data").apply { deleteRecursively() }) else Store.standard()
+    val one = OneFolix(store.folder)
+    if (!one.isFirst(files)) return
+    window(store, one, files.map(::File), tour)
+    exitProcess(0)
 }
 
-/**
- * With [pictures], the window goes through its views, keeps a picture of the screen for each, and closes.
- * With [stress], it opens, changes and leaves files as fast as it can. Both write down how it went.
- */
-private fun window(first: File?, pictures: File?, stress: File?) = application {
-    val reader = androidx.compose.runtime.remember { Reader() }
-    val state = rememberWindowState(size = DpSize(1180.dp, 740.dp), position = WindowPosition(40.dp, 20.dp))
-    val icon = androidx.compose.runtime.remember { BitmapPainter(ImageIO.read(Reader::class.java.getResource("/folix.png")).toComposeImageBitmap()) }
-    Window(onCloseRequest = { reader.close(); exitApplication() }, state = state, title = reader.name?.let { "$it - Folix" } ?: "Folix", icon = icon, onPreviewKeyEvent = reader::key) {
-        ReaderWindow(reader, window)
-        LaunchedEffect(Unit) {
-            first?.let { reader.open(it) }
-            if (stress != null) stress(reader, first, stress)
-            if (pictures == null) return@LaunchedEffect
-            pictures.mkdirs()
-            val report = StringBuilder()
-            fun say(good: Boolean, text: String) { report.appendLine((if (good) "OK    " else "WRONG ") + text); println(report.lines().dropLast(1).last()) }
-            window.toFront()
-            val robot = Robot()
-            suspend fun keep(name: String) {
-                delay(2500)
-                val at = window.locationOnScreen
-                ImageIO.write(robot.createScreenCapture(Rectangle(at.x, at.y, window.width, window.height)), "png", File(pictures, "$name.png"))
+/** With [tour], the window goes through everything by itself, with made-up files, and writes down how it went. */
+private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) = application {
+    val desk = remember { Desk(store) }
+    val speaker = remember { Speaker() }
+    val scope = rememberCoroutineScope()
+    val logo = remember { BitmapPainter(ImageIO.read(Desk::class.java.getResource("/folix.png")).toComposeImageBitmap()) }
+    val state = remember { place(store) }.let { (at, isMax) ->
+        rememberWindowState(if (isMax) WindowPlacement.Maximized else WindowPlacement.Floating, position = WindowPosition(at.x.dp, at.y.dp), size = DpSize(at.width.dp, at.height.dp))
+    }
+    fun close() {
+        if (desk.ask != null) return
+        scope.launch {
+            speaker.stop()
+            if (desk.closeAll()) {
+                store.change { it.copy(maximised = state.placement == WindowPlacement.Maximized) }
+                exitApplication()
             }
-            fun press(key: Int) { robot.keyPress(key); robot.delay(60); robot.keyRelease(key) }
-            keep("window-scrolling")
-            reader.fit = true
-            keep("window-fit-page")
-            val before = reader.page
-            listOf(KeyEvent.VK_RIGHT, KeyEvent.VK_DOWN, KeyEvent.VK_RIGHT, KeyEvent.VK_LEFT).forEach { press(it); delay(250) }
-            keep("window-fit-page-after-keys")
-            say(reader.page == before + 2, "Arrow keys turn pages: from ${before + 1} to ${reader.page + 1}, keyboard: ${window.isFocused}")
-            reader.dark = true
-            keep("window-fit-page-dark")
-            reader.fit = false
-            keep("window-scrolling-dark")
-            reader.dark = false
-            val letter = File(pictures, "letter.pdf").also(Samples::letter)
-            reader.open(letter)
-            keep("window-letter")
-            reader.editing = true
-            reader.pick(0, 0.3f, 1 - 693f / 842)
-            keep("window-edit")
-            val line = reader.changing
-            say(line != null, "The line was found: ${line?.old}")
-            if (line != null) reader.change(line.old.replace("14 March", "2 October"))
-            keep("window-edited")
-            reader.readPage()
-            delay(3000)
-            keep("window-read")
-            say("2 October" in reader.readText.orEmpty(), "The page was read after the change")
-            File(pictures, "report.txt").writeText(report.toString())
-            reader.close()
-            exitApplication()
         }
+    }
+    Window(
+        ::close, state, title = desk.tab?.name?.let { "$it - Folix" } ?: "Folix", icon = logo,
+        onPreviewKeyEvent = { event -> keys(desk, speaker, desk.window!!, event) { isTyping(desk) } }
+    ) {
+        desk.window = window
+        val chrome = remember { Chrome(window).also { desk.tabsInTitle = it.isOurs } }
+        LaunchedEffect(Unit) {
+            window.minimumSize = Dimension(760, 520)
+            desk.chooser = WindowsChooser(window, desk)
+            one.listen { more -> scope.launch { desk.open(more); window.isMinimized = false; window.toFront(); window.requestFocus() } }
+            if (tour != null) { Tour(desk, window, tour).run(); exitProcess(0) }
+            desk.recover().join()
+            desk.open(files)
+        }
+        LaunchedEffect(state) {
+            snapshotFlow { state.position to state.size }.collectLatest { (at, size) ->
+                delay(800)
+                if (state.placement == WindowPlacement.Floating && at.isSpecified) store.change { it.copy(window = listOf(at.x.value, at.y.value, size.width.value, size.height.value).map(Float::toInt)) }
+            }
+        }
+        App(desk, speaker, chrome, logo)
     }
 }
 
-private suspend fun stress(reader: Reader, large: File?, folder: File): Nothing {
-    folder.mkdirs()
-    val random = java.util.Random(5)
-    suspend fun settle() { while (reader.busy != null) delay(1) }
-    val outcome = try {
-        val letter = File(folder, "letter.pdf").also(Samples::letter)
-        settle()
-        repeat(150) { round ->
-            reader.fit = random.nextBoolean()
-            reader.editing = true
-            reader.open(letter)
-            settle()
-            delay(random.nextInt(60).toLong())
-            reader.pick(0, 0.3f, 1 - 693f / 842)
-            settle()
-            delay(random.nextInt(60).toLong())
-            val line = reader.changing ?: error("Round $round: ${reader.message}")
-            reader.change(line.old.replace("14 March", "$round October"))
-            settle()
-            if (!reader.changed) error("Round $round: ${reader.message}")
-            if (large != null && random.nextInt(4) == 0) {
-                reader.open(large)
-                settle()
-                reader.turn(random.nextInt(1000))
-                delay(random.nextInt(40).toLong())
-            }
-        }
-        "OK    150 changes in a hurry"
-    } catch (e: Exception) { "WRONG $e" }
-    File(folder, "report.txt").writeText(outcome + "\n")
-    println(outcome)
-    exitProcess(if (outcome.startsWith("OK")) 0 else 1)
+/** Whether the keyboard writes in a field now. Then letters and arrows are its own. */
+private fun isTyping(desk: Desk) = desk.tab?.typing != null || desk.fieldFocused
+
+/** Where the window was, if that is still on a screen, or a good place on this one. Never larger than the screen. */
+private fun place(store: Store): Pair<Rectangle, Boolean> {
+    val screens = GraphicsEnvironment.getLocalGraphicsEnvironment()
+    val room = screens.maximumWindowBounds
+    val old = store.settings.window.takeIf { it.size == 4 }?.let { (x, y, w, h) -> Rectangle(x, y, w, h) }
+    val seen = old != null && screens.screenDevices.any { it.defaultConfiguration.bounds.intersection(old).let { part -> part.width > 200 && part.height > 100 } }
+    if (old != null && seen) return Rectangle(old.x, maxOf(old.y, room.y - 8), old.width.coerceIn(760, maxOf(760, screens.screenDevices.maxOf { it.defaultConfiguration.bounds.width })), old.height.coerceIn(520, maxOf(520, screens.screenDevices.maxOf { it.defaultConfiguration.bounds.height }))) to store.settings.maximised
+    val width = minOf(1280, room.width - 40)
+    val height = minOf(860, room.height - 40)
+    // Small screens are for one window.
+    return Rectangle(room.x + (room.width - width) / 2, room.y + (room.height - height) / 2, width, height) to (store.settings.maximised || room.width < 1300)
 }

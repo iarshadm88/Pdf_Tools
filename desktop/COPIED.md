@@ -11,7 +11,12 @@ When one of these is mended on one side, look at the other.
 | `src/main/kotlin/folix/edit/FontFiles.kt` | `…/ui/viewer/FontFiles.kt` | package names only |
 | `src/main/kotlin/folix/edit/PageGeometry.kt` | `…/ui/viewer/PageGeometry.kt` | package names only |
 | `src/test/kotlin/folix/edit/LineEditorTest.kt` | `app/src/test/java/com/yourname/pdftoolkit/ui/viewer/LineEditorTest.kt` | runs without Android |
-| `src/main/kotlin/folix/Look.kt`, the colours | `…/ui/theme/Color.kt` | two colours more, for windows |
+| `src/main/kotlin/folix/doc/PageRanges.kt` | `…/ui/viewer/PageRanges.kt` | package name only |
+| `src/main/kotlin/folix/ui/LightboxIcons.kt` | `…/ui/design/LightboxIcons.kt` | six icons more, for windows |
+| `src/main/kotlin/folix/doc/PageTint.kt`, the colours | `…/ui/viewer/PageTint.kt` | written anew around them |
+| `src/main/kotlin/folix/doc/Marks.kt`, stamps and shapes | `…/ui/viewer/Markup.kt` | written anew around them |
+| `src/main/kotlin/folix/doc/Writer.kt`, putting pages in order | `…/ui/viewer/PageArranger.kt` | also pages of other files, and turned ones |
+| `src/main/kotlin/folix/ui/Look.kt`, the colours | `…/ui/theme/Color.kt` | two colours more, for windows |
 
 Used from `app/` while building, not copied: the Word page (`assets/docx_viewer`), the fonts for editing text
 (`assets/text_faces`), licences, English for text reading (`fdroid/assets/tessdata`), the Onest font and the icon.

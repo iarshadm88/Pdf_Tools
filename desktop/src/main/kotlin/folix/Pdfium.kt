@@ -5,6 +5,10 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.DoubleByReference
+import com.sun.jna.ptr.IntByReference
+import com.sun.jna.ptr.PointerByReference
+import folix.doc.Box
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
 import java.io.Closeable
@@ -19,11 +23,44 @@ private interface PdfiumLibrary : Library {
     fun FPDF_CloseDocument(document: Pointer)
     fun FPDF_GetPageCount(document: Pointer): Int
     fun FPDF_GetPageSizeByIndexF(document: Pointer, index: Int, size: Pointer): Int
+    fun FPDF_GetSecurityHandlerRevision(document: Pointer): Int
+    fun FPDF_GetSignatureCount(document: Pointer): Int
     fun FPDF_LoadPage(document: Pointer, index: Int): Pointer?
     fun FPDF_ClosePage(page: Pointer)
+    fun FPDFPage_GetRotation(page: Pointer): Int
+    fun FPDF_GetPageWidthF(page: Pointer): Float
+    fun FPDF_GetPageHeightF(page: Pointer): Float
     fun FPDFBitmap_CreateEx(width: Int, height: Int, format: Int, pixels: Pointer, stride: Int): Pointer?
     fun FPDFBitmap_Destroy(bitmap: Pointer)
     fun FPDF_RenderPageBitmap(bitmap: Pointer, page: Pointer, x: Int, y: Int, width: Int, height: Int, turn: Int, flags: Int)
+    fun FPDF_PageToDevice(page: Pointer, x: Int, y: Int, width: Int, height: Int, turn: Int, pageX: Double, pageY: Double, outX: IntByReference, outY: IntByReference): Int
+    fun FPDFText_LoadPage(page: Pointer): Pointer?
+    fun FPDFText_ClosePage(text: Pointer)
+    fun FPDFText_CountChars(text: Pointer): Int
+    fun FPDFText_GetText(text: Pointer, start: Int, count: Int, result: Pointer): Int
+    fun FPDFText_GetUnicode(text: Pointer, index: Int): Int
+    fun FPDFText_GetCharBox(text: Pointer, index: Int, left: DoubleByReference, right: DoubleByReference, bottom: DoubleByReference, top: DoubleByReference): Int
+    fun FPDFPage_GetAnnotCount(page: Pointer): Int
+    fun FPDFPage_GetAnnot(page: Pointer, index: Int): Pointer?
+    fun FPDFPage_CloseAnnot(annotation: Pointer)
+    fun FPDFAnnot_GetSubtype(annotation: Pointer): Int
+    fun FPDFAnnot_GetRect(annotation: Pointer, rectangle: Pointer): Int
+    fun FPDFAnnot_GetFlags(annotation: Pointer): Int
+    fun FPDFAnnot_SetFlags(annotation: Pointer, flags: Int): Int
+    fun FPDFAnnot_GetStringValue(annotation: Pointer, key: String, buffer: Pointer?, size: NativeLong): NativeLong
+    fun FPDFLink_Enumerate(page: Pointer, position: IntByReference, link: PointerByReference): Int
+    fun FPDFLink_GetAnnotRect(link: Pointer, rectangle: Pointer): Int
+    fun FPDFLink_GetDest(document: Pointer, link: Pointer): Pointer?
+    fun FPDFLink_GetAction(link: Pointer): Pointer?
+    fun FPDFAction_GetType(action: Pointer): NativeLong
+    fun FPDFAction_GetDest(document: Pointer, action: Pointer): Pointer?
+    fun FPDFAction_GetURIPath(document: Pointer, action: Pointer, buffer: Pointer?, size: NativeLong): NativeLong
+    fun FPDFDest_GetDestPageIndex(document: Pointer, destination: Pointer): Int
+    fun FPDFBookmark_GetFirstChild(document: Pointer, bookmark: Pointer?): Pointer?
+    fun FPDFBookmark_GetNextSibling(document: Pointer, bookmark: Pointer): Pointer?
+    fun FPDFBookmark_GetTitle(bookmark: Pointer, buffer: Pointer?, size: NativeLong): NativeLong
+    fun FPDFBookmark_GetDest(document: Pointer, bookmark: Pointer): Pointer?
+    fun FPDFBookmark_GetAction(bookmark: Pointer): Pointer?
 }
 
 class WrongPasswordException : IOException("The PDF needs a password")
@@ -31,7 +68,21 @@ class WrongPasswordException : IOException("The PDF needs a password")
 /** Points, as shown: cropped and turned. */
 data class PageSize(val width: Float, val height: Float)
 
-/** Draws PDFs. PDFium allows one call at a time, so all of them hold the same lock. */
+/** The letters of a page in reading order, and where each is: left, top, right, bottom in points from the top left. */
+class PageText(val text: String, private val boxes: FloatArray) {
+    fun box(index: Int) = Box(boxes[index * 4], boxes[index * 4 + 1], boxes[index * 4 + 2], boxes[index * 4 + 3])
+    fun isDrawn(index: Int) = boxes[index * 4 + 2] > boxes[index * 4]
+}
+
+/** Leads to a page of the same file, counted from 0, or to an address. */
+class PageLink(val box: Box, val page: Int?, val address: String?)
+
+class Chapter(val title: String, val page: Int?, val depth: Int)
+
+/** An annotation in the file. [own] is what Folix wrote about it, if it did. */
+class FileAnnotation(val index: Int, val subtype: Int, val box: Box, val contents: String, val own: String?)
+
+/** Draws and reads PDFs. PDFium allows one call at a time, so all of them hold the same lock. */
 object Pdfium {
     private val lock = Any()
     private val library: PdfiumLibrary by lazy {
@@ -39,12 +90,14 @@ object Pdfium {
             .also { it.FPDF_InitLibrary() }
     }
 
-    fun pageCount(file: File) = open(file).use { it.pageCount }
+    fun pageCount(file: File, password: String? = null) = open(file, password).use { it.pageCount }
 
     fun open(file: File, password: String? = null): Document = synchronized(lock) {
         val pointer = library.FPDF_LoadDocument(file.path, password) ?: when (val error = library.FPDF_GetLastError().toInt()) {
             4 -> throw WrongPasswordException()
-            else -> throw IOException("Cannot open the PDF (error $error)")
+            2 -> throw IOException("${file.name} cannot be found or read")
+            3 -> throw IOException("${file.name} is damaged or is not a PDF")
+            else -> throw IOException("${file.name} cannot be opened (error $error)")
         }
         Document(pointer)
     }
@@ -52,6 +105,13 @@ object Pdfium {
     class Document internal constructor(private val pointer: Pointer) : Closeable {
         private var closed = false
         val pageCount = library.FPDF_GetPageCount(pointer)
+        val isEncrypted = library.FPDF_GetSecurityHandlerRevision(pointer) >= 0
+        val isSigned = library.FPDF_GetSignatureCount(pointer) > 0
+
+        /** Annotations that are not drawn: the window draws them itself, or they were removed. */
+        private val hidden = HashMap<Int, Set<Int>>()
+
+        fun hide(page: Int, annotations: Set<Int>) = synchronized(lock) { hidden[page] = annotations }
 
         fun size(index: Int): PageSize = synchronized(lock) {
             check(!closed)
@@ -60,34 +120,178 @@ object Pdfium {
             PageSize(size.getFloat(0), size.getFloat(4))
         }
 
+        private fun <T> onPage(index: Int, use: (Pointer) -> T): T? = synchronized(lock) {
+            if (closed) return null
+            val page = library.FPDF_LoadPage(pointer, index) ?: throw IOException("Page ${index + 1} cannot be read")
+            try { use(page) } finally { library.FPDF_ClosePage(page) }
+        }
+
         /**
-         * Draws the page [width] by [height] dots large, and returns the rows from [top] on, [rows] of them,
-         * as blue, green, red and one byte that means nothing. Null once the document is closed.
+         * Draws the page [width] by [height] dots large after [turn] quarter turns clockwise, and returns the rows
+         * from [top] on, [rows] of them, as blue, green, red and one byte that means nothing. Null once closed.
          */
-        fun <T> draw(index: Int, width: Int, height: Int, top: Int = 0, rows: Int = height, printing: Boolean = false, use: (Memory) -> T): T? {
+        fun <T> draw(index: Int, width: Int, height: Int, top: Int = 0, rows: Int = height, printing: Boolean = false, turn: Int = 0, use: (Memory) -> T): T? {
             val pixels = Memory(width.toLong() * rows * 4)
             pixels.setMemory(0, pixels.size(), 0xFF.toByte())
-            synchronized(lock) {
-                if (closed) return null
-                val page = library.FPDF_LoadPage(pointer, index) ?: throw IOException("Page ${index + 1} cannot be read")
+            onPage(index) { page ->
+                val off = hidden[index].orEmpty()
+                if (off.isNotEmpty() || index in shownAgain) {
+                    for (i in 0 until library.FPDFPage_GetAnnotCount(page)) onAnnotation(page, i) {
+                        val flags = library.FPDFAnnot_GetFlags(it)
+                        val wanted = if (i in off) flags or HIDDEN else if (flags and HIDDEN != 0 && i in shownAgain[index].orEmpty()) flags and HIDDEN.inv() else flags
+                        if (wanted != flags) library.FPDFAnnot_SetFlags(it, wanted)
+                    }
+                    // What Folix hid may be shown again later, by undoing. What the file itself hides stays so.
+                    shownAgain[index] = shownAgain[index].orEmpty() + off
+                }
                 val bitmap = library.FPDFBitmap_CreateEx(width, rows, BGRX, pixels, width * 4)
                 try {
-                    library.FPDF_RenderPageBitmap(bitmap ?: throw IOException("Not enough memory"), page, 0, -top, width, height, 0, ANNOTATIONS or (if (printing) PRINTING else 0))
+                    library.FPDF_RenderPageBitmap(bitmap ?: throw IOException("Not enough memory"), page, 0, -top, width, height, turn, ANNOTATIONS or (if (printing) PRINTING else 0))
                 } finally {
                     bitmap?.let(library::FPDFBitmap_Destroy)
-                    library.FPDF_ClosePage(page)
                 }
-            }
+            } ?: return null
             return use(pixels)
         }
 
-        fun image(index: Int, width: Int, height: Int, top: Int = 0, rows: Int = height, printing: Boolean = false): BufferedImage =
-            draw(index, width, height, top, rows, printing) { pixels ->
+        private val shownAgain = HashMap<Int, Set<Int>>()
+
+        fun image(index: Int, width: Int, height: Int, top: Int = 0, rows: Int = height, printing: Boolean = false, turn: Int = 0): BufferedImage =
+            draw(index, width, height, top, rows, printing, turn) { pixels ->
                 BufferedImage(width, rows, BufferedImage.TYPE_INT_RGB).also { image ->
                     // The same order of bytes on every computer that Windows runs on.
                     pixels.read(0, (image.raster.dataBuffer as DataBufferInt).data, 0, width * rows)
                 }
             } ?: throw IOException("The PDF is closed")
+
+        /** From the page's own coordinates to points from the top left of the shown page. */
+        private inner class Place(page: Pointer) {
+            private val width = library.FPDF_GetPageWidthF(page)
+            private val height = library.FPDF_GetPageHeightF(page)
+            private fun at(page: Pointer, x: Double, y: Double): Pair<Float, Float> {
+                val outX = IntByReference()
+                val outY = IntByReference()
+                library.FPDF_PageToDevice(page, 0, 0, (width * FINE).toInt(), (height * FINE).toInt(), 0, x, y, outX, outY)
+                return outX.value / FINE to outY.value / FINE
+            }
+            private val zero = at(page, 0.0, 0.0)
+            private val right = at(page, 1000.0, 0.0).let { (it.first - zero.first) / 1000 to (it.second - zero.second) / 1000 }
+            private val up = at(page, 0.0, 1000.0).let { (it.first - zero.first) / 1000 to (it.second - zero.second) / 1000 }
+
+            fun box(x1: Float, y1: Float, x2: Float, y2: Float): Box {
+                val ax = zero.first + right.first * x1 + up.first * y1
+                val ay = zero.second + right.second * x1 + up.second * y1
+                val bx = zero.first + right.first * x2 + up.first * y2
+                val by = zero.second + right.second * x2 + up.second * y2
+                return Box(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by))
+            }
+
+            /** Left, top, right, bottom, four bytes each. */
+            fun box(rectangle: Memory) = box(rectangle.getFloat(0), rectangle.getFloat(12), rectangle.getFloat(8), rectangle.getFloat(4))
+        }
+
+        /** All words of a page, without where they are. Quick, for searching. */
+        fun words(index: Int): String = onPage(index) { page ->
+            onText(page) { text ->
+                val count = library.FPDFText_CountChars(text)
+                if (count <= 0) return@onText ""
+                val buffer = Memory((count + 1) * 2L)
+                val written = library.FPDFText_GetText(text, 0, count, buffer)
+                String(buffer.getByteArray(0, (written - 1).coerceIn(0, count) * 2), Charsets.UTF_16LE)
+            }
+        }.orEmpty()
+
+        fun text(index: Int): PageText = onPage(index) { page ->
+            onText(page) { text ->
+                val place = Place(page)
+                val count = library.FPDFText_CountChars(text).coerceAtLeast(0)
+                val letters = StringBuilder(count)
+                val boxes = FloatArray(count * 4)
+                val (left, right, bottom, top) = List(4) { DoubleByReference() }
+                for (i in 0 until count) {
+                    val code = library.FPDFText_GetUnicode(text, i)
+                    // One place in the text for each letter, whatever it is.
+                    letters.append(if (code in 1..0xFFFF) code.toChar() else '\uFFFD')
+                    if (library.FPDFText_GetCharBox(text, i, left, right, bottom, top) != 0 && right.value > left.value) {
+                        val box = place.box(left.value.toFloat(), bottom.value.toFloat(), right.value.toFloat(), top.value.toFloat())
+                        boxes[i * 4] = box.left; boxes[i * 4 + 1] = box.top; boxes[i * 4 + 2] = box.right; boxes[i * 4 + 3] = box.bottom
+                    }
+                }
+                PageText(letters.toString(), boxes)
+            }
+        } ?: PageText("", FloatArray(0))
+
+        private fun <T> onText(page: Pointer, use: (Pointer) -> T): T? {
+            val text = library.FPDFText_LoadPage(page) ?: return null
+            return try { use(text) } finally { library.FPDFText_ClosePage(text) }
+        }
+
+        private fun onAnnotation(page: Pointer, index: Int, use: (Pointer) -> Unit) {
+            val annotation = library.FPDFPage_GetAnnot(page, index) ?: return
+            try { use(annotation) } finally { library.FPDFPage_CloseAnnot(annotation) }
+        }
+
+        private fun string(size: NativeLong, read: (Pointer, NativeLong) -> Unit): String {
+            if (size.toLong() <= 2) return ""
+            val buffer = Memory(size.toLong())
+            read(buffer, size)
+            return String(buffer.getByteArray(0, size.toInt() - 2), Charsets.UTF_16LE)
+        }
+
+        /** Quarter turns clockwise that the file itself asks for. */
+        fun rotation(index: Int): Int = onPage(index) { library.FPDFPage_GetRotation(it) } ?: 0
+
+        fun annotations(index: Int): List<FileAnnotation> = onPage(index) { page ->
+            val place = Place(page)
+            val found = mutableListOf<FileAnnotation>()
+            for (i in 0 until library.FPDFPage_GetAnnotCount(page)) onAnnotation(page, i) { annotation ->
+                val subtype = library.FPDFAnnot_GetSubtype(annotation)
+                val rectangle = Memory(16)
+                if (subtype !in MARKS || library.FPDFAnnot_GetRect(annotation, rectangle) == 0) return@onAnnotation
+                fun value(key: String) = string(library.FPDFAnnot_GetStringValue(annotation, key, null, NativeLong(0))) { buffer, size -> library.FPDFAnnot_GetStringValue(annotation, key, buffer, size) }
+                found += FileAnnotation(i, subtype, place.box(rectangle), value("Contents"), value(OWN_KEY).ifEmpty { null })
+            }
+            found
+        }.orEmpty()
+
+        fun links(index: Int): List<PageLink> = onPage(index) { page ->
+            val place = Place(page)
+            val position = IntByReference(0)
+            val link = PointerByReference()
+            val found = mutableListOf<PageLink>()
+            while (found.size < 2000 && library.FPDFLink_Enumerate(page, position, link) != 0) {
+                val rectangle = Memory(16)
+                if (library.FPDFLink_GetAnnotRect(link.value, rectangle) == 0) continue
+                val action = library.FPDFLink_GetAction(link.value)
+                val target = (library.FPDFLink_GetDest(pointer, link.value) ?: action?.let { library.FPDFAction_GetDest(pointer, it) })
+                    ?.let { library.FPDFDest_GetDestPageIndex(pointer, it) }?.takeIf { it >= 0 }
+                val address = if (target == null && action != null && library.FPDFAction_GetType(action).toInt() == ADDRESS) {
+                    val size = library.FPDFAction_GetURIPath(pointer, action, null, NativeLong(0))
+                    if (size.toLong() > 1) Memory(size.toLong()).also { library.FPDFAction_GetURIPath(pointer, action, it, size) }.getString(0, "UTF-8") else null
+                } else null
+                if (target != null || address != null) found += PageLink(place.box(rectangle), target, address)
+            }
+            found
+        }.orEmpty()
+
+        fun chapters(): List<Chapter> = synchronized(lock) {
+            if (closed) return emptyList()
+            val found = mutableListOf<Chapter>()
+            val seen = HashSet<Pointer>()
+            fun walk(first: Pointer?, depth: Int) {
+                var bookmark = first
+                while (bookmark != null && found.size < 20_000 && seen.add(bookmark)) {
+                    val current = bookmark
+                    val title = string(library.FPDFBookmark_GetTitle(current, null, NativeLong(0))) { buffer, size -> library.FPDFBookmark_GetTitle(current, buffer, size) }
+                    val target = library.FPDFBookmark_GetDest(pointer, current) ?: library.FPDFBookmark_GetAction(current)?.let { library.FPDFAction_GetDest(pointer, it) }
+                    found += Chapter(title.trim().ifEmpty { "Untitled" }, target?.let { library.FPDFDest_GetDestPageIndex(pointer, it) }?.takeIf { it >= 0 }, depth)
+                    if (depth < 12) walk(library.FPDFBookmark_GetFirstChild(pointer, current), depth + 1)
+                    bookmark = library.FPDFBookmark_GetNextSibling(pointer, current)
+                }
+            }
+            walk(library.FPDFBookmark_GetFirstChild(pointer, null), 0)
+            found
+        }
 
         override fun close() = synchronized(lock) {
             if (!closed) library.FPDF_CloseDocument(pointer)
@@ -95,7 +299,13 @@ object Pdfium {
         }
     }
 
+    const val OWN_KEY = "FolixMark"
     private const val BGRX = 3
     private const val ANNOTATIONS = 1
     private const val PRINTING = 0x800
+    private const val HIDDEN = 2
+    private const val ADDRESS = 3
+    private const val FINE = 1000f
+    /** Notes, typed text, lines, boxes, circles, marked text, stamps and handwriting. Not links, forms or files. */
+    private val MARKS = setOf(1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
 }

@@ -1,0 +1,89 @@
+package folix.desk
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import folix.AppFiles
+import folix.doc.Mark
+import folix.doc.PageTint
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+
+enum class Theme(val title: String) { SYSTEM("Like Windows"), LIGHT("Light"), DARK("Dark"), BLACK("Black") }
+enum class Layout { SCROLL, FIT }
+
+/** A PDF that was open before. Passwords are never here. */
+@Serializable
+data class Recent(
+    val path: String, val opened: Long = 0, val page: Int = 0, val pages: Int = 0, val size: Long = 0, val pinned: Boolean = false,
+    /** Not in the list any more, but its bookmarks stay. */ val left: Boolean = false,
+    val made: Boolean = false, val locked: Boolean = false, val bookmarks: List<Int> = emptyList()
+) {
+    val file get() = File(path)
+    val name: String get() = file.name
+}
+
+@Serializable
+data class Settings(
+    val theme: Theme = Theme.SYSTEM, val layout: Layout = Layout.SCROLL, val twoPages: Boolean = false, val tint: PageTint = PageTint.WHITE, val zoom: Float = 1f,
+    val sidebar: Boolean = true, val sidebarWidth: Float = 236f, val folders: List<String> = emptyList(),
+    /** Whether saving may take the place of the opened file without asking each time. */ val replaceQuietly: Boolean = false,
+    val window: List<Int> = emptyList(), val maximised: Boolean = false, val recents: List<Recent> = emptyList()
+)
+
+/** What Folix remembers between two starts, in the person's own folder. */
+class Store(val folder: File) {
+    private val file = File(folder, "settings.json")
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+    var settings by mutableStateOf(read()); private set
+    private val covers = File(folder, "covers")
+
+    private fun read(): Settings = try { if (file.exists()) json.decodeFromString(Settings.serializer(), file.readText()) else Settings() } catch (e: Exception) { Settings() }
+
+    @Synchronized
+    fun change(how: (Settings) -> Settings) {
+        val next = how(settings)
+        if (next == settings) return
+        settings = next
+        try {
+            folder.mkdirs()
+            val temp = File(folder, "settings.json.new")
+            temp.writeText(json.encodeToString(Settings.serializer(), next))
+            Files.move(temp.toPath(), file.toPath(), REPLACE_EXISTING)
+        } catch (e: java.io.IOException) {
+            // It works without. The next change tries again.
+        }
+    }
+
+    fun recent(file: File): Recent? = settings.recents.firstOrNull { it.path == file.absolutePath }
+
+    fun remember(file: File, how: (Recent) -> Recent) = change { old ->
+        val path = file.absolutePath
+        val next = how(old.recents.firstOrNull { it.path == path } ?: Recent(path))
+        val all = (listOf(next) + old.recents.filter { it.path != path }).sortedByDescending { it.opened }
+        old.copy(recents = all.filterIndexed { i, it -> i < 200 || it.pinned })
+    }
+
+    /** The first page of a file, as a small picture. Never of a locked one. */
+    fun cover(recent: Recent) = File(covers, Integer.toHexString(recent.path.hashCode()) + "-" + recent.size + ".png")
+    fun coverFolder(): File = covers.apply { mkdirs() }
+
+    val recovery = File(folder, "recovery")
+
+    companion object {
+        fun standard() = Store(File(System.getProperty("folix.data") ?: if (AppFiles.isWindows) System.getenv("APPDATA") + "\\Folix" else System.getProperty("user.home") + "/.folix"))
+    }
+}
+
+/** Unsaved work of one tab, kept on the disk in case the app or the computer stops. */
+@Serializable
+data class Rescue(
+    val name: String, val base: Int?, val sources: List<From>, val pages: List<Page>, val pictures: List<String> = emptyList(), val time: Long = 0
+) {
+    /** [changed] and [size] tell whether the file is still the same. [locked] ones ask for their password again. */
+    @Serializable data class From(val path: String, val changed: Long, val size: Long, val locked: Boolean)
+    @Serializable data class Page(val source: Int?, val index: Int, val turn: Int, val width: Float = 0f, val height: Float = 0f, val marks: List<Mark>? = null, val removed: List<Int> = emptyList())
+}

@@ -22,10 +22,24 @@ defaults:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      # This Java can put the tabs into the title bar. Without it, they stand below.
       - uses: actions/setup-java@v5
+        id: jbr
+        continue-on-error: true
+        with: { java-version: '21', distribution: jetbrains }
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+      - name: Can this Java make an installer?
+        id: java
+        working-directory: .
+        run: |
+          $good = $env:JAVA_HOME -and (Test-Path "$env:JAVA_HOME\bin\jpackage.exe") -and (Test-Path "$env:JAVA_HOME\jmods")
+          "good=$('${{ steps.jbr.outcome }}' -eq 'success' -and $good)".ToLower() >> $env:GITHUB_OUTPUT
+          "$env:JAVA_HOME, installer: $good"
+      - uses: actions/setup-java@v5
+        if: steps.java.outputs.good != 'true'
         with: { java-version: '21', distribution: temurin }
       - uses: actions/cache@v4
         with:
@@ -41,7 +55,7 @@ jobs:
           if ($LASTEXITCODE) { Select-String -Path build.txt -Pattern '^e: |FAILED|went wrong|^> ' | Select-Object -First 30 | ForEach-Object { "::error title=Build::$($_.Line)" }; exit 1 }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item (Get-ChildItem build/compose/binaries/main/msi/*.msi) out/
-          Compress-Archive -Path build/compose/binaries/main/app/Folix -DestinationPath out/Folix-0.1.0-portable.zip -CompressionLevel Optimal
+          Compress-Archive -Path build/compose/binaries/main/app/Folix -DestinationPath out/Folix-0.2.0-portable.zip -CompressionLevel Optimal
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object out/sizes.txt
 
       - name: Install for one person, without asking for an administrator
@@ -69,34 +83,50 @@ jobs:
         if: always() && env.EXE
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen stays as it is: $_" }
-          $large = "$PWD\out\self-test\long.pdf"
           $failed = $false
-          function Go($name, $wait, $arguments) {
-            $time = Measure-Command {
-              $script:p = Start-Process $env:EXE -ArgumentList $arguments -PassThru
-              if (-not $p.WaitForExit($wait * 1000)) { "::error::$name never ended"; $script:failed = $true; $p.Kill($true) }
-            }
-            $report = "$($arguments[1])\report.txt"
+          function Go($name, $folder) {
+            $p = Start-Process $env:EXE -ArgumentList '--tour', "$PWD\out\$folder" -PassThru
+            if (-not $p.WaitForExit(420000)) { "::error::$name never ended"; $script:failed = $true; $p.Kill($true) }
+            $report = "out\$folder\report.txt"
             if (-not (Test-Path $report)) { "::error::$name wrote nothing"; $script:failed = $true; return }
-            Get-Content $report | ForEach-Object { "::notice title=$name, $([int]$time.TotalSeconds) s::$_" }
-            if (Select-String -Path $report -Pattern '^WRONG') { $script:failed = $true }
+            Get-Content $report
+            $wrong = @(Select-String -Path $report -Pattern '^WRONG')
+            $wrong | ForEach-Object { "::error title=$name::$($_.Line)" }
+            "::notice title=$name::$(@(Select-String -Path $report -Pattern '^OK').Count) good, $($wrong.Count) wrong. $((Select-String -Path $report -Pattern 'title bar').Line)"
+            if ($wrong -or -not (Select-String -Path $report -Pattern '^DONE')) { $script:failed = $true }
           }
-          Go 'Window' 120 @('--pictures', "$PWD\out\window", $large)
-          Go 'Window again' 120 @('--pictures', "$PWD\out\window-again", $large)
-          Go 'Hurry' 240 @('--stress', "$PWD\out\stress", $large)
+          Go 'Tour' 'tour'
           $env:JAVA_TOOL_OPTIONS = '-Dsun.java2d.uiScale=1.5'
-          Go 'Window at 150%' 120 @('--pictures', "$PWD\out\window-150", $large)
+          Go 'Tour at 150%' 'tour-150'
           if ($failed) { exit 1 }
+
+      - name: A second file opens as a tab of the first window
+        if: always() && env.EXE
+        run: |
+          $files = "$PWD\out\tour\files"
+          $first = Start-Process $env:EXE -ArgumentList "`"$files\Orchard plan.pdf`"" -PassThru
+          Start-Sleep 8
+          $second = Start-Process $env:EXE -ArgumentList "`"$files\Lease agreement.pdf`"" -PassThru
+          $gone = $second.WaitForExit(15000)
+          Start-Sleep 3
+          $seen = Get-Content "$env:APPDATA\Folix\settings.json" -Raw
+          $good = $gone -and -not $first.HasExited -and $seen.Contains('Orchard plan.pdf') -and $seen.Contains('Lease agreement.pdf')
+          "::notice title=Second file::$(if ($good) { 'OK    it became a tab' } else { "WRONG second one ended: $gone, first one ended: $($first.HasExited)" })"
+          $first.CloseMainWindow() | Out-Null
+          if (-not $first.WaitForExit(10000)) { $first.Kill($true) }
+          $kind = (Get-ItemProperty 'HKCU:\Software\Classes\.pdf\OpenWithProgids', 'HKLM:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction SilentlyContinue | Out-String)
+          "Open with: $kind"
+          if (-not $good) { exit 1 }
 
       - name: A newer version replaces it, and it can be removed
         if: always() && env.EXE
         run: |
-          ./gradlew.bat packageMsi '-PFOLIX_VERSION=0.1.1' --console=plain -q
-          $next = (Get-ChildItem build/compose/binaries/main/msi/*0.1.1*.msi).FullName
+          ./gradlew.bat packageMsi '-PFOLIX_VERSION=0.2.1' --console=plain -q
+          $next = (Get-ChildItem build/compose/binaries/main/msi/*0.2.1*.msi).FullName
           Start-Process msiexec -ArgumentList "/i `"$next`" /qn" -Wait
           $found = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Folix')
-          $good = $found.Count -eq 1 -and $found[0].DisplayVersion -eq '0.1.1' -and (Test-Path $env:EXE)
-          "::notice title=Update::$(if ($good) { 'OK    0.1.1 took the place of 0.1.0' } else { "WRONG $($found | ForEach-Object DisplayVersion)" })"
+          $good = $found.Count -eq 1 -and $found[0].DisplayVersion -eq '0.2.1' -and (Test-Path $env:EXE)
+          "::notice title=Update::$(if ($good) { 'OK    0.2.1 took the place of 0.2.0' } else { "WRONG $($found | ForEach-Object DisplayVersion)" })"
           Start-Process msiexec -ArgumentList "/x `"$next`" /qn" -Wait
           "::notice title=Remove::$(if (Test-Path $env:EXE) { 'WRONG it is still there' } else { 'OK    nothing is left of the program' })"
           if (-not $good) { exit 1 }
@@ -108,7 +138,7 @@ jobs:
           $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
           $quality = New-Object Drawing.Imaging.EncoderParameters 1
           $quality.Param[0] = New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality, [long]62)
-          foreach ($name in 'window/window-scrolling', 'window/window-fit-page-after-keys', 'window/window-fit-page-dark', 'window/window-edit', 'window/window-read', 'window-150/window-fit-page-after-keys', 'self-test/word-1', 'self-test/word-2', 'self-test/printed', 'self-test/edit-after', 'self-test/large-page') {
+          foreach ($name in 'tour/home', 'tour/read-menu', 'tour/read-fit', 'tour/annotate', 'tour/search', 'tour/pages-beside', 'tour/print', 'tour/annotate-large-dark', 'tour/home-dark', 'tour/question-replace', 'tour-150/read-scroll', 'tour-150/annotate', 'tour-150/home', 'self-test/printed') {
             if (-not (Test-Path "out/$name.png")) { "No $name"; continue }
             $image = [Drawing.Image]::FromFile("$PWD\out\$name.png")
             $scale = [Math]::Min(1, 1000 / $image.Width)
@@ -124,12 +154,12 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          path: desktop/out/Folix-0.1.0.msi
+          path: desktop/out/Folix-0.2.0.msi
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: desktop/out/Folix-0.1.0-portable.zip
+          path: desktop/out/Folix-0.2.0-portable.zip
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v4
@@ -141,4 +171,5 @@ jobs:
             !desktop/out/*.msi
             !desktop/out/*.zip
             !desktop/out/self-test/long.pdf
+            !desktop/out/**/files/Large.pdf
           retention-days: 14
