@@ -1,0 +1,162 @@
+package folix
+
+import org.apache.pdfbox.cos.COSName
+import org.apache.pdfbox.io.MemoryUsageSetting
+import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.pdmodel.PDPage
+import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.common.PDRectangle
+import org.apache.pdfbox.pdmodel.font.PDType0Font
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
+import java.awt.Color
+import java.awt.Font
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Random
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.imageio.IIOImage
+import javax.imageio.ImageIO
+import javax.imageio.ImageWriteParam
+
+/** Made-up files for testing. Nothing in them is about anyone. */
+object Samples {
+    private val WORDS = ("river field gate track water stone path hill season morning report survey culvert ditch lane orchard bridge meadow " +
+        "fence north south upper lower repair visit drawing measure level ground silt spring autumn plan clear build check").split(" ")
+
+    private fun sentence(random: Random) = List(9 + random.nextInt(6)) { WORDS[random.nextInt(WORDS.size)] }.joinToString(" ").replaceFirstChar(Char::uppercase) + "."
+
+    /** A long PDF. Every third page has a photo-like picture of about [pictureKb]. */
+    fun long(target: File, pages: Int, pictureKb: Int) = PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { document ->
+        val random = Random(7)
+        val font = PDType0Font.load(document, AppFiles.face("FolixBook-Regular.ttf"), true)
+        repeat(pages) { index ->
+            val page = PDPage(PDRectangle.A4)
+            document.addPage(page)
+            val picture = if (index % 3 == 1 && pictureKb > 0) PDImageXObject(document, ByteArrayInputStream(noise(random, pictureKb)), COSName.DCT_DECODE, SIDE, SIDE, 8, PDDeviceRGB.INSTANCE) else null
+            PDPageContentStream(document, page).use { content ->
+                content.beginText()
+                content.setFont(font, 20f)
+                content.newLineAtOffset(60f, 760f)
+                content.showText("Riverside survey, page ${index + 1}")
+                content.setFont(font, 11f)
+                content.setLeading(16f)
+                content.newLineAtOffset(0f, -34f)
+                repeat(if (picture == null) 40 else 12) { content.showText(sentence(random).take(86)); content.newLine() }
+                content.endText()
+                if (picture != null) content.drawImage(picture, 60f, 60f, 440f, 440f)
+            }
+        }
+        document.save(target)
+    }
+
+    /** Hills with grain, so that it takes as much room as a real photo. */
+    private fun noise(random: Random, kb: Int): ByteArray {
+        val image = BufferedImage(SIDE, SIDE, BufferedImage.TYPE_INT_RGB)
+        val row = IntArray(SIDE)
+        val phase = random.nextInt(1000)
+        for (y in 0 until SIDE) {
+            for (x in 0 until SIDE) {
+                val hill = SIDE / 2 + (Math.sin((x + phase) / 170.0) * 160).toInt()
+                val grain = random.nextInt(60) - 30
+                val base = if (y < hill) intArrayOf(150, 190, 215) else intArrayOf(90, 120, 80)
+                row[x] = base.fold(0) { all, part -> (all shl 8) or (part + grain).coerceIn(0, 255) }
+            }
+            image.setRGB(0, y, SIDE, 1, row, 0, SIDE)
+        }
+        val out = ByteArrayOutputStream(kb * 1024)
+        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
+        ImageIO.createImageOutputStream(out).use { stream ->
+            writer.output = stream
+            writer.write(null, IIOImage(image, null, null), writer.defaultWriteParam.apply { compressionMode = ImageWriteParam.MODE_EXPLICIT; compressionQuality = 0.93f })
+        }
+        writer.dispose()
+        return out.toByteArray()
+    }
+
+    fun letter(target: File) = PDDocument().use { document ->
+        val page = PDPage(PDRectangle.A4)
+        document.addPage(page)
+        val font = PDType0Font.load(document, AppFiles.face("FolixBook-Regular.ttf"), true)
+        PDPageContentStream(document, page).use { content ->
+            fun line(text: String, y: Float, size: Float = 12f) {
+                content.beginText(); content.setFont(font, size); content.newLineAtOffset(72f, y); content.showText(text); content.endText()
+            }
+            line("Orchard plan", 740f, 24f)
+            line("The gate will be repaired on 14 March by the parish team.", 690f)
+            line("Bring the drawings of the upper field to the meeting.", 668f)
+            line("Costs are shared equally between both sides.", 646f)
+        }
+        document.save(target)
+    }
+
+    val scanText = listOf(
+        "Bridge inspection", "The deck was walked from the north side in dry weather.", "Photographs were taken every ten metres.",
+        "The bearings on the east side show light surface rust.", "No movement was found at the joints.",
+        "The next visit should look again at the drainage outlets,", "which were partly blocked by leaves.", "Total cost of repairs: 4,350.00"
+    )
+
+    /** A page as a scanner sees it: grey, grainy and a little askew. There is no text in the PDF, only a picture. */
+    fun scan(target: File) = PDDocument().use { document ->
+        val image = BufferedImage(1654, 2339, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply {
+            color = Color(244, 242, 236); fillRect(0, 0, image.width, image.height)
+            setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            rotate(Math.toRadians(0.6))
+            color = Color(45, 45, 50)
+            val face = AppFiles.face("FolixBook-Regular.ttf").use { Font.createFont(Font.TRUETYPE_FONT, it) }
+            scanText.forEachIndexed { i, text -> font = face.deriveFont(if (i == 0) 62f else 36f); drawString(text, 170, 260 + i * 92) }
+            dispose()
+        }
+        val random = Random(3)
+        for (y in 0 until image.height) for (x in 0 until image.width) if (random.nextInt(5) == 0) {
+            val change = random.nextInt(50) - 25
+            val old = image.getRGB(x, y)
+            image.setRGB(x, y, listOf(16, 8, 0).fold(0) { all, at -> (all shl 8) or ((old shr at and 255) + change).coerceIn(0, 255) })
+        }
+        val page = PDPage(PDRectangle.A4)
+        document.addPage(page)
+        PDPageContentStream(document, page).use {
+            it.drawImage(org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(document, image, 0.75f, 200), 0f, 0f, page.mediaBox.width, page.mediaBox.height)
+        }
+        document.save(target)
+    }
+
+    val wordText = listOf("Workshop notes", "Tools on the bench", "Second page", "Plane", "Marking gauge")
+
+    fun word(target: File) {
+        fun run(text: String, look: String = "") = "<w:r><w:rPr>$look</w:rPr><w:t xml:space=\"preserve\">$text</w:t></w:r>"
+        fun par(content: String, look: String = "") = "<w:p><w:pPr>$look</w:pPr>$content</w:p>"
+        val borders = listOf("top", "left", "bottom", "right", "insideH", "insideV").joinToString("") { "<w:$it w:val=\"single\" w:sz=\"6\" w:color=\"808080\"/>" }
+        fun row(vararg cells: String) = "<w:tr>" + cells.joinToString("") { "<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>${par(run(it))}</w:tc>" } + "</w:tr>"
+        val body = par(run("Workshop notes", "<w:b/><w:color w:val=\"1B3FE0\"/><w:sz w:val=\"48\"/>")) +
+            par(run("These notes are made up. They have ") + run("bold", "<w:b/>") + run(", ") + run("italic", "<w:i/>") + run(" and ") + run("underlined", "<w:u w:val=\"single\"/>") + run(" words, so that each can be checked.")) +
+            par(run("Tools on the bench", "<w:b/><w:sz w:val=\"30\"/>")) +
+            "<w:tbl><w:tblPr><w:tblW w:w=\"9000\" w:type=\"dxa\"/><w:tblBorders>$borders</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>" +
+            row("Tool", "Used for", "Where it is") + row("Plane", "Smoothing", "Left shelf") + row("Marking gauge", "Straight lines", "Drawer 2") + "</w:tbl>" +
+            par(run("This line stands on the right.", "<w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/>"), "<w:jc w:val=\"right\"/>") +
+            par("<w:r><w:br w:type=\"page\"/></w:r>" + run("Second page", "<w:b/><w:sz w:val=\"36\"/>")) +
+            par(run(List(14) { "The glue needs a full night before the clamps come off." }.joinToString(" "))) +
+            "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>"
+        val head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        val types = "http://schemas.openxmlformats.org/package/2006/content-types"
+        val relations = "http://schemas.openxmlformats.org/package/2006/relationships"
+        val office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        val main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        val kind = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+        ZipOutputStream(target.outputStream()).use { zip ->
+            fun add(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write((head + text).toByteArray()); zip.closeEntry() }
+            add("[Content_Types].xml", "<Types xmlns=\"$types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"$kind.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"$kind.styles+xml\"/></Types>")
+            add("_rels/.rels", "<Relationships xmlns=\"$relations\"><Relationship Id=\"rId1\" Type=\"$office/officeDocument\" Target=\"word/document.xml\"/></Relationships>")
+            add("word/_rels/document.xml.rels", "<Relationships xmlns=\"$relations\"><Relationship Id=\"rId1\" Type=\"$office/styles\" Target=\"styles.xml\"/></Relationships>")
+            add("word/styles.xml", "<w:styles xmlns:w=\"$main\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\"/><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"259\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>")
+            add("word/document.xml", "<w:document xmlns:w=\"$main\"><w:body>$body</w:body></w:document>")
+        }
+    }
+
+    private const val SIDE = 1500
+}

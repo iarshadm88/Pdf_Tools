@@ -1,0 +1,17 @@
+# What comes from the Android app
+
+Copied from this repository at commit `ea91dc5` (branch `feature/redesign`, Folix 1.5).
+When one of these is mended on one side, look at the other.
+
+| File here | Comes from | What is different |
+|---|---|---|
+| `src/main/kotlin/folix/edit/LineEditor.kt` | `app/src/main/java/com/yourname/pdftoolkit/ui/viewer/LineEditor.kt` | package names only |
+| `src/main/kotlin/folix/edit/LineReader.kt` | `…/ui/viewer/LineReader.kt` | package names only |
+| `src/main/kotlin/folix/edit/TextFaces.kt` | `…/ui/viewer/TextFaces.kt` | package names only |
+| `src/main/kotlin/folix/edit/FontFiles.kt` | `…/ui/viewer/FontFiles.kt` | package names only |
+| `src/main/kotlin/folix/edit/PageGeometry.kt` | `…/ui/viewer/PageGeometry.kt` | package names only |
+| `src/test/kotlin/folix/edit/LineEditorTest.kt` | `app/src/test/java/com/yourname/pdftoolkit/ui/viewer/LineEditorTest.kt` | runs without Android |
+| `src/main/kotlin/folix/Look.kt`, the colours | `…/ui/theme/Color.kt` | two colours more, for windows |
+
+Used from `app/` while building, not copied: the Word page (`assets/docx_viewer`), the fonts for editing text
+(`assets/text_faces`), licences, English for text reading (`fdroid/assets/tessdata`), the Onest font and the icon.
