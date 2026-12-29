@@ -158,7 +158,7 @@ internal fun EditPage(desk: Desk, tool: ToolTab, item: Item, page: Int, roomWide
                 Shown(page, picture, picture.toComposeImageBitmap(), edit.lines(page))
             }
         }
-        next.onSuccess { shown = it; if (tool.typing?.finished == true || tool.typing?.page != page) tool.typing = null }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; desk.message = "This page cannot be read: ${it.message}" }
+        next.onSuccess { shown = it; if (tool.typing?.finished == true || tool.typing?.page != page) tool.typing = null }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; /* Closed while it was drawn: nobody waits for it. */ if (tool.edit === edit && tool in desk.tools.open) desk.message = "This page cannot be read: ${it.message}" }
     }
     Sheet(roomWide, roomHigh, shape, 760.dp) { wide, _ ->
         val now = shown?.takeIf { it.page == page }

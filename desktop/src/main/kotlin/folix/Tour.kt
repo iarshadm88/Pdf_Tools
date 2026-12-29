@@ -523,10 +523,17 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             tool.clean = false
             tool.edges = EdgeSettings(texts = mapOf("TOP_LEFT" to "Orchard notes"), size = 16f, font = "app:FolixF27", bold = true, color = 0x7A2E8F)
             photo("tool-edges-font", 1500)
+            // To the end of the settings, on every screen.
+            window.locationOnScreen.let { robot.mouseMove(it.x + window.width - 160, it.y + 200) }
+            repeat(4) { robot.mouseWheel(3); delay(60) }
+            delay(400)
+            heard().first { it.second.startsWith("Font, ") }.third.let { at -> repeat(3) { if (heard().first { it.second.startsWith("Font, ") }.third.y < window.locationOnScreen.y + 110) { robot.mouseWheel(-1); delay(200) } }; at }
             pressNamed("Font, ")
+            require(heard().any { it.second == "Search fonts" }) { "The fonts did not open" }
             photo("choose-font", 1500)
             press(KeyEvent.VK_ESCAPE)
             pressNamed("Other colours")
+            require(heard().any { it.second.startsWith("Code, like") }) { "The colours did not open" }
             photo("choose-colour", 700)
             press(KeyEvent.VK_ESCAPE)
             tool.edges = tool.edges.copy(color = 0x0B7285)
@@ -546,7 +553,9 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             tab.go(5)
             until("page 6") { tab.wanted == null }
             delay(700)
-            tab.list.dispatchRawDelta(500f * desk.density)
+            // Until the end of this page and the beginning of the next are in the middle.
+            val scale = tab.places.getValue(tab.content.pages[5].id).third
+            tab.list.dispatchRawDelta(tab.content.pages[5].size.height * scale - tab.list.layoutInfo.viewportSize.height * 0.55f)
             delay(600)
             fun middle(page: Int, line: Int): Spot { val text = tab.content.pages[page].source!!.text(page); val at = text.text.withIndex().filter { it.value == '\n' }.let { if (line >= 0) it[line].index else it[it.size + line].index }; return text.box(at + 2).let { Spot(it.left + 1, it.middle.y) } }
             pull(listOf(spot(tab, 5, middle(5, -3)), spot(tab, 6, middle(6, 1))))
