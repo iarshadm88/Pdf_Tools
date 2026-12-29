@@ -73,10 +73,6 @@ import java.util.Date
 
 private enum class Which { ALL, NOT_FIRST, SOME }
 
-private val INKS = listOf(
-    0x000000 to R.string.color_black, 0x5F6368 to R.string.edge_grey, 0x1B3FE0 to R.string.edge_blue, 0xB3261E to R.string.edge_red, 0x1E7B34 to R.string.edge_green
-)
-
 private fun nameOf(spot: EdgeSpot) = when (spot) {
     EdgeSpot.TOP_LEFT -> R.string.edge_top_left
     EdgeSpot.TOP_CENTER -> R.string.edge_top_middle
@@ -248,22 +244,12 @@ private fun Editor(
             ChoicePills(listOf(NumberStyle.DIGITS to "1, 2, 3", NumberStyle.ROMAN to "i, ii, iii", NumberStyle.LETTERS to "A, B, C"), settings.style, { settings.style = it })
         }
         ToolCard(stringResource(R.string.tool_look)) {
+            FontRow(settings.font) { settings.font = it }
             ToolSlider(stringResource(R.string.tool_text_size), stringResource(R.string.tool_points, settings.fontSize.toInt()), settings.fontSize, 6f..24f, { settings.fontSize = it })
             ToolSlider(
                 stringResource(R.string.edge_distance), stringResource(R.string.edge_mm, (settings.marginY * 25.4f / 72f).toInt()), settings.marginY, 12f..86f, { settings.marginY = it }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                INKS.forEach { (ink, label) ->
-                    val called = stringResource(label)
-                    val on = ink == settings.color
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape).selectable(on, role = Role.RadioButton) { settings.color = ink }.semantics { contentDescription = called }
-                            .border(if (on) 3.dp else 0.dp, if (on) Lightbox.colors.accentLine else Color.Transparent, CircleShape).padding(7.dp)
-                            .background(Color(0xFF000000 or ink.toLong()), CircleShape).border(1.dp, Lightbox.colors.outline, CircleShape),
-                        Alignment.Center
-                    ) { if (on) Icon(LightboxIcons.Check, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                }
-            }
+            ColourRow(settings.color) { settings.color = it }
             ToolSwitch(stringResource(R.string.edge_bold), settings.bold) { settings.bold = it }
             ToolSwitch(stringResource(R.string.edge_line), settings.line) { settings.line = it }
         }
@@ -434,6 +420,7 @@ private class EdgeSettings {
     var fontSize by mutableFloatStateOf(10f)
     var color by mutableIntStateOf(0)
     var bold by mutableStateOf(false)
+    var font by mutableStateOf<com.yourname.pdftoolkit.ui.viewer.LetterFont?>(null)
     var marginY by mutableFloatStateOf(28f)
     var line by mutableStateOf(false)
     var firstNumber by mutableIntStateOf(1)
@@ -442,7 +429,7 @@ private class EdgeSettings {
     var isLoaded by mutableStateOf(false)
 
     fun asked(pages: Set<Int>?, room: Boolean, date: String, name: String) = HeaderFooter(
-        texts.mapValues { it.value.text }.filterValues { it.isNotBlank() }, logo, logoSpot, logoHeight, fontSize, color, bold, marginY = marginY, line = line, pages = pages,
+        texts.mapValues { it.value.text }.filterValues { it.isNotBlank() }, logo, logoSpot, logoHeight, fontSize, color, bold, font, marginY = marginY, line = line, pages = pages,
         firstNumber = firstNumber, style = style, mirror = mirror, makeRoom = room, date = date, fileName = name
     )
 
@@ -456,6 +443,7 @@ private class EdgeSettings {
                 fontSize = all.getDouble("size").toFloat().coerceIn(6f, 24f)
                 color = all.getInt("color")
                 bold = all.getBoolean("bold")
+                font = withContext(Dispatchers.IO) { com.yourname.pdftoolkit.ui.viewer.LetterFonts.find(context, all.optString("font")) }
                 marginY = all.getDouble("distance").toFloat().coerceIn(12f, 86f)
                 line = all.getBoolean("line")
                 style = NumberStyle.valueOf(all.getString("style"))
@@ -485,7 +473,7 @@ private class EdgeSettings {
 
     fun written(): String = JSONObject().apply {
         put("texts", JSONObject().apply { texts.forEach { (spot, value) -> if (value.text.isNotBlank()) put(spot.name, value.text) } })
-        put("logoSpot", logoSpot.name); put("logoHeight", logoHeight.toDouble()); put("size", fontSize.toDouble()); put("color", color); put("bold", bold)
+        put("logoSpot", logoSpot.name); put("logoHeight", logoHeight.toDouble()); put("size", fontSize.toDouble()); put("color", color); put("bold", bold); put("font", font?.key.orEmpty())
         put("distance", marginY.toDouble()); put("line", line); put("style", style.name); put("mirror", mirror)
     }.toString()
 

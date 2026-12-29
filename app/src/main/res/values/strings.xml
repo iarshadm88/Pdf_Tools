@@ -96,6 +96,49 @@
     <string name="tool_lock_pdf">Lock PDF</string>
     <string name="tool_unlock_pdf">Unlock PDF</string>
     <string name="tool_add_watermark">Add Watermark</string>
+    <string name="tool_unwatermark">Remove watermark</string>
+    <string name="desc_unwatermark">Find what other apps left on the pages, and take it off</string>
+    <string name="unwatermark_no_pdf">Finds text, pictures and links that repeat on the pages. You choose what goes.</string>
+    <string name="unwatermark_done">Watermark removed</string>
+    <string name="unwatermark_action">Take it off</string>
+    <string name="unwatermark_working">Taking it off\u2026</string>
+    <string name="unwatermark_page">Page %1$d. Tap a watermark to choose it.</string>
+    <string name="unwatermark_found">What repeats</string>
+    <string name="unwatermark_looking">Looking through the pages\u2026</string>
+    <string name="unwatermark_nothing">Nothing repeats on these pages. Tap a watermark on the page to choose it.</string>
+    <string name="unwatermark_explanation">Tick only what should go: logos and page numbers repeat too. Missing one? Tap it on the page.</string>
+    <string name="unwatermark_note">A watermark that is part of a scan or a photo cannot be taken off. Only for PDFs that are yours, or that you may change.</string>
+    <string name="unwatermark_marked">Marked as a watermark</string>
+    <string name="unwatermark_slanted">Slanted text</string>
+    <string name="unwatermark_text">Text</string>
+    <string name="unwatermark_picture">Picture</string>
+    <string name="unwatermark_drawing">Drawing</string>
+    <string name="unwatermark_link">Link</string>
+    <string name="unwatermark_stamp">Stamp or note</string>
+    <string name="unwatermark_tapped">Tapped on the page</string>
+    <string name="unwatermark_every_page">On every page</string>
+    <string name="unwatermark_times">up to %1$d times</string>
+    <plurals name="unwatermark_some_pages">
+        <item quantity="one">On %1$d of %2$d pages</item>
+        <item quantity="other">On %1$d of %2$d pages</item>
+    </plurals>
+    <plurals name="unwatermark_done_note">
+        <item quantity="one">Taken off %1$d page.</item>
+        <item quantity="other">Taken off %1$d pages.</item>
+    </plurals>
+    <string name="colour_other">Other colours</string>
+    <string name="colour_title">Colour</string>
+    <string name="colour_use">Use it</string>
+    <string name="colour_strength">Strength and brightness</string>
+    <string name="colour_hue">Colour</string>
+    <string name="colour_code">Code, such as #1B3FE0</string>
+    <string name="font_title">Font</string>
+    <string name="font_plain">Helvetica</string>
+    <string name="font_change">Change</string>
+    <string name="font_own">Use a font file</string>
+    <string name="font_search">Search fonts</string>
+    <string name="font_files">Your files</string>
+    <string name="font_alike">In Folix, much like</string>
     <string name="tool_flatten_pdf">Flatten PDF</string>
 
     <!-- Tool Names - Optimize -->

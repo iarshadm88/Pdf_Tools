@@ -9,6 +9,11 @@ import com.yourname.pdftoolkit.ui.components.ChoicePills
 import com.yourname.pdftoolkit.ui.components.ToolNote
 import com.yourname.pdftoolkit.ui.components.ToolSlider
 import com.yourname.pdftoolkit.ui.components.ToolCard
+import com.yourname.pdftoolkit.ui.components.ToolSwitch
+import com.yourname.pdftoolkit.ui.components.ColourRow
+import com.yourname.pdftoolkit.ui.components.FontRow
+import com.yourname.pdftoolkit.ui.components.codeOf
+import com.yourname.pdftoolkit.ui.components.colourOf
 import com.yourname.pdftoolkit.ui.components.ToolFile
 import com.yourname.pdftoolkit.ui.components.ToolPreview
 import com.yourname.pdftoolkit.ui.components.ToolPage
@@ -104,6 +109,14 @@ class WatermarkViewModel : ViewModel() {
         _state.value = _state.value.copy(rotation = rotation)
     }
     
+    fun setFont(font: com.yourname.pdftoolkit.ui.viewer.LetterFont?) {
+        _state.value = _state.value.copy(font = font)
+    }
+
+    fun setBold(bold: Boolean) {
+        _state.value = _state.value.copy(bold = bold)
+    }
+
     fun setColor(color: Color) {
         _state.value = _state.value.copy(color = color)
     }
@@ -177,7 +190,9 @@ data class WatermarkUiState(
     val opacity: Float = 0.3f,
     val fontSize: Float = 48f,
     val rotation: Float = 45f,
-    val color: Color = Color.Gray,
+    val color: Color = Color(0xFF808080),
+    val font: com.yourname.pdftoolkit.ui.viewer.LetterFont? = null,
+    val bold: Boolean = true,
     val isProcessing: Boolean = false,
     val progress: Int = 0,
     val isComplete: Boolean = false,
@@ -191,7 +206,7 @@ data class WatermarkUiState(
     fun config() = WatermarkConfig(
         type = if (!isTextWatermark && watermarkImageUri != null) WatermarkType.Image(
             imageUri = watermarkImageUri, width = 150f, height = 150f, rotation = rotation
-        ) else WatermarkType.Text(content = watermarkText, fontSize = fontSize, rotation = rotation),
+        ) else WatermarkType.Text(content = watermarkText, fontSize = fontSize, rotation = rotation, color = color.toArgb() and 0xFFFFFF, font = font, bold = bold),
         position = position, opacity = opacity, applyToAllPages = true
     )
 }
@@ -221,13 +236,21 @@ fun WatermarkScreen(
         com.yourname.pdftoolkit.util.ToolSettingsStore.loadString(context, "watermark", "opacity")?.toFloatOrNull()?.let {
             viewModel.setOpacity(it.coerceIn(0.05f, 1f))
         }
+        com.yourname.pdftoolkit.util.ToolSettingsStore.loadString(context, "watermark", "color")?.let(::colourOf)?.let { viewModel.setColor(Color(it or -0x1000000)) }
+        com.yourname.pdftoolkit.util.ToolSettingsStore.loadString(context, "watermark", "font")?.let { key ->
+            kotlinx.coroutines.withContext(Dispatchers.IO) { com.yourname.pdftoolkit.ui.viewer.LetterFonts.find(context, key) }?.let(viewModel::setFont)
+        }
+        com.yourname.pdftoolkit.util.ToolSettingsStore.loadString(context, "watermark", "bold")?.let { viewModel.setBold(it == "true") }
         settingsLoaded = true
     }
-    LaunchedEffect(state.watermarkText, state.position, state.opacity, settingsLoaded) {
+    LaunchedEffect(state.watermarkText, state.position, state.opacity, state.color, state.font, state.bold, settingsLoaded) {
         if (!settingsLoaded) return@LaunchedEffect
         com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "text", state.watermarkText)
         com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "position", state.position.name)
         com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "opacity", state.opacity.toString())
+        com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "color", codeOf(state.color.toArgb()))
+        com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "font", state.font?.key.orEmpty())
+        com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "bold", state.bold.toString())
     }
     
     // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
@@ -320,6 +343,11 @@ fun WatermarkScreen(
                 )
             }
             ToolCard(stringResource(R.string.tool_look)) {
+                if (state.isTextWatermark) {
+                    FontRow(state.font, viewModel::setFont)
+                    ColourRow(state.color.toArgb()) { viewModel.setColor(Color(it or -0x1000000)) }
+                    ToolSwitch(stringResource(R.string.edge_bold), state.bold, onChange = viewModel::setBold)
+                }
                 ToolSlider(
                     stringResource(R.string.watermark_strength), stringResource(R.string.tool_percent, (state.opacity * 100).toInt()),
                     state.opacity, 0.1f..1f, viewModel::setOpacity

@@ -15,6 +15,9 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ViewerLogicTest {
+    @org.junit.Before
+    fun setUp() = com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>())
+
     // Back closes one thing at a time, in the agreed order
 
     @Test
@@ -297,7 +300,7 @@ class ViewerLogicTest {
             "view_pdf", "image_to_pdf", "html_to_pdf", "scan_to_pdf", "doc_to_pdf",
             "image_compress", "image_resize", "image_convert", "image_metadata"
         )
-        assertEquals(23, offered.size)
+        assertEquals(24, offered.size)
         assertEquals(getAllTools().map { it.id }.toSet() - homeOnly, offered.toSet())
         assertEquals(offered.size, offered.toSet().size)
     }

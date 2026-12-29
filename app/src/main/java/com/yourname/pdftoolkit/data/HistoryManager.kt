@@ -84,6 +84,7 @@ enum class OperationType(val displayName: String, val icon: String) {
     HTML_TO_PDF("HTML to PDF", "code"),
     EXTRACT_TEXT("Extract Text", "text_snippet"),
     WATERMARK("Add Watermark", "water_drop"),
+    UNWATERMARK("Remove Watermark", "water_drop"),
     FLATTEN("Flatten PDF", "layers_clear"),
     SIGN("Sign PDF", "draw"),
     FILL_FORMS("Fill Forms", "edit_note"),

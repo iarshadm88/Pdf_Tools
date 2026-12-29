@@ -13,6 +13,11 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList
+import com.yourname.pdftoolkit.ui.viewer.FontInPdf
+import com.yourname.pdftoolkit.ui.viewer.LetterFont
 import com.yourname.pdftoolkit.ui.viewer.Lettering
 import com.yourname.pdftoolkit.ui.viewer.PageGeometry
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +45,11 @@ sealed class WatermarkType {
     data class Text(
         val content: String,
         val fontSize: Float = 48f,
-        val rotation: Float = 45f
+        val rotation: Float = 45f,
+        val color: Int = 0x808080,
+        /** Null is the plain one that every PDF viewer has. */
+        val font: LetterFont? = null,
+        val bold: Boolean = true
     ) : WatermarkType()
     
     data class Image(
@@ -137,7 +146,7 @@ class PdfWatermarker {
                 else -> null
             }
             
-            val label = (config.type as? WatermarkType.Text)?.let { Lettering.of(it.content) }
+            val label = (config.type as? WatermarkType.Text)?.let { text -> Lettering.of(text.content, text.bold, text.font?.let { FontInPdf(document, it, text.bold) }) }
 
             // Apply watermark to each page
             pagesToProcess.forEachIndexed { index, pageIndex ->
@@ -194,6 +203,11 @@ class PdfWatermarker {
         }
     }
     
+    /** So that every app, and this one, knows what it is and can take it off again. */
+    private fun PDPageContentStream.beginWatermark() = beginMarkedContent(
+        COSName.ARTIFACT, PDPropertyList.create(COSDictionary().apply { setName(COSName.TYPE, "Pagination"); setName(COSName.SUBTYPE, "Watermark") })
+    )
+
     /**
      * Add text watermark to a page.
      */
@@ -219,6 +233,7 @@ class PdfWatermarker {
         )
         
         try {
+            contentStream.beginWatermark()
             // Set transparency
             val graphicsState = PDExtendedGraphicsState()
             graphicsState.nonStrokingAlphaConstant = opacity
@@ -226,7 +241,7 @@ class PdfWatermarker {
             contentStream.setGraphicsStateParameters(graphicsState)
             contentStream.transform(shown.shownToPage())
             
-            contentStream.setNonStrokingColor(128, 128, 128) // Gray color
+            textConfig.color.let { contentStream.setNonStrokingColor(it shr 16 and 0xFF, it shr 8 and 0xFF, it and 0xFF) }
             val textWidth = label.width * textConfig.fontSize
             val textHeight = textConfig.fontSize
             fun put(x: Float, y: Float, dx: Float, dy: Float) {
@@ -254,6 +269,7 @@ class PdfWatermarker {
                 // line, and capitals are about 0.7 of the size high.
                 put(x + textWidth / 2, y + textHeight / 2, -textWidth / 2, -textHeight * 0.35f)
             }
+            contentStream.endMarkedContent()
         } finally {
             contentStream.close()
         }
@@ -284,6 +300,7 @@ class PdfWatermarker {
         )
         
         try {
+            contentStream.beginWatermark()
             // Set transparency
             val graphicsState = PDExtendedGraphicsState()
             graphicsState.nonStrokingAlphaConstant = opacity
@@ -315,6 +332,7 @@ class PdfWatermarker {
                 val (x, y) = calculatePosition(position, pageWidth, pageHeight, imgWidth, imgHeight)
                 contentStream.drawTurned(pdImage, x, y, imageConfig)
             }
+            contentStream.endMarkedContent()
         } finally {
             contentStream.close()
         }

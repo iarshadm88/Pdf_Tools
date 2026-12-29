@@ -50,6 +50,7 @@ sealed class Screen(val route: String) {
     object HtmlToPdf : Screen("html_to_pdf")
     object ExtractText : Screen("extract_text")
     object Watermark : Screen("watermark")
+    object Unwatermark : Screen("unwatermark")
     object Flatten : Screen("flatten")
     object InvertPdf : Screen("invert_pdf")
     object CropPdf : Screen("crop_pdf")
@@ -98,6 +99,7 @@ sealed class Screen(val route: String) {
                 "lock" -> Security
                 "unlock" -> Unlock
                 "watermark" -> Watermark
+                "unwatermark" -> Unwatermark
                 "sign" -> SignPdf
                 "image_compress" -> ImageTools
                 "image_resize" -> ImageTools

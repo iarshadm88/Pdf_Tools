@@ -45,14 +45,14 @@ internal sealed class Lettering(val width: Float) {
         private const val DRAWN = 200f
 
         /** As text if the font every PDF viewer has can write it. Otherwise the phone's own letters are traced, joined the way their script wants it. */
-        fun of(text: String, bold: Boolean = true): Lettering {
-            try {
-                return Plain(text, if (bold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA)
+        fun of(text: String, bold: Boolean = true, own: FontInPdf? = null): Lettering {
+            if (own == null || text.none { LineEditor.needsShaping(it) }) try {
+                return Plain(text, own?.font ?: if (bold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA)
             } catch (e: IllegalArgumentException) {
                 // Not in this font.
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                typeface = own?.typeface ?: if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 textSize = DRAWN
             }
             val path = Path()

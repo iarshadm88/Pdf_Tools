@@ -73,6 +73,7 @@ fun NavGraphBuilder.pdfToolScreens(navController: NavHostController) {
     tool(Screen.ExtractText) { back, uri -> ExtractTextScreen(back, initialUri = uri) }
     tool(Screen.Security) { back, uri -> SecurityScreen(back, initialUri = uri) }
     tool(Screen.Unlock) { back, uri -> UnlockScreen(back, initialUri = uri) }
+    tool(Screen.Unwatermark) { back, uri -> UnwatermarkScreen(back, initialUri = uri) }
     tool(Screen.Watermark) { back, uri -> WatermarkScreen(back, initialUri = uri) }
     tool(Screen.SignPdf) { back, uri -> SignPdfScreen(back, initialUri = uri) }
     tool(Screen.FillForms) { back, uri -> FillFormsScreen(back, initialUri = uri) }

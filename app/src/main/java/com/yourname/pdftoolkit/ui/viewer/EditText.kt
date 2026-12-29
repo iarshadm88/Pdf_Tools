@@ -18,7 +18,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -49,19 +52,24 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.ui.theme.Lightbox
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 private fun Offset.on(size: IntSize) = Offset(x * size.width, y * size.height)
 
@@ -84,7 +92,8 @@ private fun LineOnPage.area(from: Int, to: Int, size: IntSize, air: Float = 0f):
  */
 @Composable
 internal fun BoxScope.EditTextLayer(
-    lines: List<LineOnPage>, editing: TextEditing, page: Int, picture: Bitmap?, size: IntSize, zoom: ViewerZoom, scope: CoroutineScope
+    lines: List<LineOnPage>, editing: TextEditing, page: Int, picture: Bitmap?, size: IntSize, zoom: ViewerZoom, scope: CoroutineScope,
+    rehearse: suspend (Int) -> Rehearsal? = { null }
 ) {
     val pick = editing.pick?.takeIf { it.page == page }
     val typing = editing.typing?.takeIf { it.page == page }
@@ -190,7 +199,7 @@ internal fun BoxScope.EditTextLayer(
             )
         }
     }
-    else key(typing) { TypingField(typing, picture, size, zoom, scope, editing.onDone) }
+    else key(typing) { TypingField(typing, lines, picture, size, zoom, scope, rehearse, editing.onDone) }
 }
 
 private fun LineOnPage.hasWords(range: IntRange) = range.any { text[it].isLetterOrDigit() }
@@ -232,7 +241,7 @@ private fun coloursOf(picture: Bitmap?, line: LineOnPage, from: Int, to: Int): P
 @OptIn(ExperimentalTextApi::class)
 @Composable
 private fun BoxScope.TypingField(
-    typing: Typing, picture: Bitmap?, size: IntSize, zoom: ViewerZoom, scope: CoroutineScope, onDone: () -> Unit
+    typing: Typing, lines: List<LineOnPage>, picture: Bitmap?, size: IntSize, zoom: ViewerZoom, scope: CoroutineScope, rehearse: suspend (Int) -> Rehearsal?, onDone: () -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -248,6 +257,50 @@ private fun BoxScope.TypingField(
             FontFamily.Default
         }
     }
+    val whole = Size(size.width.toFloat(), size.height.toFloat())
+    // What is typed is put into a copy of the page at once, and that is what is shown: the PDF's own letters, just as they will be.
+    LaunchedEffect(typing, size) {
+        var rehearsal: Rehearsal? = null
+        try {
+            // Sharp enough for now, but not drawn again for every step of zooming.
+            snapshotFlow { listOf(typing.value.text, typing.hold, typing.own, ceil(zoom.scale * 2f) / 2f) }.collectLatest { (text, hold, _, sharp) ->
+                if (typing.finished) return@collectLatest
+                if (text == typing.before && hold == null) {
+                    typing.strip = null
+                    typing.live = LiveWords.of(typing, typing.before, lines, whole)
+                    return@collectLatest
+                }
+                val next = withContext(Dispatchers.IO) {
+                    try {
+                        val page = rehearsal ?: rehearse(typing.page)?.also { rehearsal = it } ?: return@withContext null
+                        val (changes, more) = typing.changes(text as String)
+                        val seen = page.tried(changes, more, hold as Hold?)
+                        val live = LiveWords.of(typing, text, seen, whole) ?: return@withContext null
+                        // Only the lines that change are drawn, with a little around them.
+                        val boxes = (typing.rows.map { it.line } + live.lines).map { it.area(0, it.text.length, size, it.up.on(size).getDistance() * 0.2f).getBounds() }
+                        val part = Rect(
+                            (boxes.minOf { it.left } / size.width).coerceIn(0f, 1f), (boxes.minOf { it.top } / size.height).coerceIn(0f, 1f),
+                            (boxes.maxOf { it.right } / size.width).coerceIn(0f, 1f), (boxes.maxOf { it.bottom } / size.height).coerceIn(0f, 1f)
+                        )
+                        live to Typing.Strip(page.draw(part, size.width * sharp as Float, size.height * sharp), part)
+                    } catch (e: CannotEditException) {
+                        null
+                    } catch (e: java.io.IOException) {
+                        null
+                    } catch (e: RuntimeException) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        null
+                    }
+                }
+                if (typing.finished) return@collectLatest
+                typing.strip = next?.second
+                typing.live = next?.first
+            }
+        } finally {
+            rehearsal?.close()
+        }
+    }
+    val live = typing.live
     val measurer = rememberTextMeasurer()
     val base = TextStyle(
         color = ink, fontFamily = family, fontSize = with(density) { (look.size * size.width * k).toSp() },
@@ -273,15 +326,26 @@ private fun BoxScope.TypingField(
         Hold.BOTH -> old * 1.03f
     }.coerceAtLeast(old)
     val fit = if (typing.single && natural > room) room / natural else 1f
-    SideEffect { typing.fit = fit }
-    val style = base.copy(textGeometricTransform = TextGeometricTransform(match * fit.coerceAtLeast(LineEditor.NARROWEST)))
-    val laid = remember(typing.value.text, k, fit, family) { measurer.measure(AnnotatedString(typing.value.text), style, softWrap = false) }
+    // It was tried, so it fits.
+    SideEffect { typing.fit = if (live != null) 1f else fit }
+    val style = if (live != null) base.copy(color = Color.Transparent) else base.copy(textGeometricTransform = TextGeometricTransform(match * fit.coerceAtLeast(LineEditor.NARROWEST)))
+    val tone = accent.copy(alpha = 0.13f)
+    // The field cannot be seen then, but its caret and its choice can. So its letters take up exactly as much room as those of the PDF.
+    val gaps = remember(live, typing.value.text, k, family) { live?.let { words -> roomsOf(words, typing.value.text, whole, k) { widthOf(it, base) } } }
+    fun dressed(text: String): AnnotatedString {
+        val end = (text.length - typing.tail.length).coerceAtLeast(typing.head.length)
+        val spans = mutableListOf(AnnotatedString.Range(SpanStyle(background = tone), typing.head.length, end))
+        val large = look.size * size.width * k
+        gaps?.forEachIndexed { i, gap -> if (i < text.length && gap != 0f) spans += AnnotatedString.Range(SpanStyle(letterSpacing = (gap / large).em), i, i + 1) }
+        return AnnotatedString(text, spans)
+    }
+    val laid = remember(typing.value.text, k, fit, family, gaps) { measurer.measure(dressed(typing.value.text), style, softWrap = false) }
 
     val slack = with(density) { 3.dp.toPx() }
     val width = laid.size.width + slack
     val height = laid.size.height.toFloat()
     val foot = laid.firstBaseline
-    val shift = when (hold) { Hold.RIGHT -> old - laid.size.width; Hold.MIDDLE -> (old - laid.size.width) / 2f; else -> 0f }
+    val shift = if (live != null) live.along(0, whole) * k else when (hold) { Hold.RIGHT -> old - laid.size.width; Hold.MIDDLE -> (old - laid.size.width) / 2f; else -> 0f }
     // Several lines share one edge: that of the one that begins first.
     val at = remember {
         val up = line.up.on(size)
@@ -302,20 +366,18 @@ private fun BoxScope.TypingField(
     )
 
     Canvas(Modifier.matchParentSize()) {
-        typing.rows.forEach { row -> cover(row.line, if (typing.single) typing.start else 0, if (typing.single) typing.end else row.line.text.length, size, paper, 1.dp.toPx() / k) }
+        val strip = typing.strip
+        if (strip != null) strip.place.let { part ->
+            drawImage(
+                strip.picture.asImageBitmap(), dstOffset = IntOffset((part.left * size.width).roundToInt(), (part.top * size.height).roundToInt()),
+                dstSize = IntSize((part.width * size.width).roundToInt(), (part.height * size.height).roundToInt()), filterQuality = FilterQuality.Medium
+            )
+        } else if (live == null) typing.rows.forEach { row -> cover(row.line, if (typing.single) typing.start else 0, if (typing.single) typing.end else row.line.text.length, size, paper, 1.dp.toPx() / k) }
     }
 
     val focus = remember { FocusRequester() }
     val label = stringResource(R.string.viewer_edit_line)
-    val marked = remember(typing) {
-        VisualTransformation { text ->
-            val end = (text.length - typing.tail.length).coerceAtLeast(typing.head.length)
-            TransformedText(
-                AnnotatedString(text.text, listOf(AnnotatedString.Range(SpanStyle(background = accent.copy(alpha = 0.13f)), typing.head.length, end))),
-                OffsetMapping.Identity
-            )
-        }
-    }
+    val marked = remember(typing, gaps) { VisualTransformation { text -> TransformedText(dressed(text.text), OffsetMapping.Identity) } }
     var here by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Box(Modifier.matchParentSize().onGloballyPositioned { here = it })
     Box(
@@ -380,6 +442,23 @@ private fun BoxScope.TypingField(
             }
         } finally {
             zoom.release(scope, backTo = if (began <= ViewerZoom.MIN) ViewerZoom.MIN else null)
+        }
+    }
+}
+
+/** How much wider or narrower each letter of [text] has to be than [natural], in dots, to stand where it does in the PDF. */
+internal fun roomsOf(words: LiveWords, text: String, page: Size, k: Float, natural: (String) -> Float): FloatArray {
+    val known = HashMap<Char, Float>()
+    val same = text.commonPrefixWith(words.text).length
+    val tail = text.commonSuffixWith(words.text).length.coerceAtMost(minOf(text.length, words.text.length) - same)
+    /** The place in what was shown last. What was typed since then is not in it yet. */
+    fun then(i: Int) = if (i <= same) i else if (i >= text.length - tail) i - text.length + words.text.length else -1
+    return FloatArray(text.length) { i ->
+        val from = then(i)
+        val to = then(i + 1)
+        if (text[i] == '\n' || text[i].isSurrogate() || from < 0 || to != from + 1 || !words.isSameLine(from, to, page)) 0f else {
+            val wide = (words.along(to, page) - words.along(from, page)) * k
+            if (wide <= 0f) 0f else wide - known.getOrPut(text[i]) { natural(text[i].toString()) }
         }
     }
 }

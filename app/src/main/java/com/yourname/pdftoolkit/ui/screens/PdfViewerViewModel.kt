@@ -8,6 +8,7 @@ import com.yourname.pdftoolkit.ui.viewer.LineEditor
 import com.yourname.pdftoolkit.ui.viewer.LineOnPage
 import com.yourname.pdftoolkit.ui.viewer.FontStoring
 import com.yourname.pdftoolkit.ui.viewer.OwnFonts
+import com.yourname.pdftoolkit.ui.viewer.Rehearsal
 import com.yourname.pdftoolkit.ui.viewer.TypingLook
 import com.yourname.pdftoolkit.ui.viewer.Hold
 import com.yourname.pdftoolkit.ui.viewer.LineChange
@@ -838,6 +839,19 @@ open class PdfViewerViewModel : ViewModel() {
                 document?.let { LineEditor(it, BundledFaces.of(context), OwnFonts.of(context)).look(page, line, start, end) }
             } catch (e: Exception) {
                 Log.w("PdfViewerVM", "The look of a line cannot be told: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+    }
+
+    /** The page by itself, to try changes of its words on. Null if that does not work: then they are shown in letters that are alike. */
+    internal suspend fun rehearsal(context: Context, page: Int): Rehearsal? = withContext(Dispatchers.IO) {
+        if (QuarterTurn.normalize(_rotations.value[page] ?: 0) != 0) return@withContext null
+        documentMutex.withLock {
+            try {
+                document?.let { Rehearsal.of(context, it, page) }
+            } catch (e: Exception) {
+                Log.w("PdfViewerVM", "No rehearsal for page $page: ${e.javaClass.simpleName}")
                 null
             }
         }

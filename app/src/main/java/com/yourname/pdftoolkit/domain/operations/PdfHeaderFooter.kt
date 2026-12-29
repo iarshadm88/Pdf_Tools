@@ -19,6 +19,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.util.Matrix
+import com.yourname.pdftoolkit.ui.viewer.FontInPdf
 import com.yourname.pdftoolkit.ui.viewer.Lettering
 import com.yourname.pdftoolkit.ui.viewer.PageBox
 import com.yourname.pdftoolkit.ui.viewer.PageGeometry
@@ -49,6 +50,8 @@ data class HeaderFooter(
     val fontSize: Float = 10f,
     val color: Int = 0x000000,
     val bold: Boolean = false,
+    /** Null is the plain one that every PDF viewer has. */
+    val font: com.yourname.pdftoolkit.ui.viewer.LetterFont? = null,
     val marginX: Float = 50f,
     /** From the edge of the page to the nearest side of what is written. */
     val marginY: Float = 28f,
@@ -96,11 +99,12 @@ object PdfHeaderFooter {
             document.isAllSecurityToBeRemoved = true
             remove(document)
             val logo = what.logo?.let { picture(document, it) }
+            val font = what.font?.let { FontInPdf(document, it, what.bold) }
             val count = document.numberOfPages
             var done = 0
             document.pages.toList().forEachIndexed { index, page ->
                 ensureActive()
-                if (put(document, page, what, facts(index, count), logo)) done++
+                if (put(document, page, what, facts(index, count), logo, font)) done++
                 onProgress(0.9f * (index + 1) / count)
             }
             document.save(target)
@@ -169,11 +173,11 @@ object PdfHeaderFooter {
     private fun depth(what: HeaderFooter, blocks: List<Block>): Float =
         if (blocks.isEmpty()) 0f else what.marginY + maxOf(what.fontSize, blocks.maxOf { it.logo?.second ?: 0f }) + if (what.line) LINE_GAP else 0f
 
-    private fun blocks(what: HeaderFooter, facts: PageFacts, logoShape: Float?): List<Block> {
+    private fun blocks(what: HeaderFooter, facts: PageFacts, logoShape: Float?, font: FontInPdf? = null): List<Block> {
         if (numberOf(what, facts.index) == null) return emptyList()
         val turnsOver = what.mirror && facts.index % 2 == 1
         return EdgeSpot.entries.mapNotNull { spot ->
-            val text = what.texts[spot]?.let { filled(it, what, facts) }?.takeIf { it.isNotEmpty() }?.let { Lettering.of(it, what.bold) }
+            val text = what.texts[spot]?.let { filled(it, what, facts) }?.takeIf { it.isNotEmpty() }?.let { Lettering.of(it, what.bold, font) }
             val logo = if (logoShape != null && spot == what.logoSpot) what.logoHeight * logoShape to what.logoHeight else null
             if (text == null && logo == null) null else Block(if (turnsOver) spot.mirrored else spot, text, logo)
         }
@@ -225,8 +229,8 @@ object PdfHeaderFooter {
 
     // region Into the PDF, and out again
 
-    private fun put(document: PDDocument, page: PDPage, what: HeaderFooter, facts: PageFacts, image: PDImageXObject?): Boolean {
-        val blocks = blocks(what, facts, image?.let(::shape))
+    private fun put(document: PDDocument, page: PDPage, what: HeaderFooter, facts: PageFacts, image: PDImageXObject?, font: FontInPdf?): Boolean {
+        val blocks = blocks(what, facts, image?.let(::shape), font)
         if (blocks.isEmpty()) return false
         if (what.makeRoom) {
             fun more(top: Boolean) = blocks.filter { it.spot.isTop == top }.let { if (it.isEmpty()) 0f else depth(what, it) + GAP }

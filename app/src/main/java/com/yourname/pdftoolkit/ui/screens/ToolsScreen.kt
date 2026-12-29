@@ -264,6 +264,14 @@ fun getAllTools(): List<ToolItem> = listOf(
         screen = Screen.Watermark
     ),
     ToolItem(
+        id = "unwatermark",
+        titleResId = R.string.tool_unwatermark,
+        descResId = R.string.desc_unwatermark,
+        icon = Icons.Default.CleaningServices,
+        section = ToolSection.SECURITY,
+        screen = Screen.Unwatermark
+    ),
+    ToolItem(
         id = "sign",
         titleResId = R.string.tool_sign_pdf,
         descResId = R.string.desc_sign,

@@ -559,6 +559,12 @@ internal class LineEditor(
 
     // region Rewriting the page
 
+    /** Takes [glyphs] off a page. Nothing else on it moves. Those inside a form are not touched. */
+    fun erase(page: PDPage, glyphs: Collection<Glyph>) {
+        val own = glyphs.filter { it.op >= 0 }
+        if (own.isNotEmpty()) write(page, listOf(Plan(own.toSet(), emptyList(), own.first(), false, 1f)))
+    }
+
     private fun write(page: PDPage, plans: List<Plan>) {
         val tokens = PDFStreamParser(page).apply { parse() }.tokens
         val removed = plans.flatMap { it.removed }.toSet()
@@ -747,7 +753,7 @@ internal class LineEditor(
         private fun distance(from: Glyph, to: Glyph) = ((to.x - from.x) * from.alongX + (to.y - from.y) * from.alongY) / from.along
 
         /** Scripts whose letters join or trade places. Placing them one by one would spell nonsense. */
-        private fun needsShaping(c: Char) = c.code in 0x0590..0x08FF || c.code in 0x0900..0x0DFF || c.code in 0x0E00..0x109F ||
+        internal fun needsShaping(c: Char) = c.code in 0x0590..0x08FF || c.code in 0x0900..0x0DFF || c.code in 0x0E00..0x109F ||
             c.code in 0x1780..0x17FF || c.code in 0xFB1D..0xFDFF || c.code in 0xFE70..0xFEFC
     }
 }

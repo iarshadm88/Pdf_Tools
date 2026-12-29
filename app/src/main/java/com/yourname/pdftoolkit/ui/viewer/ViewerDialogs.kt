@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -150,6 +151,7 @@ private val INKS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InkDialog(color: Color, onColor: (Color) -> Unit, onDismiss: () -> Unit) {
+    var other by remember { mutableStateOf(false) }
     LightboxDialog(
         stringResource(R.string.pdf_select_color), onDismiss, stringResource(R.string.action_close), onDismiss
     ) {
@@ -168,7 +170,9 @@ internal fun InkDialog(color: Color, onColor: (Color) -> Unit, onDismiss: () -> 
                 }
             }
         }
+        PillButton(LightboxIcons.Plus, stringResource(R.string.colour_other), { other = true }, Modifier.padding(top = 12.dp).fillMaxWidth())
     }
+    if (other) com.yourname.pdftoolkit.ui.components.ColourDialog(color.toArgb(), { onColor(Color(it or -0x1000000)) }) { other = false }
 }
 
 /** Smaller and larger. A slider inside a dialog never comes to rest, and this is easier to hit. */

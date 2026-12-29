@@ -694,8 +694,9 @@ internal fun PdfPageWithAnnotations(
             val lines by produceState<List<LineOnPage>?>(null, pageIndex, version, selectedTool) {
                 value = if (selectedTool == AnnotationTool.EDIT_TEXT) viewModel.editableLines(pageIndex).orEmpty() else null
             }
+            val context = androidx.compose.ui.platform.LocalContext.current
             if (isEditMode && selectedTool == AnnotationTool.EDIT_TEXT && size.width > 0) lines?.let {
-                EditTextLayer(it, editing, pageIndex, safeBitmap, size, zoom, scope)
+                EditTextLayer(it, editing, pageIndex, safeBitmap, size, zoom, scope) { page -> viewModel.rehearsal(context, page) }
             }
             if (isEditMode && selectedTool in TAP_TOOLS && selectedTool != AnnotationTool.EDIT_TEXT && bitmap != null) {
                 Box(

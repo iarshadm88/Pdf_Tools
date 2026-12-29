@@ -57,6 +57,13 @@ internal class Typing(
     val lacksFont get() = look.font.name.isNotEmpty() &&
         (!look.font.isStored || look.font.letters?.let { has -> value.text.any { it in '!'..'~' && it !in has } } == true)
 
+    /** Where the letters stand among the PDF's own, with what was typed. Null while that cannot be told. */
+    var live by mutableStateOf<LiveWords?>(null)
+
+    /** The lines as they would be, drawn from the PDF, and where that belongs, in shares of the page. Null as long as nothing is changed. */
+    var strip by mutableStateOf<Strip?>(null)
+    class Strip(val picture: android.graphics.Bitmap, val place: androidx.compose.ui.geometry.Rect)
+
     val changed get() = value.text != before || hold != null && hold != look.hold || storesFont
 
     /** Takes what the keyboard makes of the text, unless that touches what was not chosen. */
@@ -77,9 +84,9 @@ internal class Typing(
     }
 
     /** What the lines should say, and lines beyond the last one. */
-    fun changes(): Pair<List<LineChange>, List<String>> {
-        if (single) return listOf(LineChange(line.number, line.text, line.text.replaceRange(start, end, value.text))) to emptyList()
-        val typed = value.text.split('\n')
+    fun changes(text: String = value.text): Pair<List<LineChange>, List<String>> {
+        if (single) return listOf(LineChange(line.number, line.text, line.text.replaceRange(start, end, text))) to emptyList()
+        val typed = text.split('\n')
         return rows.mapIndexed { i, row -> LineChange(row.line.number, row.line.text, typed.getOrElse(i) { "" }) } to typed.drop(rows.size)
     }
 

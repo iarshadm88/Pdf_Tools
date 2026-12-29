@@ -536,6 +536,51 @@ class ScreenshotTest {
                 }
             }
         }
+        // What a trial version leaves, before and after a tick.
+        val trial = File(context.filesDir, "Trial copy.pdf").let { file ->
+            com.tom_roush.pdfbox.pdmodel.PDDocument.load(context.contentResolver.openInputStream(pdf())).use { document ->
+                document.pages.forEach { page ->
+                    com.tom_roush.pdfbox.pdmodel.PDPageContentStream(document, page, com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                        cs.setNonStrokingColor(200, 60, 60)
+                        for (x in 0..1) for (y in 0..3) {
+                            cs.beginText()
+                            cs.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 22f)
+                            cs.setTextMatrix(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(Math.toRadians(35.0), 60f + x * 260, 90f + y * 190))
+                            cs.showText("Made with PaperMill Trial")
+                            cs.endText()
+                        }
+                    }
+                }
+                document.save(file)
+            }
+            runBlocking { OpenDocumentStore.import(context, Uri.fromFile(file), "Trial copy.pdf")!!.uri }
+        }
+        for (dark in themes) ActivityScenario.launch(MainActivity::class.java).use { app ->
+            app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = dark) { com.yourname.pdftoolkit.ui.screens.UnwatermarkScreen({}, trial) } } }
+            val suffix = if (dark) "-dark" else ""
+            compose.waitUntil(30_000) { compose.waitForIdle(); compose.onAllNodesWithText("PaperMill", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(1500)
+            app.shoot("tool-unwatermark$suffix")
+            compose.onAllNodesWithText("PaperMill", substring = true).onFirst().performScrollTo().performClick()
+            Thread.sleep(2500)
+            app.shoot("tool-unwatermark-ticked$suffix")
+        }
+        for (dark in themes) ActivityScenario.launch(MainActivity::class.java).use { app ->
+            runBlocking {
+                com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "font", "app:FolixText")
+                com.yourname.pdftoolkit.util.ToolSettingsStore.saveString(context, "watermark", "color", "#7A2E8F")
+            }
+            app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = dark) { com.yourname.pdftoolkit.ui.screens.WatermarkScreen({}, stored) } } }
+            val suffix = if (dark) "-dark" else ""
+            Thread.sleep(3500)
+            compose.onNodeWithText(context.getString(R.string.edge_bold)).performScrollTo()
+            app.shoot("tool-watermark-own$suffix")
+            // What stands in the two dialogs.
+            val fonts = com.yourname.pdftoolkit.ui.viewer.LetterFonts.own(context)
+            app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = dark) { com.yourname.pdftoolkit.ui.components.ToolPage("Font", {}, bottom = {}) { com.yourname.pdftoolkit.ui.components.ToolCard { com.yourname.pdftoolkit.ui.components.FontList(fonts[5], emptyList<com.yourname.pdftoolkit.ui.viewer.LetterFont>() to fonts, {}, {}) }; com.yourname.pdftoolkit.ui.components.ToolCard { com.yourname.pdftoolkit.ui.components.ColourPicker(0x7A2E8F) {} } } } } }
+            Thread.sleep(2500)
+            app.shoot("tool-choosers$suffix")
+        }
         // A header with a logo, a line and the chapter, and what it finds in its way.
         runBlocking {
             File(context.filesDir, "header_footer").mkdirs()
