@@ -110,8 +110,7 @@ internal class EditSession(private val input: Input, private val fonts: Fonts) :
     @Synchronized fun page(index: Int, target: File) = SafeSave.save(target, input.password) { temp ->
         PDDocument().use { one ->
             Writer.foreign(one, document.getPage(index).also(Writer::settle), burn = false)
-            Writer.lock(one, input.password, document.currentAccessPermission)
-            one.save(temp)
+            Writer.saveApart(one, input.password, document.currentAccessPermission, temp)
         }
     }
 

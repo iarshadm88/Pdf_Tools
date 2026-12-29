@@ -25,6 +25,8 @@ import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.File
 
+private const val FACE = "FolixBook-Regular.ttf"
+
 class MoreToolsTest {
     @get:Rule val folder = TemporaryFolder()
     private fun file(name: String) = File(folder.root, name)
@@ -130,12 +132,49 @@ class MoreToolsTest {
             assertTrue("deep" in texts(page, "open").single())
             val out = file("out.pdf")
             edit.save(out)
-            assertTrue("deep" in texts(out, "open")[1] && "low" !in texts(out, "open")[1] && "high" in texts(out, "open")[0])
+            assertTrue(texts(out, "open").toString(), "deep" in texts(out, "open")[1] && "low" !in texts(out, "open")[1] && "high" in texts(out, "open")[0])
             // It goes on after saving, and what is saved next is right too.
             edit.undo()
             edit.save(out)
             assertEquals(texts(source, "open"), texts(out, "open"))
             assertThrows(java.io.IOException::class.java) { edit.change(EditSession.Step(0, listOf(LineChange(0, "nothing", "x")), emptyList(), Hold.LEFT)) }
+        }
+    }
+
+    /** Showing a page of a locked PDF locks a copy of it. What is open must not notice. */
+    @Test fun showingAPageLeavesALockedPdfAlone() {
+        val source = pdf("noted", password = "open", dress = { document -> document.pages.forEach { page ->
+            page.annotations = page.annotations + org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationText().apply { rectangle = PDRectangle(20f, 20f, 20f, 20f); contents = "Remember the boots" }
+        } })
+        // Windows has Arial, which stands in for the font of this PDF.
+        val fonts = Fonts(file("fonts")).apply { keep("Helvetica", file("arial.ttf").apply { writeBytes(folix.AppFiles.face(FACE).readBytes()) }) }
+        repeat(20) { round ->
+            EditSession(Input(source, password = "open"), fonts).use { edit ->
+                val line = edit.lines(1).first { "water" in it.text }
+                edit.change(EditSession.Step(1, listOf(LineChange(line.number, line.text, "The water was deep and the path was dry")), emptyList(), null))
+                repeat(3) { edit.page(1, file("page.pdf")) }
+                val out = file("out.pdf")
+                edit.save(out)
+                PDDocument.load(out, "open").use { document -> document.pages.forEach { page -> assertEquals("Remember the boots", page.annotations.single().contents) } }
+                val words = texts(out, "open")
+                assertTrue("Round $round: $words", "deep" in words[1] && "low" !in words[1] && "high" in words[0])
+            }
+        }
+    }
+
+    @Test fun splitsALockedPdfWithFontsOfItsOwn() {
+        val source = file("fonts.pdf")
+        PDDocument().use { document ->
+            val font = org.apache.pdfbox.pdmodel.font.PDType0Font.load(document, folix.AppFiles.face(FACE))
+            repeat(4) { i -> val page = PDPage(PDRectangle.A4).also(document::addPage); PDPageContentStream(document, page).use { it.beginText(); it.setFont(font, 14f); it.newLineAtOffset(72f, 700f); it.showText("Part number ${i + 1} of the boat"); it.endText() } }
+            document.protect(org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("open", "open", org.apache.pdfbox.pdmodel.encryption.AccessPermission()))
+            document.save(source)
+        }
+        val input = Input(source, password = "open")
+        val parts = Splitter.split(input, Splitter.pieces(Cut.Each, "Boat", 4), folder.newFolder("parts"))
+        parts.forEachIndexed { i, part ->
+            assertEquals(listOf("Part number ${i + 1} of the boat"), texts(part, "open"))
+            assertEquals("Looks the same", 0, same(picture(source, i, "open"), picture(part, 0, "open")))
         }
     }
 

@@ -76,6 +76,16 @@ object Writer {
         if (!password.isNullOrEmpty()) document.protect(StandardProtectionPolicy(password, password, rights).apply { encryptionKeyLength = 256; isPreferAES = true })
     }
 
+    /**
+     * Saves [document], whose pages come from a locked PDF that is still needed. PDFBox locks what is in memory as it
+     * writes, and the pages share their fonts and pictures with that PDF. So a copy is locked instead.
+     */
+    internal fun saveApart(document: PDDocument, password: String?, rights: org.apache.pdfbox.pdmodel.encryption.AccessPermission, target: File) {
+        if (password.isNullOrEmpty()) return document.save(target)
+        val open = java.io.ByteArrayOutputStream().also(document::save).toByteArray()
+        PDDocument.load(open).use { copy -> lock(copy, password, rights); copy.save(target) }
+    }
+
     private fun arrange(document: PDDocument, base: Source?, content: Content, others: MutableMap<Source, PDDocument>): List<PDPage> {
         val old = document.pages.toList()
         if (base != null && content.isWhole(base)) return old

@@ -77,8 +77,8 @@ object Splitter {
                     SafeSave.save(target, input.password) { temp ->
                         PDDocument(MemoryUsageSetting.setupMixed(100_000_000)).use { new ->
                             piece.pages.forEach { index -> val page = document.getPage(index); if (settled.add(index)) Writer.settle(page); Writer.foreign(new, page) }
-                            Writer.lock(new, input.password, document.currentAccessPermission)
-                            new.save(temp)
+                            if (i < pieces.lastIndex) Writer.saveApart(new, input.password, document.currentAccessPermission, temp)
+                            else { Writer.lock(new, input.password, document.currentAccessPermission); new.save(temp) }
                         }
                     }
                     made += target
