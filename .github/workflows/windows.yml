@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { java-version: '21', distribution: temurin }
       - uses: actions/cache@v4
         with:
@@ -101,15 +101,37 @@ jobs:
           "::notice title=Remove::$(if (Test-Path $env:EXE) { 'WRONG it is still there' } else { 'OK    nothing is left of the program' })"
           if (-not $good) { exit 1 }
 
-      - uses: actions/upload-artifact@v4
+      - name: Print small screenshots to the log
         if: always()
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $quality = New-Object Drawing.Imaging.EncoderParameters 1
+          $quality.Param[0] = New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality, [long]62)
+          foreach ($name in 'window/window-scrolling', 'window/window-fit-page-after-keys', 'window/window-fit-page-dark', 'window/window-edit', 'window/window-read', 'window-150/window-fit-page-after-keys', 'self-test/word-1', 'self-test/word-2', 'self-test/printed', 'self-test/edit-after', 'self-test/large-page') {
+            if (-not (Test-Path "out/$name.png")) { "No $name"; continue }
+            $image = [Drawing.Image]::FromFile("$PWD\out\$name.png")
+            $scale = [Math]::Min(1, 1000 / $image.Width)
+            $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * $scale)), ([int]($image.Height * $scale))
+            $memory = New-Object IO.MemoryStream
+            $small.Save($memory, $jpeg, $quality)
+            "SHOT $($name -replace '/', '_')_$($image.Width)x$($image.Height).jpg $([Convert]::ToBase64String($memory.ToArray()))"
+          }
+
+      - name: Let go of the cache
+        if: always()
+        run: ./gradlew.bat --stop
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: Folix-Windows-0.1.0
-          path: |
-            desktop/out/*.msi
-            desktop/out/*.zip
+          path: desktop/out/Folix-0.1.0.msi
+          archive: false
           retention-days: 30
-          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          path: desktop/out/Folix-0.1.0-portable.zip
+          archive: false
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
