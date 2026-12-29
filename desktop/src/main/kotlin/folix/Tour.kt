@@ -5,6 +5,7 @@ import folix.desk.*
 import folix.doc.MarkKind
 import folix.doc.PageTint
 import folix.doc.Spot
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination
@@ -122,6 +123,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         Samples.letter(orchard)
         window.toFront()
         size(1280, 800)
+        say(true, "The window was there ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime / 1000.0} s after the start, with the made-up files made in between")
         delay(800)
         say(true, "The tabs are ${if (desk.tabsInTitle) "in the title bar" else "below the title bar"}, on ${System.getProperty("java.vendor")} ${System.getProperty("java.version")}")
         desk.store.change { it.copy(theme = Theme.LIGHT, folders = listOf(files.path)) }
@@ -234,7 +236,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             require(tab.marks(tab.content.pages[0]).size == all)
         }
         step("Unsaved work is kept for after a crash") {
-            until("a rescue file") { desk.store.recovery.listFiles().orEmpty().any { it.extension == "json" && it.readText().contains("Ask Sam") } }
+            until("a rescue file") { desk.store.recovery.listFiles().orEmpty().any { it.extension == "json" && runCatching { String(Vault.opened(it.readBytes())) }.getOrDefault("").contains("Ask Sam") } }
         }
         step("Save asks first, and the marks are in the file") {
             val before = words(survey)
@@ -409,6 +411,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
 
         tools(survey, lease)
         more(survey, lease)
+        latest(survey, lease)
         desk.store.settings.recents.forEachIndexed { i, recent -> desk.store.remember(recent.file) { it.copy(page = if (i % 2 == 0) minOf(3, it.pages - 2).coerceAtLeast(0) else 1.coerceAtMost(it.pages - 2).coerceAtLeast(0), pinned = i == 0) } }
         desk.show(null)
         photo("home", 2500)
@@ -453,6 +456,179 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
     }
 
     private suspend fun open(tool: Tool, vararg files: File, tab: Tab? = null): ToolTab = desk.tools.start(tool, tab, files.toList()).also { opened -> ready(); until("the files") { opened.items.size == maxOf(files.size, if (tab != null) 1 else 0) } }
+
+    /** What a screen reader finds in the window: the role, the name, and where it is. */
+    private fun heard(): List<Triple<String, String, Rectangle>> {
+        val found = mutableListOf<Triple<String, String, Rectangle>>()
+        fun walk(what: javax.accessibility.Accessible, depth: Int) {
+            val context = what.accessibleContext ?: return
+            val states = context.accessibleStateSet
+            val place = context.accessibleComponent?.let { part -> runCatching { Rectangle(part.locationOnScreen, part.size) }.getOrNull() } ?: Rectangle()
+            if (states?.contains(javax.accessibility.AccessibleState.FOCUSABLE) == true || context.accessibleAction != null) found += Triple(context.accessibleRole?.toString().orEmpty(), listOfNotNull(context.accessibleName, context.accessibleDescription).firstOrNull { it.isNotBlank() }.orEmpty(), place)
+            if (depth < 60) for (i in 0 until context.accessibleChildrenCount) context.getAccessibleChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(window, 0)
+        return found
+    }
+
+    /** Presses what has this name, as a screen reader knows it. */
+    private suspend fun pressNamed(name: String) {
+        val at = heard().firstOrNull { it.second.startsWith(name) }?.third ?: error("There is no $name. There is: ${heard().map { it.second }.filter { it.isNotBlank() }}")
+        robot.mouseMove(at.x + at.width / 2, at.y + at.height / 2); delay(120)
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(400)
+    }
+
+    private suspend fun answer(which: Int) { until("the question") { desk.ask is Ask.Choice }; delay(150); (desk.ask as Ask.Choice).answer.complete(which to false); delay(150) }
+
+    /** What came with 0.5. */
+    private suspend fun latest(survey: File, lease: File) {
+        val hills = File(files, "Hills.jpg")
+        val gate = File(files, "Gate.jpg")
+        step("A new tab, and a file that opens in its place") {
+            while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            desk.open(survey).join()
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_T)
+            require(desk.front == Desk.NewTab && desk.isHome && desk.row.size == 2)
+            photo("home-tab", 700)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_T)
+            require(desk.row.size == 2) { "There is a second empty tab" }
+            desk.open(lease).join()
+            require(desk.newTab == null && desk.row.map { (it as Tab).name } == listOf(survey.name, lease.name)) { desk.row.toString() }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_T)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_W)
+            require(desk.newTab == null && desk.tab?.name == lease.name) { "In front: ${desk.front}" }
+        }
+        step("Opening pictures and a web page") {
+            desk.open(listOf(hills))
+            ready()
+            val one = desk.toolTab!!
+            until("the picture") { one.items.size == 1 }
+            require(one.tool == Tool.PICTURE && one.title == hills.name)
+            photo("tool-picture", 1200)
+            desk.tools.turnInto(one, Tool.PICTURE_COMPRESS)
+            until("compressing") { desk.toolTab?.tool == Tool.PICTURE_COMPRESS && desk.toolTab!!.items.size == 1 }
+            desk.open(listOf(hills, gate))
+            answer(0)
+            until("one PDF of two") { desk.toolTab?.tool == Tool.MERGE && desk.toolTab!!.items.size == 2 }
+            require(words(done(desk.toolTab!!).made.single().file).size == 2)
+            val page = File(files, "Garden.html").apply { writeText("<h1>Beans</h1>") }
+            desk.open(listOf(page))
+            until("the web page") { desk.toolTab?.tool == Tool.WEB && "Beans" in desk.toolTab!!.html }
+            File(files, "Old letter.doc").apply { writeText("old") }.let { desk.open(it).join() }
+            require("docx" in desk.message.orEmpty()) { "It says: ${desk.message}" }
+        }
+        step("A header in another font and colour") {
+            val tool = open(Tool.EDGES, lease)
+            tool.clean = false
+            tool.edges = EdgeSettings(texts = mapOf("TOP_LEFT" to "Orchard notes"), size = 16f, font = "app:FolixF27", bold = true, color = 0x7A2E8F)
+            photo("tool-edges-font", 1500)
+            pressNamed("Font, ")
+            photo("choose-font", 1500)
+            press(KeyEvent.VK_ESCAPE)
+            pressNamed("Other colours")
+            photo("choose-colour", 700)
+            press(KeyEvent.VK_ESCAPE)
+            tool.edges = tool.edges.copy(color = 0x0B7285)
+            val made = done(tool).made.single().file
+            PDDocument.load(made).use { document ->
+                val form = document.getPage(0).resources.let { all -> all.xObjectNames.map(all::getXObject) }.filterIsInstance<org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject>().last()
+                val font = form.resources.let { it.getFont(it.fontNames.first()) }
+                require(font.isEmbedded && "F27" in font.name.replace(" ", "")) { font.name }
+            }
+            require("Orchard notes" in words(made).first())
+        }
+        step("Words over two pages") {
+            desk.store.change { it.copy(layout = Layout.SCROLL, zoom = 1f, twoPages = false) }
+            desk.open(lease).join()
+            val tab = desk.tab!!
+            tab.mode = Mode.READ
+            tab.go(5)
+            until("page 6") { tab.wanted == null }
+            delay(700)
+            tab.list.dispatchRawDelta(500f * desk.density)
+            delay(600)
+            fun middle(page: Int, line: Int): Spot { val text = tab.content.pages[page].source!!.text(page); val at = text.text.withIndex().filter { it.value == '\n' }.let { if (line >= 0) it[line].index else it[it.size + line].index }; return text.box(at + 2).let { Spot(it.left + 1, it.middle.y) } }
+            pull(listOf(spot(tab, 5, middle(5, -3)), spot(tab, 6, middle(6, 1))))
+            val chosen = tab.chosen!!
+            require(chosen.end == tab.content.pages[6].id && chosen.page == tab.content.pages[5].id) { chosen.toString() }
+            require(tab.text(chosen).lines().drop(1).any { it.startsWith("Riverside survey, page") }) { tab.text(chosen) }
+            photo("two-pages", 500)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_H)
+            require(tab.marks(tab.content.pages[5]).size == 1 && tab.marks(tab.content.pages[6]).size == 1)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Z)
+            require(!tab.isChanged) { "One step back is not enough" }
+        }
+        step("Work in a tool comes back after a crash") {
+            val tool = open(Tool.EDIT, File(files, "Orchard plan.pdf"))
+            until("the page") { tool.edit != null }
+            val line = tool.edit!!.lines(0).first { "14 March" in it.text }
+            tool.edit!!.change(folix.tools.EditSession.Step(0, listOf(folix.edit.LineChange(line.number, line.text, line.text.replace("14 March", "9 June"))), emptyList(), null))
+            tool.edits++
+            fun kept() = desk.store.recovery.listFiles().orEmpty().filter { it.extension == "tool" }
+            until("a rescue file") { kept().isNotEmpty() }
+            val copy = kept().single().readBytes()
+            if (Vault.canSeal) require("9 June" !in String(copy, Charsets.ISO_8859_1)) { "Anybody can read it" }
+            val closing = desk.close(tool)
+            answer(1)
+            closing.join()
+            until("nothing kept") { kept().isEmpty() }
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            // Left by another test.
+            desk.store.recovery.listFiles().orEmpty().forEach { it.delete() }
+            File(desk.store.recovery.apply { mkdirs() }, "crashed.tool").writeBytes(copy)
+            val job = desk.recover()
+            until("the question") { desk.ask is Ask.Choice }
+            photo("recover", 500)
+            answer(0)
+            job.join()
+            val back = desk.toolTab!!
+            require(back.tool == Tool.EDIT && back.edit!!.lines(0).any { "9 June" in it.text } && back.isDirty)
+            require("9 June" in words(done(back).made.single().file).single())
+        }
+        step("Everything has a name for screen readers") {
+            suspend fun nameless(where: String) { delay(700); heard().let { all -> require(all.size > 8) { "$where: only ${all.size} things are heard" }; all.filter { it.second.isBlank() && it.third.width > 0 && it.first !in listOf("root pane", "layered pane", "panel") }.let { bad -> require(bad.isEmpty()) { "$where: ${bad.size} of ${all.size} have no name: ${bad.take(6)}" } } } }
+            desk.show(null); nameless("Home")
+            desk.settingsOpen = true; nameless("Settings"); desk.settingsOpen = false
+            desk.open(lease).join(); desk.tab!!.mode = Mode.ANNOTATE; nameless("Annotate")
+            desk.tab!!.mode = Mode.PAGES; nameless("Pages")
+            desk.tab!!.mode = Mode.READ
+            for (tool in desk.tools.open.toList()) { desk.showTool(tool); nameless(tool.title) }
+        }
+        step("Larger letters") {
+            desk.store.change { it.copy(letters = 1.3f) }
+            desk.show(null)
+            photo("letters-home", 900)
+            desk.showTool(desk.tools.open.first { it.tool == Tool.EDGES })
+            photo("letters-tool", 900)
+            desk.store.change { it.copy(letters = 1f) }
+        }
+        if (AppFiles.isWindows) step("The window for files that Windows has") {
+            val own = folix.ui.WindowsChooser(window, desk)
+            val first = desk.scope.async { own.open("Open", Desk.KINDS, true) }
+            delay(3500)
+            screen("dialog-open")
+            press(KeyEvent.VK_ESCAPE)
+            require(kotlinx.coroutines.withTimeout(15_000) { first.await() } == null)
+            suspend fun name(text: String) { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null); press(KeyEvent.VK_CONTROL, KeyEvent.VK_V); delay(300); press(KeyEvent.VK_ENTER) }
+            val second = desk.scope.async { own.open("Open", Desk.KINDS, true) }
+            delay(2500)
+            name(survey.path)
+            require(kotlinx.coroutines.withTimeout(15_000) { second.await() } == listOf(survey))
+            val third = desk.scope.async { own.save("Save a copy", files, "Noted.pdf") }
+            delay(2500)
+            screen("dialog-save")
+            press(KeyEvent.VK_ENTER)
+            require(kotlinx.coroutines.withTimeout(15_000) { third.await() } == File(files, "Noted.pdf"))
+            val fourth = desk.scope.async { own.folder("Add a folder") }
+            delay(2500)
+            press(KeyEvent.VK_ESCAPE)
+            require(kotlinx.coroutines.withTimeout(15_000) { fourth.await() } == null)
+        }
+    }
+
+    /** All of the screen: Windows' own windows may reach out of ours. */
+    private fun screen(name: String) { val at = window.locationOnScreen; ImageIO.write(robot.createScreenCapture(Rectangle(at.x, at.y, window.width, window.height)), "png", File(folder, "$name.png")) }
 
     private suspend fun tools(survey: File, lease: File) {
         val photo = File(files, "Hills.jpg").apply { writeBytes(Samples.noise(java.util.Random(3), 500)) }
@@ -636,6 +812,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             delay(400)
             press(KeyEvent.VK_BACK_SPACE); press(KeyEvent.VK_BACK_SPACE)
             type("28")
+            until("the PDF's own letters") { tool.typing?.live?.words?.text?.contains("28 March") == true }
             photo("tool-edit", 300)
             press(KeyEvent.VK_ENTER)
             until("the change") { tool.edits == 1 && tool.typing == null }

@@ -32,6 +32,7 @@ enum class Tool(val title: String, val action: String, val suffix: String, val t
     MERGE("Merge", "Merge", "joined", Takes.BOTH), SPLIT("Split", "Split", ""), CROP("Crop", "Crop", "cropped", many = false), COMPRESS("Compress", "Compress", "smaller"),
     SIGN("Sign", "Sign", "signed", many = false), FORM("Fill forms", "Save the form", "filled in", many = false), EDGES("Header and footer", "Add to", "numbered"), LOCK("Lock", "Lock", "locked"),
     UNLOCK("Unlock", "Unlock", "unlocked"), WATERMARK("Watermark", "Mark", "marked"),
+    PICTURE("Pictures", "", "", Takes.PICTURES),
     PICTURE_COMPRESS("Compress pictures", "Compress", "smaller", Takes.PICTURES), PICTURE_RESIZE("Resize pictures", "Resize", "resized", Takes.PICTURES),
     PICTURE_CONVERT("Convert pictures", "Convert", "", Takes.PICTURES), PICTURE_DETAILS("Remove details", "Clean", "clean", Takes.PICTURES),
     EDIT("Edit text", "Save the PDF", "edited", many = false), REDACT("Redact", "Black it out", "redacted", many = false), UNMARK("Remove watermark", "Take it off", "without watermark", many = false),
@@ -73,6 +74,8 @@ enum class Pages { ALL, NOT_FIRST, THIS, SOME }
 
 /** A tool, open in a tab of its own, with its files and everything that is set. */
 class ToolTab(val tool: Tool) {
+    internal var seat = 0L
+    val title: String get() = if (tool == Tool.PICTURE) items.singleOrNull()?.name ?: tool.title else tool.title
     val items = mutableStateListOf<Item>()
     var current by mutableStateOf<Item?>(null)
     var page by mutableIntStateOf(0)
@@ -207,12 +210,12 @@ class ToolTab(val tool: Tool) {
         texts = edges.texts.mapNotNull { (spot, text) -> EdgeSpot.entries.firstOrNull { it.name == spot }?.let { it to text } }.toMap(), logo = edges.logo?.let(::File)?.takeIf { it.exists() },
         logoSpot = EdgeSpot.entries.firstOrNull { it.name == edges.logoSpot } ?: EdgeSpot.TOP_LEFT, logoHeight = edges.logoHeight, fontSize = edges.size, color = edges.color, bold = edges.bold, marginY = edges.edge, line = edges.line,
         pages = if (which == Pages.ALL) null else chosen(count), firstNumber = first.toIntOrNull() ?: 1, style = NumberStyle.entries.firstOrNull { it.name == edges.style } ?: NumberStyle.DIGITS,
-        mirror = edges.mirror, makeRoom = edges.room, date = today(), fileName = name
+        font = edges.font, mirror = edges.mirror, makeRoom = edges.room, date = today(), fileName = name
     )
 
     fun waterFor(count: Int) = Watermark(
         water.text, water.picture?.let(::File)?.takeIf { it.exists() }, if (water.picture != null) water.width else water.size, water.turn, water.strength, water.color,
-        WaterSpot.entries.firstOrNull { it.name == water.spot } ?: WaterSpot.CENTER, if (which == Pages.ALL) null else chosen(count)
+        WaterSpot.entries.firstOrNull { it.name == water.spot } ?: WaterSpot.CENTER, if (which == Pages.ALL) null else chosen(count), water.font, water.bold
     )
 
     /** What is still missing before it can start. Empty if nothing is. */
@@ -225,7 +228,8 @@ class ToolTab(val tool: Tool) {
         tool == Tool.DETAILS && about == aboutBefore -> ""
         tool == Tool.CLEAN && cleaning == Cleaning(false, false, false, false) || tool == Tool.FLATTEN && flat == Flat(false, false, false, false, false) -> "Choose what to do."
         which == Pages.SOME && (tool == Tool.TEXT || tool == Tool.IMAGES) && items.all { chosen(it.pages).isNullOrEmpty() } -> if (some.isBlank()) "" else "Type page numbers like 1-3, 7."
-        tool == Tool.MERGE && items.size < 2 -> "Add at least one more file."
+        tool == Tool.PICTURE -> ""
+        tool == Tool.MERGE && items.size < 2 && items[0].source != null -> "Add at least one more file."
         tool == Tool.SPLIT && (cut == CutKind.RANGES || cut == CutKind.SOME) && items.all { pieces(it, emptyList()) == null } -> if (ranges.isBlank()) "" else "Type page numbers like 1-3, 4-10."
         tool == Tool.COMPRESS && level == null && limit == null -> "Type a size above 0."
         tool == Tool.LOCK && password.isEmpty() -> ""
@@ -258,13 +262,33 @@ class Toolbox(private val desk: Desk) {
             it.edges = desk.store.settings.edges
             it.water = desk.store.settings.water
             it.signer = desk.store.settings.signer
+            it.seat = desk.seat()
             open += it
         }
         found.outcome = null
+        if (desk.onNewTab) desk.closeNewTab()
         desk.showTool(found)
         if (tab != null) addTab(found, tab)
         if (files.isNotEmpty()) add(found, files)
         return found
+    }
+
+    /** The same, but not together with files that are there from before. */
+    fun startNew(tool: Tool, files: List<File>): ToolTab {
+        val opened = ToolTab(tool).also { it.seat = desk.seat(); open += it }
+        desk.showTool(opened)
+        add(opened, files)
+        return opened
+    }
+
+    /** From looking at pictures to doing something with them, in the same place. */
+    fun turnInto(from: ToolTab, tool: Tool) {
+        val files = from.items.mapNotNull { it.origin }
+        val next = ToolTab(tool).also { it.seat = from.seat }
+        open[open.indexOf(from)] = next
+        desk.showTool(next)
+        add(next, files)
+        desk.scope.launch(Dispatchers.IO) { from.closeFiles() }
     }
 
     private fun addTab(tool: ToolTab, tab: Tab) = desk.work("Opening") {
@@ -313,7 +337,7 @@ class Toolbox(private val desk: Desk) {
                     val good = withContext(Dispatchers.IO) { runCatching { val bytes = file.readBytes(); Images.read(bytes, file.name).close(); item.details = PictureDetails.of(bytes) }.isSuccess }
                     if (good) put(tool, item) else desk.message = "${file.name} is not a picture that Folix can read"
                 }
-                else -> desk.message = "${file.name} is not something this tool can use"
+                else -> desk.message = if (file.extension.lowercase() in Desk.KINDS) "${file.name} is not something this tool can use" else Desk.refusal(file)
             }
         }
     }
@@ -358,7 +382,56 @@ class Toolbox(private val desk: Desk) {
     }
 
     /** False if the person wants to stay. */
-    suspend fun close(tool: ToolTab): Boolean {
+    suspend fun close(tool: ToolTab): Boolean = closeNow(tool).also { if (it) rescueFile(tool).delete() }
+
+    // region After a crash
+
+    private val names = HashMap<ToolTab, String>()
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private fun rescueFile(tool: ToolTab) = File(desk.store.recovery, names.getOrPut(tool) { java.util.UUID.randomUUID().toString() } + ".tool")
+
+    /** Keeps what was done and is not saved yet. Call now and then. */
+    fun rescue(tool: ToolTab) {
+        val file = rescueFile(tool)
+        val item = tool.current
+        if (!tool.isDirty || item == null || !folix.Vault.canSeal && item.input.password != null) { file.delete(); return }
+        val from = item.input.file.let { Rescue.From(it.path, it.lastModified(), it.length(), item.input.password != null) }
+        val edits = tool.edit?.done.orEmpty().map { step -> ToolRescue.Edit(step.page, step.changes.map { ToolRescue.Line(it.number, it.expected, it.typed) }, step.more, step.hold?.name) }
+        val rescue = ToolRescue(
+            tool.tool, from, item.name, item.origin?.path, tool.page, edits, tool.boxes.mapValues { (_, boxes) -> boxes.map { listOf(it.left, it.top, it.right, it.bottom) } }, tool.filled, tool.about.takeIf { it != tool.aboutBefore }
+        )
+        desk.scope.launch(Dispatchers.IO) {
+            runCatching {
+                desk.store.recovery.mkdirs()
+                val temp = File(file.path + ".new")
+                temp.writeBytes(folix.Vault.sealed(json.encodeToString(ToolRescue.serializer(), rescue).toByteArray()))
+                java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+
+    suspend fun bringBack(rescue: ToolRescue) {
+        desk.check(rescue.from)
+        val file = File(rescue.from.path)
+        val source = desk.load(file) ?: error("it needs its password")
+        val tool = ToolTab(rescue.tool).also { it.seat = desk.seat(); open += it }
+        desk.showTool(tool)
+        put(tool, Item(Input(file, rescue.name, source.password), rescue.origin?.let(::File), source))
+        tool.page = rescue.page.coerceIn(0, source.sizes.lastIndex)
+        when (rescue.tool) {
+            Tool.EDIT -> withContext(Dispatchers.IO) {
+                rescue.edits.forEach { step -> tool.edit!!.change(EditSession.Step(step.page, step.lines.map { folix.edit.LineChange(it.number, it.before, it.after) }, step.more, step.hold?.let(folix.edit.Hold::valueOf))) }
+            }.also { tool.edits = rescue.edits.size }
+            Tool.REDACT -> tool.boxes = rescue.boxes.mapValues { (_, boxes) -> boxes.map { folix.edit.PageBox(it[0], it[1], it[2], it[3]) } }
+            Tool.FORM -> tool.values.putAll(rescue.values)
+            Tool.DETAILS -> rescue.about?.let { tool.about = it }
+            else -> Unit
+        }
+    }
+
+    // endregion
+
+    private suspend fun closeNow(tool: ToolTab): Boolean {
         if (tool.isBusy) {
             if (desk.choose("Stop “${tool.tool.title}”?", "What is not finished is thrown away. Your files stay as they are.", "Stop it", "Go on")?.first != 0) return false
             tool.job?.cancel()
@@ -370,10 +443,9 @@ class Toolbox(private val desk: Desk) {
                 else -> return false
             }
         }
-        val at = open.indexOf(tool)
-        open.remove(tool)
-        if (desk.toolTab === tool) desk.show(desk.lastTab?.takeIf { it in desk.tabs } ?: if (open.isEmpty()) desk.tabs.lastOrNull() else null)
-        if (at >= 0) desk.scope.launch(Dispatchers.IO) { tool.closeFiles() }
+        val was = open.remove(tool)
+        if (desk.toolTab === tool) desk.front(desk.lastTab?.takeIf { it in desk.tabs } ?: desk.row.lastOrNull())
+        if (was) desk.scope.launch(Dispatchers.IO) { tool.closeFiles() }
         return true
     }
 
@@ -381,6 +453,7 @@ class Toolbox(private val desk: Desk) {
 
     /** Makes what the tool would make for every file, so that its size and its look are real. Stops when it is cancelled. */
     suspend fun prepare(tool: ToolTab) {
+        if (tool.tool == Tool.PICTURE) return
         val how: Any = if (tool.tool.isPictures) tool.pictureJob ?: return else tool.shrink
         if (how is Triple<*, *, *> && how.first == null) return
         val first = tool.current

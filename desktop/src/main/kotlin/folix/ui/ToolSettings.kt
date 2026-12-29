@@ -41,7 +41,7 @@ private fun Range(title: String, value: String, share: Float, onChange: (Float) 
 }
 
 @Composable
-private fun Ink(chosen: Int, onChoose: (Int) -> Unit) = Row { INKS.forEach { (name, color) -> InkDot(name, color or -0x1000000, chosen == color) { onChoose(color) } } }
+private fun Ink(desk: Desk, chosen: Int, onChoose: (Int) -> Unit) = Row { INKS.forEach { (name, color) -> InkDot(name, color or -0x1000000, chosen == color) { onChoose(color) } }; AnyColour(desk, chosen, INKS.none { it.second == chosen }, onChoose = onChoose) }
 
 @Composable
 private fun WhichPages(tool: ToolTab, kinds: List<Pair<Pages, String>>) = Part("Pages") {
@@ -75,7 +75,7 @@ fun ToolSettings(desk: Desk, tool: ToolTab) {
             Tool.OCR -> "Makes scans and photos of pages searchable."
             Tool.TEXT -> "Saves the words of a PDF as a text file."
             Tool.IMAGES -> "Saves pages as pictures."
-            Tool.WEB -> ""
+            Tool.WEB, Tool.PICTURE -> ""
             Tool.STUDIO -> "Lays pages out for paper: several on a sheet, booklets, cards and more."
             Tool.REPAIR -> "Tries to save a PDF that is damaged."
             Tool.FLATTEN -> "Makes marks and form fields a fixed part of the page."
@@ -183,7 +183,8 @@ private fun WaterSettings(desk: Desk, tool: ToolTab) {
         if (isPicture) Row(verticalAlignment = Alignment.CenterVertically) { Words(File(water.picture!!).name, Modifier.weight(1f)); Press("Another", height = 28.dp) { desk.pickFor("Choose a picture") { file -> tool.water = tool.water.copy(picture = file.path) } } }
         else Field(water.text, { tool.water = water.copy(text = it) }, "Words", Modifier.fillMaxWidth())
     }
-    if (!isPicture) Part("Colour") { Ink(water.color) { tool.water = water.copy(color = it) } }
+    if (!isPicture) Part("Font") { FontChoice(desk, water.font) { tool.water = tool.water.copy(font = it) }; Tick("Bold", water.bold) { tool.water = tool.water.copy(bold = it) } }
+    if (!isPicture) Part("Colour") { Ink(desk, water.color) { tool.water = tool.water.copy(color = it) } }
     if (isPicture) Range("Width", "${water.width.roundToInt()} points", (water.width - 40) / 560) { tool.water = tool.water.copy(width = 40 + (it * 56).roundToInt() * 10f) }
     else Range("Size", "${water.size.roundToInt()}", (water.size - 10) / 140) { tool.water = tool.water.copy(size = 10f + (it * 140).roundToInt()) }
     Range("Turned", "${water.turn.roundToInt()}°", (water.turn + 90) / 180) { tool.water = tool.water.copy(turn = -90f + (it * 36).roundToInt() * 5) }
@@ -239,7 +240,8 @@ private fun EdgeSettings(desk: Desk, tool: ToolTab) {
         }
     }
     Part("Look") {
-        Ink(edges.color) { color -> change { it.copy(color = color) } }
+        FontChoice(desk, edges.font) { font -> change { it.copy(font = font) } }
+        Ink(desk, edges.color) { color -> change { it.copy(color = color) } }
         Range("Size", "${edges.size.roundToInt()}", (edges.size - 6) / 18) { share -> change { it.copy(size = 6f + (share * 18).roundToInt()) } }
         Range("From the edge", "${(edges.edge * 25.4f / 72).roundToInt()} mm", (edges.edge * 25.4f / 72 - 3) / 27) { share -> change { it.copy(edge = (3 + (share * 27).roundToInt()) * 72 / 25.4f) } }
         Tick("Bold", edges.bold) { on -> change { it.copy(bold = on) } }

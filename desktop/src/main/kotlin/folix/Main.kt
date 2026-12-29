@@ -31,6 +31,7 @@ import javax.imageio.ImageIO
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    readerOn()
     fun after(name: String) = args.indexOf(name).takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
     after("--self-test")?.let { folder ->
         exitProcess(if (SelfTest(File(folder), after("--pages")?.toInt() ?: 1200, after("--picture-kb")?.toInt() ?: 1200).run()) 0 else 1)
@@ -42,6 +43,16 @@ fun main(args: Array<String>) {
     if (!one.isFirst(files)) return
     window(store, one, files.map(::File), tour)
     exitProcess(0)
+}
+
+/** Screen readers for Windows, such as NVDA and JAWS, reach Java apps over a bridge. It is only laid when one is running. Before the first window. */
+private fun readerOn() {
+    if (!AppFiles.isWindows) return
+    runCatching {
+        val on = com.sun.jna.ptr.IntByReference()
+        com.sun.jna.Function.getFunction("user32", "SystemParametersInfoW", com.sun.jna.Function.ALT_CONVENTION).invokeInt(arrayOf(0x46, 0, on, 0))
+        if (on.value != 0) System.setProperty("javax.accessibility.assistive_technologies", "com.sun.java.accessibility.AccessBridge")
+    }
 }
 
 /** With [tour], the window goes through everything by itself, with made-up files, and writes down how it went. */
@@ -63,7 +74,7 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
         }
     }
     Window(
-        ::close, state, title = (desk.toolTab?.tool?.title ?: desk.tab?.name)?.let { "$it - Folix" } ?: "Folix",
+        ::close, state, title = (desk.toolTab?.title ?: desk.tab?.name)?.let { "$it - Folix" } ?: "Folix",
         onPreviewKeyEvent = { event -> keys(desk, speaker, desk.window!!, event) { isTyping(desk) } }
     ) {
         desk.window = window

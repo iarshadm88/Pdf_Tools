@@ -93,7 +93,7 @@ fun Home(desk: Desk) = BoxWithConstraints(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize()) {
         // Where to look.
         Column(Modifier.width(216.dp).fillMaxHeight().padding(12.dp, 20.dp, 12.dp, 12.dp), Arrangement.spacedBy(2.dp)) {
-            Row(Modifier.fillMaxWidth().pressable(Kind.MAIN) { desk.pickAndOpen() }.height(42.dp).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words("Open a PDF", color = Color.White, weight = FontWeight.SemiBold, size = 14); Words("Ctrl O", color = Color.White) }
+            Row(Modifier.fillMaxWidth().pressable(Kind.MAIN) { desk.pickAndOpen() }.height(42.dp).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words("Open", color = Color.White, weight = FontWeight.SemiBold, size = 14); Words("Ctrl O", color = Color.White) }
             Spacer(Modifier.height(14.dp))
             Place(LightboxIcons.Document, "Recent", recents.size, shelf == Shelf.Recents) { shelf = Shelf.Recents }
             Place(LightboxIcons.Pin, "Pinned", recents.count { it.pinned }, shelf == Shelf.Pinned) { shelf = Shelf.Pinned }
@@ -126,7 +126,7 @@ fun Home(desk: Desk) = BoxWithConstraints(Modifier.fillMaxSize()) {
                 is Shelf.Folder -> "There are no PDFs in this folder."
             })
         }
-        if (this@BoxWithConstraints.maxWidth > 1000.dp) Column(Modifier.width(324.dp).fillMaxHeight().background(colours.surface).padding(12.dp, 20.dp, 12.dp, 12.dp)) { ToolList(desk, null) }
+        if (this@BoxWithConstraints.maxWidth > 1000.dp) Column(Modifier.width(324.dp * (1 + (desk.store.settings.letters - 1) * 0.8f)).fillMaxHeight().background(colours.surface).padding(12.dp, 20.dp, 12.dp, 12.dp)) { ToolList(desk, null) }
     }
 }
 
@@ -197,7 +197,7 @@ private fun FileTable(desk: Desk, entries: List<Entry>, modifier: Modifier, empt
                 items(entries, key = { it.file.path }) { entry ->
                     var menu by remember { mutableStateOf<Offset?>(null) }
                     Box {
-                        Row(Modifier.fillMaxWidth().onRightClick(entry.file) { menu = it }.pressable { desk.open(entry.file) }.height(40.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().pulledOut(entry.file).onRightClick(entry.file) { menu = it }.pressable { desk.open(entry.file) }.height(40.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                             Sign(LightboxIcons.Document, color = colours.muted)
                             Words(entry.file.name, Modifier.weight(2.2f), weight = FontWeight.SemiBold)
                             Words(folder(entry.file), Modifier.weight(1.5f), colours.muted)

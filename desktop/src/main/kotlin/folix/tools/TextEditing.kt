@@ -29,7 +29,20 @@ internal class Fonts(private val folder: File) {
 
     /** Uses [file] from now on for what PDFs call [wanted]. */
     fun keep(wanted: String, file: File) {
-        val font = try { FontFile.read(file) } catch (e: FontFile.CannotUse) {
+        val font = checked(file)
+        folder.mkdirs()
+        font.file.copyTo(kept(wanted), overwrite = true)
+    }
+
+    /** One style of an installed font. */
+    class Style(val family: String, val style: String, val file: File) {
+        val isRegular get() = style.lowercase() in setOf("regular", "normal", "book", "roman", "")
+        val isBold get() = style.equals("bold", true)
+    }
+
+    companion object {
+        /** Reads a font file, and says plainly why it cannot be used. */
+        fun checked(file: File): FontFile = try { FontFile.read(file) } catch (e: FontFile.CannotUse) {
             throw IOException(when (e.problem) {
                 FontFile.Problem.UNREADABLE -> "${file.name} is not a font file"
                 FontFile.Problem.COLLECTION -> "${file.name} holds several fonts. Choose a file with one."
@@ -37,24 +50,24 @@ internal class Fonts(private val folder: File) {
                 FontFile.Problem.FORBIDDEN -> "The maker of ${file.name} does not allow it to be put into PDFs"
             })
         }
-        folder.mkdirs()
-        font.file.copyTo(kept(wanted), overwrite = true)
-    }
 
-    companion object {
         /** What Windows has, by the names PDFs use. Read once, when it is first needed. */
-        private val installed: Map<String, File> by lazy {
+        private val installed: Map<String, File> get() = all.first
+        val styles: List<Style> get() = all.second
+        private val all: Pair<Map<String, File>, List<Style>> by lazy {
             val places = if (AppFiles.isWindows) listOfNotNull(System.getenv("SystemRoot")?.let { "$it\\Fonts" }, System.getenv("LOCALAPPDATA")?.let { "$it\\Microsoft\\Windows\\Fonts" }) else listOf("/usr/share/fonts")
             val found = HashMap<String, File>()
+            val styles = mutableListOf<Style>()
             places.flatMap { File(it).walkTopDown().maxDepth(4).filter { file -> file.extension.equals("ttf", true) }.toList() }.forEach { file ->
                 try {
                     TTFParser(false, true).parse(file).use { font ->
                         val names = font.naming
+                        names?.fontFamily?.takeIf { it.isNotBlank() }?.let { styles += Style(it, names.fontSubFamily.orEmpty(), file) }
                         listOfNotNull(names?.postScriptName, listOfNotNull(names?.fontFamily, names?.fontSubFamily).joinToString(" ")).filter { it.isNotBlank() }.forEach { found.putIfAbsent(FontNames.plain(it), file) }
                     }
                 } catch (e: Exception) { /* Not one we can use. */ }
             }
-            found
+            found to styles
         }
     }
 }
@@ -69,6 +82,7 @@ internal class EditSession(private val input: Input, private val fonts: Fonts) :
     private var document: PDDocument = load()
     private val steps = mutableListOf<Step>()
     private val undone = mutableListOf<Step>()
+    internal val done: List<Step> @Synchronized get() = steps.toList()
     val canUndo get() = steps.isNotEmpty()
     val canRedo get() = undone.isNotEmpty()
 
@@ -91,13 +105,15 @@ internal class EditSession(private val input: Input, private val fonts: Fonts) :
         undone.clear()
     }
 
-    private fun run(step: Step) = try { editor().replace(step.page, step.changes, step.more, step.hold) } catch (e: CannotEditException) {
-        throw IOException(when (e.reason) {
+    private fun run(step: Step) = try { editor().replace(step.page, step.changes, step.more, step.hold) } catch (e: CannotEditException) { throw IOException(wordsFor(e)) }
+
+    companion object {
+        internal fun wordsFor(e: CannotEditException) = when (e.reason) {
             CannotEditException.Reason.SCRIPT -> "Letters of this script join up, and that cannot be changed here yet"
             CannotEditException.Reason.LETTER -> "There is no font here with the letter “${e.letter}”"
             CannotEditException.Reason.CHANGED -> "This line is not there any more"
             CannotEditException.Reason.NO_ROOM -> "There is no room for so many letters. Use fewer, or change several lines at once."
-        })
+        }
     }
 
     /** Returns the page that changes. */
@@ -114,6 +130,12 @@ internal class EditSession(private val input: Input, private val fonts: Fonts) :
         }
     }
 
+    /** The page as it is now, to try changes on. It stays in memory: it is not locked, even if the PDF is. */
+    @Synchronized fun rehearsal(index: Int): Rehearsal = PDDocument().use { one ->
+        Writer.foreign(one, document.getPage(index).also(Writer::settle), burn = false)
+        Rehearsal(java.io.ByteArrayOutputStream().also(one::save).toByteArray(), index, fonts)
+    }
+
     @Synchronized fun save(target: File, going: Going = Going()) {
         SafeSave.save(target, input.password) { temp ->
             going.at(0.2f)
@@ -126,4 +148,20 @@ internal class EditSession(private val input: Input, private val fonts: Fonts) :
     }
 
     @Synchronized override fun close() = document.close()
+}
+
+/** One page, to see what a change makes of it before it is done. */
+internal class Rehearsal(private val bytes: ByteArray, private val index: Int, private val fonts: Fonts) {
+    class Seen(val picture: java.awt.image.BufferedImage, val lines: List<LineOnPage>)
+
+    /** The page with [changes], [width] dots wide. */
+    fun tried(changes: List<LineChange>, more: List<String>, hold: Hold?, width: Int, height: Int): Seen = PDDocument.load(bytes).use { document ->
+        try { LineEditor(document, AppFiles::face, fonts::find).replace(0, changes, more, hold) } catch (e: CannotEditException) { throw IOException(EditSession.wordsFor(e)) }
+        val made = java.io.ByteArrayOutputStream().also(document::save).toByteArray()
+        // Read from what was written, as the page will be once it is done.
+        PDDocument.load(made).use { done ->
+            val geometry = PageGeometry.of(done.getPage(0))
+            Seen(folix.Pdfium.open(made).use { it.image(0, width, height) }, LineReader.read(done, 0).lines.mapIndexed { i, line -> LineOnPage.of(index, i, line, geometry) })
+        }
+    }
 }

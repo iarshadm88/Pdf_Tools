@@ -28,11 +28,12 @@ data class Recent(
 
 @Serializable
 data class Settings(
-    val theme: Theme = Theme.SYSTEM, val layout: Layout = Layout.SCROLL, val twoPages: Boolean = false, val tint: PageTint = PageTint.WHITE, val zoom: Float = 1f,
+    val theme: Theme = Theme.SYSTEM, /** How large the letters of the app are, 1 for normal. */ val letters: Float = 1f, val layout: Layout = Layout.SCROLL, val twoPages: Boolean = false, val tint: PageTint = PageTint.WHITE, val zoom: Float = 1f,
     val sidebar: Boolean = true, val sidebarWidth: Float = 236f, val folders: List<String> = emptyList(),
     /** Whether saving may take the place of the opened file without asking each time. */ val replaceQuietly: Boolean = false,
     /** Where tools put what they make. Empty is Documents, Folix. */ val outFolder: String = "", /** Or beside the file it was made from. */ val outBeside: Boolean = false,
     val edges: EdgeSettings = EdgeSettings(), val water: WaterSettings = WaterSettings(), val signer: String = "",
+    /** Chosen in the colour picker, the last one first. */ val colours: List<Int> = emptyList(), /** Font files that were chosen. */ val fonts: List<String> = emptyList(),
     val window: List<Int> = emptyList(), val maximised: Boolean = false, val recents: List<Recent> = emptyList()
 )
 
@@ -40,11 +41,11 @@ data class Settings(
 @Serializable
 data class EdgeSettings(
     val texts: Map<String, String> = mapOf("BOTTOM_CENTER" to "[page]"), val logo: String? = null, val logoSpot: String = "TOP_LEFT", val logoHeight: Float = 28f, val size: Float = 10f, val color: Int = 0,
-    val bold: Boolean = false, val line: Boolean = false, val mirror: Boolean = false, val room: Boolean = false, val edge: Float = 28f, val style: String = "DIGITS"
+    val bold: Boolean = false, val line: Boolean = false, val mirror: Boolean = false, val room: Boolean = false, val edge: Float = 28f, val style: String = "DIGITS", val font: String = ""
 )
 
 @Serializable
-data class WaterSettings(val text: String = "CONFIDENTIAL", val picture: String? = null, val size: Float = 48f, val width: Float = 200f, val turn: Float = 45f, val strength: Float = 0.3f, val color: Int = 0x808080, val spot: String = "CENTER")
+data class WaterSettings(val text: String = "CONFIDENTIAL", val picture: String? = null, val size: Float = 48f, val width: Float = 200f, val turn: Float = 45f, val strength: Float = 0.3f, val color: Int = 0x808080, val spot: String = "CENTER", val font: String = "", val bold: Boolean = true)
 
 /** What Folix remembers between two starts, in the person's own folder. */
 class Store(val folder: File) {
@@ -88,6 +89,16 @@ class Store(val folder: File) {
     companion object {
         fun standard() = Store(File(System.getProperty("folix.data") ?: if (AppFiles.isWindows) System.getenv("APPDATA") + "\\Folix" else System.getProperty("user.home") + "/.folix"))
     }
+}
+
+/** Unsaved work in a tool: only what was done, not the file. */
+@Serializable
+data class ToolRescue(
+    val tool: Tool, val from: Rescue.From, val name: String, val origin: String?, val page: Int,
+    val edits: List<Edit> = emptyList(), val boxes: Map<Int, List<List<Float>>> = emptyMap(), val values: Map<String, String> = emptyMap(), val about: folix.tools.About? = null
+) {
+    @Serializable data class Edit(val page: Int, val lines: List<Line>, val more: List<String>, val hold: String?)
+    @Serializable data class Line(val number: Int, val before: String, val after: String)
 }
 
 /** Unsaved work of one tab, kept on the disk in case the app or the computer stops. */

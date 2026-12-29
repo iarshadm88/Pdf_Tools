@@ -29,6 +29,23 @@ fun Modifier.pull(onMove: (Float) -> Unit, onDone: () -> Unit) = pointerInput(Un
     }
 }
 
+/** The same in both directions, as shares of this place from its top left. */
+fun Modifier.pullIn(onDone: () -> Unit = {}, onMove: (Float, Float) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        fun tell(at: androidx.compose.ui.geometry.Offset) = onMove((at.x / size.width).coerceIn(0f, 1f), (at.y / size.height).coerceIn(0f, 1f))
+        val down = awaitFirstDown()
+        down.consume()
+        tell(down.position)
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            tell(change.position)
+            change.consume()
+            if (!change.pressed) break
+        }
+        onDone()
+    }
+}
+
 /** Pulling things about. [onStart] gets where the button went down, however quick the mouse is. */
 fun Modifier.pullTo(key: Any?, onStart: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onMove: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onDone: () -> Unit) = pointerInput(key) {
     awaitEachGesture {

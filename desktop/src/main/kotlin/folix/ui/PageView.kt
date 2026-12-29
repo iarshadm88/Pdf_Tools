@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.sp
 import folix.PageLink
 import folix.desk.Chosen
 import folix.desk.Desk
+import folix.desk.Layout
 import folix.desk.Mode
+import kotlinx.coroutines.withTimeoutOrNull
 import folix.desk.Tab
 import folix.doc.Box as PageBox
 import folix.doc.Lettering
@@ -137,6 +139,7 @@ fun PageView(desk: Desk, tab: Tab, index: Int, page: PageRef, width: Dp, onMenu:
     var live by remember(page.id) { mutableStateOf<Mark?>(null) }
     var cursor by remember { mutableStateOf(Cursor.DEFAULT_CURSOR) }
     var origin by remember { mutableStateOf(Offset.Zero) }
+    val pinnable = androidx.compose.ui.layout.LocalPinnableContainer.current
     val measurer = rememberTextMeasurer(64)
     val typing = tab.typing?.takeIf { it.first == page.id }?.let { (_, id) -> tab.marks(page).firstOrNull { it.id == id } }
     LaunchedEffect(page.source, page.index) { delay(120); withContext(Dispatchers.IO) { runCatching { page.source?.text(page.index); page.source?.links(page.index) } } }
@@ -146,7 +149,7 @@ fun PageView(desk: Desk, tab: Tab, index: Int, page: PageRef, width: Dp, onMenu:
             .onPlacedInWindow { origin = it; tab.places[page.id] = Triple(it.x, it.y, scale) }
             .pointerHoverIcon(PointerIcon(Cursor(cursor)))
             .pointerInput(tab, page, scale) { hover(desk, tab, page, scale) { cursor = it } }
-            .pointerInput(tab, page, scale) { mouse(desk, tab, page, scale, density.density, { live = it }) { spot, at -> onMenu(PageMenu(tab, page, spot, origin + at)) } }
+            .pointerInput(tab, page, scale) { mouse(desk, tab, page, scale, density.density, { pinnable?.pin() }, { live = it }) { spot, at -> onMenu(PageMenu(tab, page, spot, origin + at)) } }
     ) {
         PagePicture(tab, page, width, desk.store.settings.tint, without = typing?.takeIf { it.kind == MarkKind.TEXT }?.id)
         Canvas(Modifier.fillMaxSize()) {
@@ -156,7 +159,7 @@ fun PageView(desk: Desk, tab: Tab, index: Int, page: PageRef, width: Dp, onMenu:
                     search.hits.forEachIndexed { i, hit -> if (hit.page == page.id) boxes(Tab.lines(page, hit.range), scale, if (i == search.current) Color(0xFFFFA53A) else Color(0xFFFFE96B), multiply) }
                 }
                 tab.spoken?.takeIf { it.page == page.id }?.let { boxes(Tab.lines(page, it.range), scale, Color(0xFFCFE0FF), multiply) }
-                tab.chosen?.takeIf { it.page == page.id }?.let { boxes(Tab.lines(page, it.range), scale, if (desk.store.settings.tint == PageTint.DARK) Color(0xFF3A4C9C) else Color(0xFFB9C8FF), multiply) }
+                tab.chosenOn(page)?.let { boxes(Tab.lines(page, it), scale, if (desk.store.settings.tint == PageTint.DARK) Color(0xFF3A4C9C) else Color(0xFFB9C8FF), multiply) }
                 live?.let { drawMark(it, scale, measurer) }
                 val picked = tab.picked?.takeIf { it.first == page.id && tab.mode == Mode.ANNOTATE }?.second
                 tab.marks(page).firstOrNull { it.id == picked && it.id != typing?.id }?.let { with(Grips) { draw(it, scale, density.density, colours.accentLine.takeIf { !colours.isDark } ?: Color(0xFF1B3FE0)) } }
@@ -208,7 +211,20 @@ private fun grip(tab: Tab, page: PageRef, at: Spot, scale: Float, density: Float
     return Grips.of(mark, scale / density).indexOfFirst { hypot(it.x - at.x, it.y - at.y) < 10 * density / scale }.takeIf { it >= 0 }
 }
 
-private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef, scale: Float, density: Float, onLive: (Mark?) -> Unit, onMenu: (Spot, Offset) -> Unit) {
+/** The page at [spot] in the window, or the nearest one that is seen, and the place on it. */
+private fun pageUnder(desk: Desk, tab: Tab, first: PageRef, spot: Offset): Pair<PageRef, Spot> {
+    val view = tab.view
+    val columns = if (desk.store.settings.twoPages) 2 else 1
+    val rows = if (desk.store.settings.layout == Layout.FIT) tab.page / columns..tab.page / columns else tab.list.layoutInfo.visibleItemsInfo.let { seen -> if (seen.isEmpty()) IntRange.EMPTY else seen.first().index..seen.last().index }
+    val near = rows.flatMap { row -> (row * columns until minOf((row + 1) * columns, tab.content.pages.size)).map { tab.content.pages[it] } }
+    val best = near.mapNotNull { page -> tab.places[page.id]?.let { (x, y, scale) -> Triple(page, androidx.compose.ui.geometry.Rect(x, y, x + page.size.width * scale, y + page.size.height * scale), scale) } }
+        .filter { (_, place) -> view == null || place.bottom > view.top && place.top < view.bottom }
+        .minByOrNull { (_, place) -> hypot(maxOf(place.left - spot.x, spot.x - place.right, 0f), maxOf(place.top - spot.y, spot.y - place.bottom, 0f)) } ?: return first to tab.places[first.id]!!.let { (x, y, scale) -> first.toFlat(Spot((spot.x - x) / scale, (spot.y - y) / scale)) }
+    val (page, place, scale) = best
+    return page to page.toFlat(Spot((spot.x - place.left) / scale, (spot.y - place.top) / scale))
+}
+
+private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef, scale: Float, density: Float, pin: () -> androidx.compose.ui.layout.PinnableContainer.PinnedHandle?, onLive: (Mark?) -> Unit, onMenu: (Spot, Offset) -> Unit) {
     var lastPress = 0L
     var lastAt = Offset.Zero
     var clicks = 0
@@ -226,9 +242,9 @@ private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef,
             down.consume()
             tab.marks(page).lastOrNull { it.isAt(start, reach) }?.let { tab.picked = page.id to it.id; if (tab.mode == Mode.READ) tab.mode = Mode.ANNOTATE }
             // What was chosen stays, if the mouse is on it.
-            val chosen = tab.chosen
+            val chosen = tab.chosenOn(page)
             val letter = Tab.letterAt(page, start, reach)
-            if (chosen == null || chosen.page != page.id || letter == null || letter !in chosen.range) tab.chosen = letter?.takeIf { tab.picked == null }?.let { Tab.wordAt(page, it) }?.let { Chosen(page.id, it.first, it.last + 1) }
+            if (chosen == null || letter == null || letter !in chosen) tab.chosen = letter?.takeIf { tab.picked == null }?.let { Tab.wordAt(page, it) }?.let { Chosen(page.id, it.first, it.last + 1) }
             onMenu(start, down.position)
             return@awaitEachGesture
         }
@@ -255,14 +271,48 @@ private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef,
             val old = tab.chosen
             when {
                 letter == null -> tab.chosen = null
-                shift && old?.page == page.id -> Tab.caretAt(page, start, reach)?.let { tab.chosen = old.copy(to = it) }
+                shift && old != null -> Tab.caretAt(page, start, reach)?.let { tab.chosen = old.copy(to = it, end = page.id) }
                 clicks == 2 -> Tab.wordAt(page, letter).let { tab.chosen = Chosen(page.id, it.first, it.last + 1) }
                 clicks >= 3 -> Tab.lineAt(page, letter).let { tab.chosen = Chosen(page.id, it.first, it.last + 1) }
                 else -> tab.chosen = null
             }
-            val from = if (shift && old?.page == page.id) old.from else Tab.caretAt(page, start, reach * 6)
+            val from = if (shift && old != null) old.from else Tab.caretAt(page, start, reach * 6)
             if (from == null || clicks > 1) return follow { _, _ -> }
-            follow { at, _ -> Tab.caretAt(page, at, 2000f)?.let { if (it != from) tab.chosen = Chosen(page.id, from, it) } }
+            val anchor = if (shift && old != null) old.page else page.id
+            var last = down.position
+            fun choose() {
+                // In the window, because the mouse may be on another page by now.
+                val (left, top) = tab.places[page.id] ?: return
+                val spot = Offset(left, top) + last
+                val (on, at) = pageUnder(desk, tab, page, spot)
+                Tab.caretAt(on, at, 4000f)?.let { if (it != from || on.id != anchor) tab.chosen = Chosen(anchor, from, it, on.id) }
+            }
+            // The page it began on has to stay, even when it is scrolled away.
+            val held = pin()
+            try {
+                while (true) {
+                    val next = withTimeoutOrNull(16) { awaitPointerEvent() }
+                    if (next == null) {
+                        // Held beyond the edge, the pages move on.
+                        val view = tab.view ?: continue
+                        val y = (tab.places[page.id] ?: continue).second + last.y
+                        val beyond = if (y < view.top + 12 * density) y - view.top - 12 * density else if (y > view.bottom - 12 * density) y - view.bottom + 12 * density else 0f
+                        if (beyond != 0f && desk.store.settings.layout == Layout.SCROLL && (last - down.position).getDistance() > 8 * density) {
+                            val before = tab.places[page.id]!!.second
+                            tab.list.dispatchRawDelta((beyond * 0.25f).coerceIn(-40f * density, 40f * density))
+                            // The mouse has not moved, but the page under it has.
+                            withTimeoutOrNull(1) { awaitPointerEvent() }
+                            last = last.copy(y = last.y - ((tab.places[page.id]?.second ?: before) - before))
+                            choose()
+                        }
+                        continue
+                    }
+                    val change = next.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.position != last) { last = change.position; choose() }
+                    change.consume()
+                    if (!change.pressed) break
+                }
+            } finally { held?.release() }
         }
 
         if (tab.mode != Mode.ANNOTATE) {

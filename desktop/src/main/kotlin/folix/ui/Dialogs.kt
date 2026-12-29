@@ -90,6 +90,7 @@ private fun SettingsWindow(desk: Desk) = Card(Modifier.width(520.dp), 24.dp) {
     Words("Settings", size = 22, weight = FontWeight.Bold)
     Words("Look", Modifier.padding(top = 18.dp, bottom = 6.dp), weight = FontWeight.SemiBold)
     Choose(Theme.entries.map { it to it.title }, settings.theme) { theme -> desk.store.change { it.copy(theme = theme) } }
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Words("Size of letters", Modifier.padding(end = 10.dp)); Choose(listOf(1f to "Normal", 1.15f to "Large", 1.3f to "Larger"), settings.letters) { size -> desk.store.change { it.copy(letters = size) } } }
     Words("Saving", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
     Tick("Ask before the opened file is replaced", !settings.replaceQuietly) { on -> desk.store.change { it.copy(replaceQuietly = !on) } }
     if (AppFiles.isWindows) {

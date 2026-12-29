@@ -34,6 +34,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -59,6 +63,19 @@ class Colours(val ground: Color, val surface: Color, val ink: Color, val muted: 
 val Light = Colours(Color(0xFFE4E7EA), Color.White, Color(0xFF0A0B0C), Color(0xFF50565B), Color(0x426B7176), Color(0xFF1B3FE0), Color(0xFFCFD4D9), Color(0xFFEDEFF2), false, Color(0xFFB3261E))
 val Dark = Colours(Color(0xFF121416), Color(0xFF26292C), Color(0xFFF5F6F7), Color(0xFFA9B0B6), Color(0x428B9298), Color(0xFF8FA5FF), Color(0xFF08090A), Color(0xFF35393D), true, Color(0xFFFFB4AB))
 val Black = Colours(Color.Black, Color(0xFF161819), Color.White, Color(0xFFB4BABF), Color(0x428B9298), Color(0xFF8FA5FF), Color.Black, Color(0xFF26292C), true, Color(0xFFFFB4AB))
+
+/** The colours that were chosen in Windows' contrast themes, or null if none is on. */
+fun contrastColours(): Colours? = runCatching {
+    val kit = java.awt.Toolkit.getDefaultToolkit()
+    if (kit.getDesktopProperty("win.highContrast.on") != true) return null
+    fun of(name: String) = kit.getDesktopProperty(name) as java.awt.Color
+    fun java.awt.Color.here() = Color(rgb)
+    val back = of("win.frame.backgroundColor").here()
+    val ink = of("win.frame.textColor").here()
+    val chosen = of("win.item.highlightColor").here()
+    val isDark = back.red + back.green + back.blue < 1.5f
+    Colours(back, back, ink, ink, ink, if (chosen.red + chosen.green + chosen.blue < 1.5f == isDark) ink else chosen, back, if (isDark) Color(0xFF333333) else Color(0xFFDDDDDD), isDark, ink)
+}.getOrNull()
 
 val LocalColours = staticCompositionLocalOf { Light }
 val LocalDesk = staticCompositionLocalOf<folix.desk.Desk?> { null }
@@ -97,7 +114,7 @@ fun Modifier.pressable(kind: Kind = Kind.PLAIN, enabled: Boolean = true, radius:
         else -> Color.Transparent
     }
     return alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(radius)).background(back)
-        .then(if (focused) Modifier.border(2.dp, if (kind == Kind.CHOSEN) colours.surface else colours.accentLine, RoundedCornerShape(radius)) else Modifier)
+        .then(if (focused) Modifier.border(2.dp, if (kind == Kind.CHOSEN || kind == Kind.MAIN) (if (kind == Kind.MAIN) Color.White else colours.surface) else colours.accentLine, RoundedCornerShape(radius)) else Modifier)
         .hoverable(touch).clickable(touch, null, enabled, role = role, onClick = onClick)
 }
 
@@ -222,7 +239,16 @@ fun Slide(share: Float, label: String, modifier: Modifier = Modifier, onDone: ()
     var wide by remember { mutableIntStateOf(1) }
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
-    Box(modifier.height(24.dp).semantics { contentDescription = label }.pull({ x -> change((x / wide).coerceIn(0f, 1f)) }, { done() }).drawBehind {
+    val touch = remember { MutableInteractionSource() }
+    val focused by touch.collectIsFocusedAsState()
+    Box(modifier.height(24.dp).semantics {
+        contentDescription = label
+        progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(share.coerceIn(0f, 1f), 0f..1f)
+        setProgress { change(it.coerceIn(0f, 1f)); done(); true }
+    }.onKeyEvent { event ->
+        val by = when (event.key) { Key.DirectionRight, Key.DirectionUp -> 0.02f; Key.DirectionLeft, Key.DirectionDown -> -0.02f; Key.PageUp -> 0.1f; Key.PageDown -> -0.1f; else -> 0f }
+        if (by == 0f || event.type != KeyEventType.KeyDown) false else { change((share + by).coerceIn(0f, 1f)); done(); true }
+    }.focusable(interactionSource = touch).border(if (focused) 1.5.dp else 0.dp, if (focused) colours.accentLine else Color.Transparent, RoundedCornerShape(6.dp)).pull({ x -> change((x / wide).coerceIn(0f, 1f)) }, { done() }).drawBehind {
         wide = size.width.toInt().coerceAtLeast(1)
         val y = size.height / 2
         val x = 7.dp.toPx() + (size.width - 14.dp.toPx()) * share.coerceIn(0f, 1f)

@@ -20,7 +20,8 @@ enum class WaterSpot(val title: String) { CENTER("Middle"), TOP_LEFT("Top left")
 /** [picture] is used if there is one, and [text] otherwise. [size] is that of the letters, or the width of the picture, in points. */
 data class Watermark(
     val text: String = "CONFIDENTIAL", val picture: File? = null, val size: Float = 48f, /** Degrees, against the clock. */ val turn: Float = 45f, /** From 0 to 1. */ val strength: Float = 0.3f,
-    val color: Int = 0x808080, val spot: WaterSpot = WaterSpot.CENTER, /** From 0. Null is all of them. */ val pages: Set<Int>? = null
+    val color: Int = 0x808080, val spot: WaterSpot = WaterSpot.CENTER, /** From 0. Null is all of them. */ val pages: Set<Int>? = null,
+    /** One of [LetterFonts]. Empty is the plain one. */ val font: String = "", val bold: Boolean = true
 ) {
     val isEmpty get() = picture == null && text.isBlank()
 }
@@ -31,7 +32,7 @@ object Watermarks {
     /** Returns on how many pages it is. */
     fun write(input: Input, target: File, mark: Watermark, going: Going = Going()): Int = input.changed(target, going) { document ->
         val image = mark.picture?.let { Images.toPdf(document, it, 2000) }
-        val label = if (image == null) Letters.of(mark.text.trim()) else null
+        val label = if (image == null) Letters.of(mark.text.trim(), mark.bold, LetterFonts.find(mark.font)?.let { FontInPdf(document, it.file(mark.bold)) }) else null
         val count = document.numberOfPages
         document.pages.toList().withIndex().count { (index, page) ->
             going.at(0.9f * index / count)

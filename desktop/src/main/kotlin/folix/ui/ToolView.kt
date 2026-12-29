@@ -80,8 +80,9 @@ private fun Tool(desk: Desk, tool: ToolTab, low: Boolean) = Row(Modifier.fillMax
         if (tool.tool.many) FileList(desk, tool) else PageStrip(desk, tool)
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) { Middle(desk, tool) }
     }
-    Column(Modifier.width(316.dp).fillMaxHeight().background(colours.surface).padding(horizontal = 20.dp, vertical = 20.dp)) {
+    Column(Modifier.width(316.dp * (1 + (desk.store.settings.letters - 1) * 0.6f)).fillMaxHeight().background(colours.surface).padding(horizontal = 20.dp, vertical = 20.dp)) {
         Words(tool.tool.title, size = 22, weight = FontWeight.Bold)
+        if (tool.tool == Tool.PICTURE) return@Column PictureTools(desk, tool)
         val outcome = tool.outcome
         if (outcome != null) Results(desk, tool, outcome) else {
             val scroll = rememberScrollState()
@@ -89,6 +90,7 @@ private fun Tool(desk: Desk, tool: ToolTab, low: Boolean) = Row(Modifier.fillMax
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 10.dp, bottom = 10.dp, end = 2.dp), Arrangement.spacedBy(14.dp)) { ToolSettings(desk, tool); if (low && !tool.isBusy) (tool.current ?: tool.items.firstOrNull())?.let { SaveIn(desk, tool, it) } }
                 VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().offset(x = 14.dp), style = bars())
             }
+            if (scroll.canScrollForward) Box(Modifier.fillMaxWidth().padding(bottom = 10.dp).height(1.dp).background(colours.line))
             Start(desk, tool, low)
         }
     }
@@ -221,6 +223,7 @@ private fun Middle(desk: Desk, tool: ToolTab) {
     val item = tool.current ?: return
     when {
         tool.tool == Tool.MERGE -> MergePages(tool)
+        tool.tool == Tool.PICTURE -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) { key(item) { ItemPicture(item) } }
         tool.tool == Tool.SPLIT -> SplitPages(desk, tool, item)
         tool.tool == Tool.REPAIR && item.source == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Quiet("${item.name} does not open. That is what this tool is for.") }
         item.source == null -> Compared(item, tool)
@@ -420,6 +423,21 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
 
 // endregion
 
+/** What can be done with pictures that were just opened. */
+@Composable
+private fun ColumnScope.PictureTools(desk: Desk, tool: ToolTab) {
+    val colours = LocalColours.current
+    val item = tool.current ?: tool.items.firstOrNull() ?: return Words("Drop pictures here, or add them on the left.", Modifier.padding(top = 10.dp), colours.muted, lines = 3)
+    Words(item.name, Modifier.padding(top = 10.dp), weight = FontWeight.SemiBold, lines = 2)
+    Words(size(item.size) + (item.details?.text?.let { ". $it" } ?: ""), color = colours.muted, lines = 4)
+    Spacer(Modifier.height(18.dp))
+    Press(if (tool.items.size == 1) "Make a PDF" else "Make one PDF of all", Kind.MAIN, icon = LightboxIcons.Merge, height = 44.dp, modifier = Modifier.fillMaxWidth()) { desk.tools.turnInto(tool, Tool.MERGE) }
+    Spacer(Modifier.height(8.dp))
+    listOf(Tool.PICTURE_COMPRESS to "Compress", Tool.PICTURE_RESIZE to "Resize", Tool.PICTURE_CONVERT to "Convert", Tool.PICTURE_DETAILS to "Remove details", Tool.OCR to "Read the words").forEach { (what, name) ->
+        Press(name, icon = signOf(what), height = 40.dp, modifier = Modifier.fillMaxWidth()) { desk.tools.turnInto(tool, what) }
+    }
+}
+
 // region Starting, and what came out
 
 @Composable
@@ -449,6 +467,7 @@ private fun Start(desk: Desk, tool: ToolTab, low: Boolean) = Column(verticalArra
     val action = when {
         tool.tool == Tool.FORM || tool.tool == Tool.SIGN || tool.tool == Tool.CROP || tool.tool in setOf(Tool.EDIT, Tool.REDACT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS) -> tool.tool.action
         tool.tool == Tool.EDGES && tool.clean -> if (tool.items.size == 1) "Take it out" else "Take it out of ${tool.items.size} files"
+        tool.tool == Tool.MERGE && tool.items.all { it.source == null } -> "Make the PDF"
         tool.items.size == 1 -> if (tool.tool == Tool.EDGES) "Add it" else if (tool.tool == Tool.TEXT) "Extract the text" else "${tool.tool.action} it"
         else -> "${tool.tool.action} ${tool.items.size} ${what}s"
     }
@@ -499,7 +518,7 @@ private fun ColumnScope.Results(desk: Desk, tool: ToolTab, outcome: Outcome) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             items(made) { one ->
                 val isPdf = one.file.extension == "pdf"
-                Row(Modifier.fillMaxWidth().pressable { if (isPdf) desk.open(one.file) else Sharing.show(desk, one.file) }.padding(horizontal = 6.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().pulledOut(one.file).pressable { if (isPdf) desk.open(one.file) else Sharing.show(desk, one.file) }.padding(horizontal = 6.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Sign(if (isPdf) LightboxIcons.Document else LightboxIcons.Image, color = colours.muted)
                     Column(Modifier.weight(1f)) { Words(one.file.name, weight = FontWeight.SemiBold, lines = 2); Words(size(one.file.length()), color = colours.muted) }
                 }
@@ -523,7 +542,7 @@ private fun ColumnScope.Results(desk: Desk, tool: ToolTab, outcome: Outcome) {
 fun signOf(tool: Tool) = when (tool) {
     Tool.MERGE -> LightboxIcons.Merge; Tool.SPLIT -> LightboxIcons.Split; Tool.CROP -> LightboxIcons.Crop; Tool.COMPRESS, Tool.PICTURE_COMPRESS -> LightboxIcons.Compress; Tool.SIGN -> LightboxIcons.Sign; Tool.FORM -> LightboxIcons.Form
     Tool.EDGES -> LightboxIcons.PageNumbers; Tool.LOCK -> LightboxIcons.Lock; Tool.UNLOCK -> LightboxIcons.Unlock; Tool.WATERMARK -> LightboxIcons.Watermark; Tool.PICTURE_RESIZE -> LightboxIcons.Resize
-    Tool.PICTURE_CONVERT -> LightboxIcons.Swap; Tool.PICTURE_DETAILS, Tool.CLEAN -> LightboxIcons.Hide
+    Tool.PICTURE -> LightboxIcons.Image; Tool.PICTURE_CONVERT -> LightboxIcons.Swap; Tool.PICTURE_DETAILS, Tool.CLEAN -> LightboxIcons.Hide
     Tool.EDIT -> LightboxIcons.EditText; Tool.REDACT -> LightboxIcons.Redact; Tool.UNMARK -> LightboxIcons.Eraser; Tool.OCR -> LightboxIcons.Ocr; Tool.TEXT -> LightboxIcons.Text; Tool.IMAGES -> LightboxIcons.Image; Tool.WEB -> LightboxIcons.Web
     Tool.STUDIO -> LightboxIcons.Print; Tool.REPAIR -> LightboxIcons.Repair; Tool.FLATTEN -> LightboxIcons.Flatten; Tool.INVERT -> LightboxIcons.Invert; Tool.DETAILS -> LightboxIcons.Info
 }

@@ -38,7 +38,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -159,7 +163,8 @@ internal fun EditPage(desk: Desk, tool: ToolTab, item: Item, page: Int, roomWide
     Sheet(roomWide, roomHigh, shape, 760.dp) { wide, _ ->
         val now = shown?.takeIf { it.page == page }
         val size = Size(dots, dots / shape)
-        if (now != null) Image(now.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Medium)
+        val trying = tool.typing?.takeIf { it.page == page }?.live?.image
+        if (now != null) Image(trying ?: now.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Medium)
         val lines = now?.lines.orEmpty()
         val picking = remember(lines, size) { TextPicking(lines, size) }
         val reach = with(density) { 8.dp.toPx() }
@@ -211,7 +216,7 @@ internal fun EditPage(desk: Desk, tool: ToolTab, item: Item, page: Int, roomWide
             if (from != null) pulled()?.let(picking::rows)?.forEach { drawPath(it.line.area(it.from, it.to, size), Blue.copy(alpha = 0.3f)) }
         }
         val typing = tool.typing?.takeIf { it.page == page }
-        if (typing != null) key(typing) { TypingField(desk, tool, typing, now?.picture, size) }
+        if (typing != null) key(typing) { TypingField(desk, tool, typing, now?.picture, now?.lines.orEmpty(), size) }
         else if (now != null && picking.isEmpty) Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) { Card(padding = 12.dp) { Words("There is no text on this page, only a picture of it. Read scans makes it searchable, but does not let you change it.", Modifier.widthIn(max = 420.dp), lines = 3) } }
     }
 }
@@ -232,7 +237,7 @@ private fun coloursOf(picture: BufferedImage?, line: LineOnPage, from: Int, to: 
 
 /** The text field in the place of the text, as large and as wide as the text itself. */
 @Composable
-private fun BoxScope.TypingField(desk: Desk, tool: ToolTab, typing: Typing, picture: BufferedImage?, size: Size) {
+private fun BoxScope.TypingField(desk: Desk, tool: ToolTab, typing: Typing, picture: BufferedImage?, lines: List<LineOnPage>, size: Size) {
     val density = LocalDensity.current
     val line = typing.rows.first().line
     val look = typing.look
@@ -268,17 +273,40 @@ private fun BoxScope.TypingField(desk: Desk, tool: ToolTab, typing: Typing, pict
         if (typing.single || run.getDistance() == 0f) start else { val unit = run / run.getDistance(); start + unit * typing.rows.minOf { (it.line.spots.first().on(size) - start).let { by -> by.x * unit.x + by.y * unit.y } } }
     }
     val turn = remember { line.up.on(size).let { Math.toDegrees(atan2(it.x, -it.y).toDouble()).toFloat() } }
-    Canvas(Modifier.matchParentSize()) { typing.rows.forEach { row -> drawPath(row.line.area(if (typing.single) typing.start else 0, if (typing.single) typing.end else row.line.text.length, size, 1.dp.toPx()), paper) } }
+    // What is typed is put into a copy of the page at once, and that is what is shown: the PDF's own letters, just as they will be.
+    LaunchedEffect(typing, size) {
+        var rehearsal: Rehearsal? = null
+        snapshotFlow { Triple(typing.value.text, typing.hold, typing.own) }.collectLatest { (text, hold, _) ->
+            if (text == typing.before && hold == null) {
+                typing.problem = null
+                typing.live = LiveWords.of(typing, text, lines, size)?.let { Typing.Live(it, null) }
+                return@collectLatest
+            }
+            val next = withContext(Dispatchers.IO) {
+                runCatching {
+                    val page = rehearsal ?: tool.edit!!.rehearsal(typing.page).also { rehearsal = it }
+                    val (changes, more) = typing.changes(text)
+                    val seen = page.tried(changes, more, hold, size.width.roundToInt(), size.height.roundToInt())
+                    LiveWords.of(typing, text, seen.lines, size)?.let { Typing.Live(it, seen.picture.toComposeImageBitmap()) }
+                }
+            }
+            if (typing.finished) return@collectLatest
+            next.onSuccess { typing.live = it; typing.problem = null }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; typing.live = null; typing.problem = (it as? java.io.IOException)?.message }
+        }
+    }
+    val live = typing.live
+    if (live == null) Canvas(Modifier.matchParentSize()) { typing.rows.forEach { row -> drawPath(row.line.area(if (typing.single) typing.start else 0, if (typing.single) typing.end else row.line.text.length, size, 1.dp.toPx()), paper) } }
     val focus = remember { FocusRequester() }
-    val marked = remember(typing) {
+    val marked = remember(typing, live != null) {
         VisualTransformation { text ->
             val end = (text.length - typing.tail.length).coerceAtLeast(typing.head.length)
-            TransformedText(AnnotatedString(text.text, listOf(AnnotatedString.Range(SpanStyle(background = Blue.copy(alpha = 0.10f)), typing.head.length, end))), OffsetMapping.Identity)
+            TransformedText(AnnotatedString(text.text, listOf(AnnotatedString.Range(SpanStyle(background = if (typing.live != null) Color.Transparent else Blue.copy(alpha = 0.10f)), typing.head.length, end))), OffsetMapping.Identity)
         }
     }
     LaunchedEffect(typing) { delay(20); runCatching { focus.requestFocus() } }
     DisposableEffect(typing) { desk.fieldFocused = true; onDispose { desk.fieldFocused = false; desk.refocus++ } }
-    Box(Modifier.layout { measurable, _ ->
+    val choice = if (live != null) TextSelectionColors(Color.Transparent, Color.Transparent) else TextSelectionColors(Blue, Blue.copy(alpha = 0.3f))
+    CompositionLocalProvider(LocalTextSelectionColors provides choice) { Box(Modifier.layout { measurable, _ ->
         val field = measurable.measure(Constraints.fixed(ceil(width).toInt().coerceAtLeast(4), ceil(height).toInt().coerceAtLeast(4)))
         layout(0, 0) {
             // The start of the text's foot stays on its spot, whatever the size and the angle.
@@ -299,8 +327,45 @@ private fun BoxScope.TypingField(desk: Desk, tool: ToolTab, typing: Typing, pict
                     else -> false
                 }
             },
-            textStyle = style, singleLine = typing.single, visualTransformation = marked, cursorBrush = SolidColor(Blue)
+            textStyle = if (live != null) style.copy(color = Color.Transparent) else style, singleLine = typing.single, visualTransformation = marked, cursorBrush = SolidColor(if (live != null) Color.Transparent else Blue)
         )
+    } }
+    if (live != null) LiveCaret(typing, live.words, size)
+}
+
+/** The caret and the choice among the PDF's own letters, and the mouse that moves them. */
+@Composable
+private fun BoxScope.LiveCaret(typing: Typing, words: LiveWords, size: Size) {
+    var lit by remember { mutableStateOf(true) }
+    LaunchedEffect(typing.value) { lit = true; while (true) { delay(530); lit = !lit } }
+    var began by remember { mutableStateOf(0) }
+    var clicked by remember { mutableStateOf(0L to Offset.Zero) }
+    val now by rememberUpdatedState(words)
+    var at by remember { mutableStateOf(Offset.Zero) }
+    fun choose(from: Int, to: Int) = typing.offer(typing.value.copy(selection = TextRange(from, to)))
+    Canvas(
+        Modifier.matchParentSize().pointerHoverIcon(PointerIcon(Cursor(Cursor.TEXT_CURSOR))).pointerMoves { at = it }.pullTo(size, { spot, _ ->
+            at = spot
+            began = now.nearest(spot, size)
+            val twice = System.currentTimeMillis() - clicked.first < 400 && (clicked.second - spot).getDistance() < 6
+            clicked = System.currentTimeMillis() to spot
+            val text = typing.value.text
+            if (twice) {
+                var from = began.coerceAtMost(text.length); var to = from
+                while (from > 0 && !text[from - 1].isWhitespace()) from--
+                while (to < text.length && !text[to].isWhitespace()) to++
+                choose(from, to)
+            } else choose(began, began)
+        }, { _, _ -> choose(began, now.nearest(at, size)) }) {}
+    ) {
+        val value = typing.value
+        words.areas(typing.head.length, words.text.length - typing.tail.length, size).forEach { drawPath(it, Blue.copy(alpha = 0.07f)) }
+        if (!value.selection.collapsed) words.areas(value.selection.min, value.selection.max, size).forEach { drawPath(it, Blue.copy(alpha = 0.28f)) }
+        else if (lit) words.place(value.selection.end).let { place ->
+            val foot = Offset(place.foot.x * size.width, place.foot.y * size.height)
+            val up = Offset(place.up.x * size.width, place.up.y * size.height)
+            drawLine(Blue, foot - up * 0.28f, foot + up * 1.08f, 1.6.dp.toPx())
+        }
     }
 }
 
@@ -319,7 +384,8 @@ internal fun EditSettings(desk: Desk, tool: ToolTab) {
     Part("What stays in place") {
         val hold = typing.hold ?: typing.look.hold
         Choose(listOf(Hold.LEFT to "Left", Hold.MIDDLE to "Middle", Hold.RIGHT to "Right", Hold.BOTH to "Both"), hold) { typing.hold = it }
-        if (typing.fit < 0.995f) Words(if (typing.fit < LineEditor.NARROWEST) "Too long for this place. Use fewer letters." else "The letters become ${((1 - typing.fit) * 100).roundToInt().coerceAtLeast(1)}% narrower to fit.", color = if (typing.fit < LineEditor.NARROWEST) colours.danger else colours.muted, lines = 2)
+        typing.problem?.let { Words(it, color = colours.danger, lines = 4) }
+        if (typing.problem == null && typing.fit < 0.97f) Words(if (typing.fit < LineEditor.NARROWEST) "Too long for this place. Use fewer letters." else "The letters become ${((1 - typing.fit) * 100).roundToInt().coerceAtLeast(1)}% narrower to fit.", color = if (typing.fit < LineEditor.NARROWEST) colours.danger else colours.muted, lines = 2)
     }
     if (typing.lacksFont) Part("Font") {
         val name = FontNames.shown(typing.look.font.name)

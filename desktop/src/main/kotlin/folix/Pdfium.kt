@@ -20,6 +20,7 @@ private interface PdfiumLibrary : Library {
     fun FPDF_InitLibrary()
     fun FPDF_GetLastError(): NativeLong
     fun FPDF_LoadDocument(path: String, password: String?): Pointer?
+    fun FPDF_LoadMemDocument64(data: Pointer, size: Long, password: String?): Pointer?
     fun FPDF_CloseDocument(document: Pointer)
     fun FPDF_GetPageCount(document: Pointer): Int
     fun FPDF_GetPageSizeByIndexF(document: Pointer, index: Int, size: Pointer): Int
@@ -107,7 +108,7 @@ object Pdfium {
     fun pageCount(file: File, password: String? = null) = open(file, password).use { it.pageCount }
 
     fun open(file: File, password: String? = null): Document = synchronized(lock) {
-        val opened = library.FPDF_LoadDocument(file.path, password)
+        val opened = library.FPDF_LoadDocument(plainPath(file), password)
         // On Windows, PDFium leaves its error where Windows leaves its own, and the next call may write over it. JNA keeps it.
         val pointer = opened ?: when (val error = if (AppFiles.isWindows) Native.getLastError() else library.FPDF_GetLastError().toInt()) {
             4 -> throw WrongPasswordException()
@@ -120,12 +121,25 @@ object Pdfium {
         Document(pointer)
     }
 
+    /** Windows needs to be told that a path may be longer than 260 letters. */
+    private fun plainPath(file: File): String {
+        val path = file.absolutePath
+        if (!AppFiles.isWindows || path.length < 240 || path.startsWith("\\\\?\\")) return path
+        return if (path.startsWith("\\\\")) "\\\\?\\UNC\\" + path.drop(2) else "\\\\?\\" + path
+    }
+
+    /** One that is only in memory. */
+    fun open(bytes: ByteArray): Document = synchronized(lock) {
+        val memory = Memory(bytes.size.toLong()).apply { write(0, bytes, 0, bytes.size) }
+        Document(library.FPDF_LoadMemDocument64(memory, bytes.size.toLong(), null) ?: throw IOException("This page cannot be drawn"), memory)
+    }
+
     private fun isLocked(file: File, password: String?) = try {
         org.apache.pdfbox.pdmodel.PDDocument.load(file, password.orEmpty(), org.apache.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()).close()
         false
     } catch (e: org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException) { true } catch (e: Exception) { false }
 
-    class Document internal constructor(private val pointer: Pointer) : Closeable {
+    class Document internal constructor(private val pointer: Pointer, /** PDFium reads from it for as long as this is open. */ @Suppress("unused") private val memory: Memory? = null) : Closeable {
         private var closed = false
         val pageCount = library.FPDF_GetPageCount(pointer)
         val isEncrypted = library.FPDF_GetSecurityHandlerRevision(pointer) >= 0

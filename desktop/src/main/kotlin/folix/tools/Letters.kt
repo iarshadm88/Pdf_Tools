@@ -60,13 +60,14 @@ internal sealed class Letters(val width: Float) {
         private const val DRAWN = 200f
 
         /** As text if the font every PDF app has can write it. Otherwise as outlines of the computer's own letters, joined the way their script wants it. */
-        fun of(text: String, bold: Boolean = true): Letters {
-            try {
-                return Plain(text, if (bold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA)
+        fun of(text: String, bold: Boolean = true, own: FontInPdf? = null): Letters {
+            val joins = text.any { folix.edit.LineEditor.needsShaping(it) }
+            if (own == null || !joins) try {
+                return Plain(text, own?.font ?: if (bold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA)
             } catch (e: IllegalArgumentException) {
                 // Not in this font.
             }
-            val font = Font(Font.DIALOG, if (bold) Font.BOLD else Font.PLAIN, 1).deriveFont(DRAWN)
+            val font = (own?.let { runCatching { it.drawn }.getOrNull() }?.takeIf { it.canDisplayUpTo(text) < 0 } ?: Font(Font.DIALOG, if (bold) Font.BOLD else Font.PLAIN, 1)).deriveFont(DRAWN)
             val letters = text.toCharArray()
             val way = if (java.text.Bidi(text, java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).isRightToLeft) Font.LAYOUT_RIGHT_TO_LEFT else Font.LAYOUT_LEFT_TO_RIGHT
             val drawn = font.layoutGlyphVector(FontRenderContext(null, true, true), letters, 0, letters.size, way)

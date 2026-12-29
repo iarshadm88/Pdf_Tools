@@ -20,6 +20,7 @@ import java.util.Calendar
 data class Flat(val notes: Boolean = true, val forms: Boolean = true, val scripts: Boolean = true, val attachments: Boolean = false, val pictures: Boolean = false)
 
 /** What a PDF says about itself. */
+@kotlinx.serialization.Serializable
 data class About(val title: String = "", val author: String = "", val subject: String = "", val keywords: String = "")
 
 data class Cleaning(val about: Boolean = true, val traces: Boolean = true, val scripts: Boolean = true, val attachments: Boolean = false)

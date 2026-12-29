@@ -22,8 +22,9 @@ enum class Mode(val title: String) { READ("Read"), ANNOTATE("Annotate"), PAGES("
 /** What the mouse does on a page while annotating. Null picks marks. */
 data class Pen(val kind: MarkKind?, val color: Int, val width: Float)
 
-/** Chosen letters of a page, from [from] up to [to]. */
-data class Chosen(val page: Long, val from: Int, val to: Int) {
+/** Chosen letters, from [from] on [page] up to [to], which may be on another page: [end]. */
+data class Chosen(val page: Long, val from: Int, val to: Int, val end: Long = page) {
+    /** Only for what is on one page. */
     val range get() = minOf(from, to) until maxOf(from, to)
 }
 
@@ -42,6 +43,8 @@ class Tab(source: Source?, content: Content, name: String) {
     var source by mutableStateOf(source)
     var name by mutableStateOf(name)
     val file: File? get() = source?.file
+    /** Its place in the row of tabs. */
+    internal var seat = 0L
 
     // region Changes
 
@@ -142,6 +145,8 @@ class Tab(source: Source?, content: Content, name: String) {
     var page by mutableIntStateOf(0)
     val list = LazyListState()
     /** Where pages are in the window: left, top, and dots to a point. Pages of the organiser have their middle here. */
+    /** The part of the window that pages are seen through. */
+    var view: androidx.compose.ui.geometry.Rect? = null
     val places = HashMap<Long, Triple<Float, Float, Float>>()
     /** The page to go to next, in a window that has not been laid out yet or shows another. */
     var wanted by mutableStateOf<Int?>(null)
@@ -177,10 +182,44 @@ class Tab(source: Source?, content: Content, name: String) {
 
     // region Text
 
-    fun text(chosen: Chosen): String {
-        val page = find(chosen.page) ?: return ""
+    /** What is chosen, page by page and in their order. */
+    fun parts(chosen: Chosen): List<Pair<PageRef, IntRange>> {
+        if (chosen.page == chosen.end) return listOfNotNull(find(chosen.page)?.let { it to chosen.range })
+        val from = content.pages.indexOfFirst { it.id == chosen.page }
+        val to = content.pages.indexOfFirst { it.id == chosen.end }
+        if (from < 0 || to < 0) return emptyList()
+        val (first, last) = if (from < to) chosen.from to chosen.to else chosen.to to chosen.from
+        return (minOf(from, to)..maxOf(from, to)).map { i ->
+            val page = content.pages[i]
+            page to ((if (i == minOf(from, to)) first else 0) until (if (i == maxOf(from, to)) last else page.source?.text(page.index)?.text?.length ?: 0))
+        }
+    }
+
+    /** The same for one page only, without reading the others. Null if nothing on it is chosen. */
+    fun chosenOn(page: PageRef): IntRange? {
+        val now = chosen ?: return null
+        if (now.page == now.end) return now.range.takeIf { now.page == page.id }
+        val from = content.pages.indexOfFirst { it.id == now.page }
+        val to = content.pages.indexOfFirst { it.id == now.end }
+        val at = content.pages.indexOfFirst { it.id == page.id }
+        if (from < 0 || to < 0 || at !in minOf(from, to)..maxOf(from, to)) return null
+        val (first, last) = if (from < to) now.from to now.to else now.to to now.from
+        return (if (at == minOf(from, to)) first else 0) until (if (at == maxOf(from, to)) last else page.source?.text(page.index)?.text?.length ?: 0)
+    }
+
+    /** Puts a mark on everything that is chosen, as one step. */
+    fun markChosen(kind: MarkKind, color: Int) {
+        val now = chosen ?: return
+        var next = content
+        parts(now).forEach { (page, range) -> lines(page, range).takeIf { it.isNotEmpty() }?.let { next = next.with(page, next.marks(page) + Mark(kind, color, boxes = it)) } }
+        if (next !== content) change(next)
+        chosen = null
+    }
+
+    fun text(chosen: Chosen): String = parts(chosen).joinToString("\n") { (page, range) -> text(page, range) }
+
+    private fun text(page: PageRef, range: IntRange): String {
         val text = page.source?.text(page.index)?.text ?: return ""
-        val range = chosen.range
         return text.substring(range.first.coerceIn(0, text.length), (range.last + 1).coerceIn(0, text.length))
             .replace("\uFFFE", "").replace("\u0002", "").replace("\r\n", "\n").replace('\r', '\n').trim('\n')
     }

@@ -55,6 +55,12 @@ internal class Typing(
     val lacksFont get() = look.font.name.isNotEmpty() &&
         (!look.font.isStored || look.font.letters?.let { has -> value.text.any { it in '!'..'~' && it !in has } } == true)
 
+    /** The page as it would be, with what was typed in the PDF's own letters. Null while that cannot be shown. */
+    var live by mutableStateOf<Live?>(null)
+    class Live(val words: LiveWords, val image: androidx.compose.ui.graphics.ImageBitmap?)
+    /** Why it cannot be put in as it is. */
+    var problem by mutableStateOf<String?>(null)
+
     val changed get() = value.text != before || hold != null && hold != look.hold || storesFont
 
     /** Takes what the keyboard makes of the text, unless that touches what was not chosen. */
@@ -68,9 +74,9 @@ internal class Typing(
     }
 
     /** What the lines should say, and lines beyond the last one. */
-    fun changes(): Pair<List<LineChange>, List<String>> {
-        if (single) return listOf(LineChange(line.number, line.text, line.text.replaceRange(start, end, value.text))) to emptyList()
-        val typed = value.text.split('\n')
+    fun changes(text: String = value.text): Pair<List<LineChange>, List<String>> {
+        if (single) return listOf(LineChange(line.number, line.text, line.text.replaceRange(start, end, text))) to emptyList()
+        val typed = text.split('\n')
         return rows.mapIndexed { i, row -> LineChange(row.line.number, row.line.text, typed.getOrElse(i) { "" }) } to typed.drop(rows.size)
     }
 

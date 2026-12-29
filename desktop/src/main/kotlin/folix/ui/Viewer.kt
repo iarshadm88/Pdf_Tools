@@ -38,6 +38,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import folix.desk.*
 import folix.doc.MarkKind
@@ -164,9 +166,9 @@ private fun PenBar(desk: Desk, tab: Tab, width: Float) {
         Line(Modifier.padding(horizontal = 10.dp).size(1.dp, 22.dp))
         val picked = tab.pickedMark()
         val color = picked?.second?.color ?: desk.pen.color
-        Desk.INKS.forEach { (name, ink) -> InkDot(name, ink, ink == color) {
-            if (picked != null) picked.let { (page, mark) -> if (mark.kind != MarkKind.PICTURE) tab.replace(page, mark.copy(color = ink)) } else desk.changePen(color = ink)
-        } }
+        fun colour(ink: Int) = if (picked != null) picked.let { (page, mark) -> if (mark.kind != MarkKind.PICTURE) tab.replace(page, mark.copy(color = ink)) } else desk.changePen(color = ink)
+        Desk.INKS.forEach { (name, ink) -> InkDot(name, ink, ink == color) { colour(ink) } }
+        AnyColour(desk, color, Desk.INKS.none { it.second == color }, live = false) { colour(it or -0x1000000) }
         val kind = picked?.second?.kind ?: desk.tool
         val sized = kind == null || kind.isDrawn || kind.isShape || kind == MarkKind.TEXT || kind == MarkKind.HIGHLIGHT && picked == null
         if (sized && width > 900) {
@@ -349,7 +351,8 @@ private fun ScrollingPages(desk: Desk, tab: Tab, onMenu: (PageMenu) -> Unit) {
         val widest = remember(pages, columns) { pages.chunked(columns).maxOf { row -> row.sumOf { it.size.width.toDouble() } }.toFloat() }
         val needed = (widest * zoom).dp + gap * (columns + 1)
         val room = maxWidth
-        Box(Modifier.fillMaxSize().horizontalScroll(sideways)) {
+        DisposableEffect(tab) { onDispose { tab.view = null } }
+        Box(Modifier.fillMaxSize().onGloballyPositioned { tab.view = it.boundsInWindow() }.horizontalScroll(sideways)) {
             LazyColumn(Modifier.width(maxOf(needed, room)).fillMaxHeight(), tab.list, PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
                 items((pages.size + columns - 1) / columns, key = { pages[it * columns].id }) { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {

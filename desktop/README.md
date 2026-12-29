@@ -1,7 +1,6 @@
 # Folix for Windows
 
-Phase 4: everything the Android app does with files, and removing watermarks. The tools are in `folix/tools`, without anything of the window in them.
-Speed, recovery and accessibility come last.
+Phase 5: recovery after a crash, large files, screen readers and larger letters, and the last missing pieces. The tools are in `folix/tools`, without anything of the window in them.
 
     ./gradlew run                       starts it
     ./gradlew test packageMsi           tests and makes the installer (on Windows)

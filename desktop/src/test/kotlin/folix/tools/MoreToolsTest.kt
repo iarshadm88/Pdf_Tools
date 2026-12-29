@@ -4,6 +4,9 @@ import folix.Pdfium
 import folix.Samples
 import folix.WebToPdf
 import folix.WordToPdf
+import folix.edit.LiveWords
+import folix.edit.PickedRow
+import folix.edit.Typing
 import folix.edit.Hold
 import folix.edit.LineChange
 import folix.tools.studio.*
@@ -138,6 +141,34 @@ class MoreToolsTest {
             edit.save(out)
             assertEquals(texts(source, "open"), texts(out, "open"))
             assertThrows(java.io.IOException::class.java) { edit.change(EditSession.Step(0, listOf(LineChange(0, "nothing", "x")), emptyList(), Hold.LEFT)) }
+        }
+    }
+
+    @Test fun showsWhatIsTypedInTheLettersOfThePdf() {
+        val source = pdf("live", password = "open")
+        EditSession(Input(source, password = "open"), Fonts(file("fonts"))).use { edit ->
+            val line = edit.lines(1).first { "water" in it.text }
+            val typing = Typing(1, listOf(PickedRow(line, 14, 17)), edit.look(1, line.number, 0, line.text.length)!!, null)
+            val size = androidx.compose.ui.geometry.Size(1190f, 1684f)
+            val rehearsal = edit.rehearsal(1)
+            fun live(text: String) = typing.changes(text).let { (changes, more) -> LiveWords.of(typing, text, rehearsal.tried(changes, more, null, 1190, 1684).lines, size)!! }
+            // Nothing typed yet: among the letters of the page itself.
+            val still = LiveWords.of(typing, typing.before, edit.lines(1), size)!!
+            line.spots.forEachIndexed { i, spot -> assertEquals(spot.x, still.place(i - typing.start).foot.x, 0.001f) }
+            val typed = "The water was quite deep and the path was dry"
+            val live = live(typed)
+            val places = typed.indices.map { live.place(it).foot.x }
+            assertEquals("From left to right", places.sorted(), places)
+            assertEquals(places.size, places.distinct().size)
+            typed.indices.forEach { i -> val foot = live.place(i).foot; assertEquals(i, live.nearest(androidx.compose.ui.geometry.Offset(foot.x * 1190, foot.y * 1684 - 5), size)) }
+            // A blank at the end is not drawn, but the caret goes on.
+            assertTrue(live("$typed ").place(typed.length + 1).foot.x > live.place(typed.length).foot.x)
+            // It is what will be saved, dot for dot.
+            val seen = typing.changes(typed).let { (changes, more) -> rehearsal.tried(changes, more, null, 1190, 1684) }
+            edit.change(typing.changes(typed).let { (changes, more) -> EditSession.Step(1, changes, more, null) })
+            val out = file("out.pdf")
+            edit.save(out)
+            assertEquals(0, same(seen.picture, Pdfium.open(out, "open").use { it.image(1, 1190, 1684) }))
         }
     }
 

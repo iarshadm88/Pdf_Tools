@@ -19,6 +19,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import folix.desk.*
@@ -43,7 +45,8 @@ internal fun DragAndDropEvent.files(): List<File>? = runCatching { (awtTransfera
 @Composable
 fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
     val system = isSystemInDarkTheme()
-    val colours = when (desk.store.settings.theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.BLACK -> Black; Theme.SYSTEM -> if (system) Dark else Light }
+    val contrast = rememberContrast()
+    val colours = contrast ?: when (desk.store.settings.theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.BLACK -> Black; Theme.SYSTEM -> if (system) Dark else Light }
     var menu by remember { mutableStateOf<PageMenu?>(null) }
     var dropping by remember { mutableStateOf(false) }
     val drop = remember {
@@ -54,7 +57,7 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
             override fun onDrop(event: DragAndDropEvent): Boolean {
                 dropping = false
                 val files = event.files() ?: return false
-                desk.toolTab?.let { desk.tools.add(it, files) } ?: desk.open(files)
+                desk.toolTab?.takeIf { it.tool != Tool.WEB }?.let { desk.tools.add(it, files) } ?: desk.open(files)
                 return true
             }
         }
@@ -63,13 +66,15 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
     LaunchedEffect(desk.message) { if (desk.message != null) { delay(7000); desk.message = null } }
     // Unsaved work is kept on the disk shortly after each change.
     desk.tabs.forEach { tab -> key(tab) { LaunchedEffect(tab) { snapshotFlow { tab.content }.collectLatest { delay(1500); desk.rescue(tab) } } } }
+    desk.tools.open.forEach { tool -> key(tool) { LaunchedEffect(tool) { snapshotFlow { listOf(tool.edits, tool.boxes, tool.values.toMap(), tool.about, tool.outcome) }.collectLatest { delay(1200); desk.tools.rescue(tool) } } } }
     val keyboard = remember { FocusRequester() }
     val tab = desk.tab
     LaunchedEffect(tab, desk.toolTab, tab?.mode, tab?.typing, desk.ask, desk.store.settings.layout, desk.refocus) { if (tab?.typing == null && desk.ask == null) runCatching { keyboard.requestFocus() } }
-    CompositionLocalProvider(LocalColours provides colours, LocalDesk provides desk) {
+    val screen = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(LocalColours provides colours, LocalDesk provides desk, androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(screen.density, screen.fontScale * desk.store.settings.letters)) {
         Column(Modifier.fillMaxSize().background(colours.ground).dragAndDropTarget({ it.isFiles }, drop)) {
             TabStrip(desk, chrome)
-            Box(Modifier.weight(1f).fillMaxWidth().focusRequester(keyboard).focusable()) {
+            Box(Modifier.weight(1f).fillMaxWidth().focusRequester(keyboard).semantics { contentDescription = desk.toolTab?.title ?: tab?.name ?: "Home" }.focusable()) {
                 val tool = desk.toolTab
                 when {
                     tool != null -> {
@@ -77,7 +82,7 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
                         (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
                     }
                     tab == null -> {
-                        Home(desk)
+                        key(desk.onNewTab) { Home(desk) }
                         (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
                     }
                     tab.mode == Mode.PAGES -> key(tab) { Organiser(desk, tab) }
@@ -91,17 +96,28 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
     }
 }
 
+/** Follows Windows when a contrast theme is turned on or off. */
+@Composable
+private fun rememberContrast(): Colours? {
+    var now by remember { mutableStateOf(contrastColours()) }
+    DisposableEffect(Unit) {
+        val kit = java.awt.Toolkit.getDefaultToolkit()
+        val listener = java.beans.PropertyChangeListener { now = contrastColours() }
+        kit.addPropertyChangeListener("win.highContrast.on", listener)
+        onDispose { kit.removePropertyChangeListener("win.highContrast.on", listener) }
+    }
+    return now
+}
+
 @Composable
 private fun RightMenu(desk: Desk, speaker: Speaker, menu: PageMenu, onClose: () -> Unit) = Card(Modifier.width(256.dp)) {
     val tab = menu.tab
     val page = menu.page
     val picked = tab.pickedMark()?.takeIf { it.first.id == page.id }?.second
-    val chosen = tab.chosen?.takeIf { it.page == page.id }
+    val chosen = tab.chosen?.takeIf { tab.chosenOn(page) != null }
     @Composable fun item(text: String, keys: String = "", enabled: Boolean = true, danger: Boolean = false, run: () -> Unit) = MenuItem(text, keys, enabled = enabled, danger = danger) { onClose(); run() }
     fun mark(kind: MarkKind) {
-        val lines = Tab.lines(page, chosen!!.range)
-        if (lines.isNotEmpty()) tab.add(page, Mark(kind, desk.pens.value[kind]?.color ?: Desk.RED, boxes = lines))
-        tab.chosen = null
+        tab.markChosen(kind, desk.pens.value[kind]?.color ?: Desk.RED)
     }
     if (picked != null) {
         if (picked.kind == MarkKind.TEXT || picked.kind == MarkKind.NOTE) item("Change the words") { if (picked.kind == MarkKind.TEXT) tab.change(tab.content.with(page, tab.marks(page))); tab.typing = page.id to picked.id }
@@ -110,9 +126,9 @@ private fun RightMenu(desk: Desk, speaker: Speaker, menu: PageMenu, onClose: () 
         item("Delete", "Del", danger = true) { tab.remove(page, picked.id); tab.picked = null }
         MenuLine()
     } else if (chosen != null) {
-        val words = remember(chosen) { tab.text(chosen) }
-        item("Copy", "Ctrl C") { Sharing.copyText(desk, words) }
-        item("Search for this") { desk.search(tab, words.replace('\n', ' ').take(80)) }
+        val words = remember(chosen) { if (chosen.page == chosen.end) tab.text(chosen) else "" }
+        item("Copy", "Ctrl C") { Sharing.copyText(desk, tab, chosen) }
+        if (words.isNotBlank()) item("Search for this") { desk.search(tab, words.replace('\n', ' ').take(80)) }
         MenuLine()
         item("Highlight", "Ctrl H") { mark(MarkKind.HIGHLIGHT) }
         item("Underline") { mark(MarkKind.UNDERLINE) }
@@ -126,7 +142,7 @@ private fun RightMenu(desk: Desk, speaker: Speaker, menu: PageMenu, onClose: () 
         tab.typing = page.id to note.id
     }
     if (page.source?.let { runCatching { folix.tools.Reading.isScan(it.document, page.index) }.getOrDefault(false) } == true) item("Read the words on this page") { desk.readPage(tab) }
-    item("Read aloud from here") { speaker.start(desk, tab, chosen?.range?.first ?: 0) }
+    item("Read aloud from here") { speaker.start(desk, tab, tab.chosenOn(page)?.first ?: 0) }
     MenuLine()
     val marked = tab.page in desk.bookmarks(tab)
     item(if (marked) "Take the bookmark off" else "Bookmark this page", "Ctrl B") { desk.bookmark(tab, tab.page) }
@@ -142,11 +158,11 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
     if (event.isCtrlPressed && !event.isAltPressed) {
         when (key) {
             Key.O -> desk.pickAndOpen()
-            Key.W, Key.F4 -> desk.toolTab?.let(desk::close) ?: tab?.let(desk::close) ?: return false
+            Key.T, Key.N -> desk.openNewTab()
+            Key.W, Key.F4 -> desk.toolTab?.let(desk::close) ?: tab?.let(desk::close) ?: if (desk.front != null) desk.closeNewTab() else return false
             Key.Tab -> {
-                val all: List<Any?> = listOf(null) + desk.tabs + desk.tools.open
-                val next = all[(all.indexOf(desk.toolTab ?: tab) + (if (event.isShiftPressed) -1 else 1) + all.size) % all.size]
-                if (next is ToolTab) desk.showTool(next) else desk.show(next as Tab?)
+                val all: List<Any?> = listOf(null) + desk.row
+                desk.front(all[(all.indexOf(desk.front) + (if (event.isShiftPressed) -1 else 1) + all.size) % all.size])
             }
             Key.S -> if (desk.toolTab != null) desk.toolTab?.let { if (it.outcome == null) desk.tools.run(it) } else if (tab == null || desk.busy != null) return false else if (event.isShiftPressed) desk.saveAs(tab) else desk.save(tab)
             Key.P -> tab?.let { desk.ask = Ask.Print(it) } ?: return false
@@ -197,10 +213,15 @@ private fun control(desk: Desk, tab: Tab, event: KeyEvent): Boolean {
         Key.Equals, Key.Plus, Key.NumPadAdd -> zoomBy(desk, 1.2f)
         Key.Minus, Key.NumPadSubtract -> zoomBy(desk, 1 / 1.2f)
         Key.Zero, Key.NumPad0 -> desk.store.change { it.copy(zoom = 1f) }
-        Key.C -> tab.chosen?.let { Sharing.copyText(desk, tab.text(it)) } ?: return false
-        Key.H -> tab.chosen?.let { chosen -> tab.find(chosen.page)?.let { page -> Tab.lines(page, chosen.range).takeIf { it.isNotEmpty() }?.let { tab.add(page, Mark(MarkKind.HIGHLIGHT, desk.pens.value[MarkKind.HIGHLIGHT]!!.color, boxes = it)) } }; tab.chosen = null } ?: return false
+        Key.C -> tab.chosen?.let { Sharing.copyText(desk, tab, it) } ?: return false
+        Key.H -> if (tab.chosen != null) tab.markChosen(MarkKind.HIGHLIGHT, desk.pens.value[MarkKind.HIGHLIGHT]!!.color) else return false
         Key.B -> desk.bookmark(tab, tab.page)
-        Key.A -> if (tab.mode == Mode.PAGES) tab.pages = tab.content.pages.map { it.id }.toSet() else tab.content.pages.getOrNull(tab.page)?.let { page -> tab.chosen = Chosen(page.id, 0, page.source?.text(page.index)?.text?.length ?: 0) }
+        Key.A -> if (tab.mode == Mode.PAGES) tab.pages = tab.content.pages.map { it.id }.toSet() else tab.content.pages.getOrNull(tab.page)?.let { page ->
+            fun length(of: folix.doc.PageRef) = of.source?.text(of.index)?.text?.length ?: 0
+            val one = Chosen(page.id, 0, length(page))
+            // This page at first, and all of them the second time.
+            tab.chosen = if (tab.chosen == one && tab.content.pages.size > 1) tab.content.pages.let { all -> Chosen(all.first().id, 0, length(all.last()), all.last().id) } else one
+        }
         Key.D -> if (tab.mode == Mode.PAGES && tab.pages.isNotEmpty()) desk.put(tab, tab.content.pages.filter { it.id in tab.pages }, tab, tab.content.pages.indexOfLast { it.id in tab.pages } + 1, false) else return false
         else -> return false
     }

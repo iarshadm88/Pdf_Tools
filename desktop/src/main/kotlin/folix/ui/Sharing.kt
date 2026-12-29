@@ -1,5 +1,10 @@
 package folix.ui
 
+import androidx.compose.foundation.draganddrop.dragAndDropSource
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropTransferAction
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draganddrop.DragAndDropTransferable
 import folix.AppFiles
 import folix.desk.Desk
 import folix.desk.Tab
@@ -11,6 +16,16 @@ import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.File
 
+/** Lets files be pulled out of the window: into a folder, a mail or another app. They are copied. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.pulledOut(vararg files: File?): Modifier {
+    val all = files.filterNotNull()
+    if (all.isEmpty()) return this
+    return dragAndDropSource({ drawRect(androidx.compose.ui.graphics.Color(0x331B3FE0)) }) {
+        if (all.any { !it.exists() }) null else DragAndDropTransferData(DragAndDropTransferable(Sharing.Files(all)), listOf(DragAndDropTransferAction.Copy))
+    }
+}
+
 object Sharing {
     class Files(private val files: List<File>) : Transferable {
         override fun getTransferDataFlavors() = arrayOf(DataFlavor.javaFileListFlavor)
@@ -21,6 +36,8 @@ object Sharing {
     private fun put(what: Transferable) = Toolkit.getDefaultToolkit().systemClipboard.setContents(what, null)
 
     fun copyText(desk: Desk, text: String) { runCatching { put(StringSelection(text)) }.onSuccess { desk.message = "Copied" }.onFailure { desk.message = "Another app is using the clipboard. Try again." } }
+
+    fun copyText(desk: Desk, tab: Tab, chosen: folix.desk.Chosen) = desk.scope.launch { copyText(desk, kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tab.text(chosen) }) }
 
     fun copy(desk: Desk, tab: Tab) {
         val file = tab.file ?: return

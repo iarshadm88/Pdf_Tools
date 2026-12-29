@@ -62,10 +62,19 @@ internal class SelfTest(private val folder: File, private val pages: Int, privat
             }
         }
 
+        heavy(long)
+
         check("Names in other languages") {
             val file = File(File(folder, "Ordner für größere Dinge نمونہ").apply { mkdirs() }, "نمونہ 見本 " + "long name ".repeat(10).trim() + ".pdf")
             Samples.letter(file)
             Pdfium.open(file).use { "opened, ${it.pageCount} page, path of ${file.path.length} letters" }
+        }
+
+        check("A very long path") {
+            val file = File((1..6).fold(folder) { at, i -> File(at, "a folder with a rather long name, number $i") }.apply { mkdirs() }, "letter.pdf")
+            Samples.letter(file)
+            SafeSave.save(file) { Samples.scan(it) }
+            Pdfium.open(file).use { "written, replaced and opened, ${file.absolutePath.length} letters" }
         }
 
         check("Edit one line of text") {
@@ -141,6 +150,33 @@ internal class SelfTest(private val folder: File, private val pages: Int, privat
         say(if (failures == 0) "ALL GOOD" else "$failures WENT WRONG")
         File(folder, "report.txt").writeText(report.toString())
         return failures == 0
+    }
+
+    /** The tools that have to read and write everything, on the large PDF: they have to end, to fit into memory, and to stop when asked. */
+    private fun heavy(long: File) {
+        val input = folix.tools.Input(long)
+        val out = File(folder, "heavy.pdf")
+        fun tool(name: String, wanted: Int = pages, work: (folix.tools.Going) -> Unit) = check("$name, large PDF") {
+            java.lang.management.ManagementFactory.getMemoryPoolMXBeans().forEach { it.resetPeakUsage() }
+            var told = 0
+            var last = 0f
+            val time = timed { work(folix.tools.Going { share -> told++; last = share }) }
+            val peak = java.lang.management.ManagementFactory.getMemoryPoolMXBeans().filter { it.type == java.lang.management.MemoryType.HEAP }.sumOf { it.peakUsage.used } / 1_000_000
+            if (wanted > 0) Pdfium.pageCount(out).let { require(it == wanted) { "$it pages" } }
+            // Whoever changes the mind should not have to wait.
+            var asked = 0L
+            val stopped = runCatching { work(folix.tools.Going(0f, 1f, { asked == 0L }) { share -> if (share > 0.05f && asked == 0L) asked = System.nanoTime() }) }
+            val wait = if (asked == 0L) "" else if (stopped.isSuccess) ", DOES NOT STOP" else String.format(Locale.ROOT, ", stops after %.1f s", (System.nanoTime() - asked) / 1e9)
+            "$time, ${out.length() / 1_000_000} MB, memory at most $peak MB, told $told times how far it is, last ${(last * 100).toInt()}%$wait".also { out.delete() }
+        }
+        tool("Merge with itself", pages * 2) { folix.tools.Merger.merge(listOf(input, input), out, it) }
+        tool("Watermark") { folix.tools.Watermarks.write(input, out, folix.tools.Watermark(), it) }
+        tool("Header and footer") { folix.tools.PdfHeaderFooter.write(input, out, folix.tools.HeaderFooter(mapOf(folix.tools.EdgeSpot.BOTTOM_CENTER to "[page]")), it) }
+        tool("Redact two pages") { folix.tools.Redactor.redact(input, out, mapOf(3 to listOf(folix.edit.PageBox(0.1f, 0.1f, 0.5f, 0.2f)), pages - 2 to listOf(folix.edit.PageBox(0.1f, 0.1f, 0.5f, 0.2f))), it) }
+        tool("Look for watermarks", 0) { folix.tools.Unmark.find(input, going = it) }
+        tool("Compress") { folix.tools.Shrinker.shrink(input, out, folix.tools.Shrink(folix.tools.Smallness.BALANCED), it) { } }
+        tool("Repair") { folix.tools.Fixer.repair(input, out, it) }
+        tool("Words of all pages", 0) { folix.tools.Reading.text(input, (0 until pages).toList(), false, false, false, it) }
     }
 
     private fun print(): String {
