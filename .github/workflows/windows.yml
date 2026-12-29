@@ -150,7 +150,9 @@ jobs:
 
       - name: Let go of the cache
         if: always()
-        run: ./gradlew.bat --stop
+        run: |
+          ./gradlew.bat --stop
+          Get-ChildItem out -Recurse -Force -Filter folix.sock -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v7
         with:

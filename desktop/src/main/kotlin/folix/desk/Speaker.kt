@@ -58,7 +58,7 @@ class Speaker {
 
     /** One helper that stays open, or each sentence would begin with a pause. It gets the words as letters and numbers only. */
     internal class Voice {
-        val process: Process = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT).redirectErrorStream(true).start()
+        val process: Process = ProcessBuilder(System.getenv("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-Command", SCRIPT).redirectErrorStream(true).start()
         private val out = process.outputStream.bufferedWriter()
         private val back = process.inputStream.bufferedReader()
 
