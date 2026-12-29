@@ -48,7 +48,7 @@ class WriterTest {
     }
 
     private fun texts(file: File, password: String = "") = PDDocument.load(file, password).use { document ->
-        (1..document.numberOfPages).map { page -> PDFTextStripper().apply { startPage = page; endPage = page }.getText(document).replace("\n", "").trim() }
+        (1..document.numberOfPages).map { page -> PDFTextStripper().apply { startPage = page; endPage = page }.getText(document).filter { it != '\n' && it != '\r' }.trim() }
     }
 
     private fun whole(source: Source) = Content(List(source.sizes.size) { PageRef(source, it) })

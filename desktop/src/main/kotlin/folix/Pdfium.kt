@@ -93,14 +93,23 @@ object Pdfium {
     fun pageCount(file: File, password: String? = null) = open(file, password).use { it.pageCount }
 
     fun open(file: File, password: String? = null): Document = synchronized(lock) {
-        val pointer = library.FPDF_LoadDocument(file.path, password) ?: when (val error = library.FPDF_GetLastError().toInt()) {
+        val opened = library.FPDF_LoadDocument(file.path, password)
+        // On Windows, PDFium leaves its error where Windows leaves its own, and the next call may write over it. JNA keeps it.
+        val pointer = opened ?: when (val error = if (AppFiles.isWindows) Native.getLastError() else library.FPDF_GetLastError().toInt()) {
             4 -> throw WrongPasswordException()
+            else -> if (isLocked(file, password)) throw WrongPasswordException() else when (error) {
             2 -> throw IOException("${file.name} cannot be found or read")
             3 -> throw IOException("${file.name} is damaged or is not a PDF")
             else -> throw IOException("${file.name} cannot be opened (error $error)")
+            }
         }
         Document(pointer)
     }
+
+    private fun isLocked(file: File, password: String?) = try {
+        org.apache.pdfbox.pdmodel.PDDocument.load(file, password.orEmpty(), org.apache.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()).close()
+        false
+    } catch (e: org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException) { true } catch (e: Exception) { false }
 
     class Document internal constructor(private val pointer: Pointer) : Closeable {
         private var closed = false
