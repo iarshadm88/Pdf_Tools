@@ -197,11 +197,11 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             val second = text.text.indexOf('\n', line) + 1
             pull(listOf(spot(tab, 0, at(second)), spot(tab, 0, at(second + 18))))
             desk.tool = MarkKind.PEN
-            pull(listOf(Spot(330f, 330f), Spot(380f, 300f), Spot(440f, 330f), Spot(390f, 365f), Spot(332f, 335f)).map { spot(tab, 0, it) })
+            pull(listOf(Spot(330f, 240f), Spot(380f, 212f), Spot(440f, 240f), Spot(390f, 272f), Spot(332f, 245f)).map { spot(tab, 0, it) })
             desk.tool = MarkKind.ARROW
-            pull(listOf(Spot(500f, 380f), Spot(440f, 345f)).map { spot(tab, 0, it) })
+            pull(listOf(Spot(500f, 292f), Spot(440f, 257f)).map { spot(tab, 0, it) })
             desk.tool = MarkKind.RECTANGLE
-            pull(listOf(Spot(60f, 400f), Spot(220f, 440f)).map { spot(tab, 0, it) })
+            pull(listOf(Spot(60f, 280f), Spot(220f, 316f)).map { spot(tab, 0, it) })
             require(tab.marks(tab.content.pages[0]).map { it.kind } == listOf(MarkKind.HIGHLIGHT, MarkKind.UNDERLINE, MarkKind.PEN, MarkKind.ARROW, MarkKind.RECTANGLE)) { "${tab.marks(tab.content.pages[0]).map { it.kind }}" }
         }
         step("Type on the page, stamp it, add a note") {
@@ -249,7 +249,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         }
         step("The eraser takes off what was saved") {
             desk.erasing = true
-            click(spot(tab, 0, Spot(60f, 420f)))
+            click(spot(tab, 0, Spot(60f, 298f)))
             require(tab.marks(tab.content.pages[0]).none { it.kind == MarkKind.RECTANGLE }) { "It is still there" }
             press(KeyEvent.VK_CONTROL, KeyEvent.VK_Z)
             require(!tab.isChanged)

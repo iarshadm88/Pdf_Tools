@@ -172,4 +172,5 @@ jobs:
             !desktop/out/*.zip
             !desktop/out/self-test/long.pdf
             !desktop/out/**/files/Large.pdf
+            !desktop/out/**/data/**
           retention-days: 14
