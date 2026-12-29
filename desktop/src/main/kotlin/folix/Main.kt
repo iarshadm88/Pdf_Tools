@@ -49,7 +49,6 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
     val desk = remember { Desk(store) }
     val speaker = remember { Speaker() }
     val scope = rememberCoroutineScope()
-    val logo = remember { BitmapPainter(ImageIO.read(Desk::class.java.getResource("/folix.png")).toComposeImageBitmap()) }
     val state = remember { place(store) }.let { (at, isMax) ->
         rememberWindowState(if (isMax) WindowPlacement.Maximized else WindowPlacement.Floating, position = WindowPosition(at.x.dp, at.y.dp), size = DpSize(at.width.dp, at.height.dp))
     }
@@ -64,10 +63,12 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
         }
     }
     Window(
-        ::close, state, title = (desk.toolTab?.tool?.title ?: desk.tab?.name)?.let { "$it - Folix" } ?: "Folix", icon = logo,
+        ::close, state, title = (desk.toolTab?.tool?.title ?: desk.tab?.name)?.let { "$it - Folix" } ?: "Folix",
         onPreviewKeyEvent = { event -> keys(desk, speaker, desk.window!!, event) { isTyping(desk) } }
     ) {
         desk.window = window
+        // One for each size that Windows asks for. It would shrink a large one badly.
+        LaunchedEffect(Unit) { window.iconImages = listOf(16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 96, 128, 256).map(folix.ui.Logo::picture) }
         val chrome = remember { Chrome(window).also { desk.tabsInTitle = it.isOurs } }
         LaunchedEffect(Unit) {
             window.minimumSize = Dimension(760, 420)
@@ -83,7 +84,7 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
                 if (state.placement == WindowPlacement.Floating && at.isSpecified) store.change { it.copy(window = listOf(at.x.value, at.y.value, size.width.value, size.height.value).map(Float::toInt)) }
             }
         }
-        App(desk, speaker, chrome, logo)
+        App(desk, speaker, chrome)
     }
 }
 

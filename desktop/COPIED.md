@@ -22,6 +22,11 @@ When one of these is mended on one side, look at the other.
 | `src/main/kotlin/folix/tools/Watermark.kt` | `…/domain/operations/PdfWatermarker.kt` | written anew around it: colours, and all over the page |
 | `src/main/kotlin/folix/tools/Letters.kt` | `…/ui/viewer/Lettering.kt` | outlines from the fonts of the computer |
 | `src/main/kotlin/folix/tools/PageRebuild.kt`, hidden words | `…/ui/viewer/HiddenText.kt` | words come from PDFium |
+| `src/main/kotlin/folix/edit/TextPicking.kt` | `…/ui/viewer/TextPicking.kt` | package name only |
+| `src/main/kotlin/folix/edit/Typing.kt` | `…/ui/viewer/Typing.kt` | fonts come from Windows too |
+| `src/main/kotlin/folix/ui/ToolMore.kt`, the field for typing | `…/ui/viewer/EditText.kt` | written anew around it, for a mouse |
+| `src/main/kotlin/folix/tools/studio/ImpositionModel.kt`, `ImpositionEngine.kt` | `…/domain/imposition/` | package names only |
+| `src/main/kotlin/folix/tools/Redactor.kt` | `…/ui/viewer/PdfEditWriter.kt` | written anew around it; checks its own result |
 | `src/main/kotlin/folix/ui/Look.kt`, the colours | `…/ui/theme/Color.kt` | two colours more, for windows |
 
 Used from `app/` while building, not copied: the Word page (`assets/docx_viewer`), the fonts for editing text

@@ -57,7 +57,7 @@ class Input(val file: File, val name: String = file.name, val password: String? 
 /** Pages often share their resources. Afterwards this one has its own, so that something new is not on all of them. */
 internal fun PDPage.ownResources(): PDResources {
     val own = COSDictionary(resources?.cosObject ?: COSDictionary())
-    for (kind in listOf(COSName.XOBJECT, COSName.EXT_G_STATE, COSName.FONT)) (own.getDictionaryObject(kind) as? COSDictionary)?.let { own.setItem(kind, COSDictionary(it)) }
+    for (kind in listOf(COSName.XOBJECT, COSName.EXT_G_STATE, COSName.FONT, COSName.PROPERTIES)) (own.getDictionaryObject(kind) as? COSDictionary)?.let { own.setItem(kind, COSDictionary(it)) }
     return PDResources(own).also { resources = it }
 }
 

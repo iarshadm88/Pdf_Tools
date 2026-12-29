@@ -1,7 +1,7 @@
 # Folix for Windows
 
-Phase 3: tabs, reading, searching, annotating, organising pages, printing, and the tools in `folix/tools`: merge, split, compress, crop, sign, forms,
-lock, watermark, header and footer, and pictures. Editing text, redaction, text recognition and the other conversions follow.
+Phase 4: everything the Android app does with files, and removing watermarks. The tools are in `folix/tools`, without anything of the window in them.
+Speed, recovery and accessibility come last.
 
     ./gradlew run                       starts it
     ./gradlew test packageMsi           tests and makes the installer (on Windows)

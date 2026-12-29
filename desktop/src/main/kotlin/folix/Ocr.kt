@@ -20,6 +20,7 @@ private interface TesseractLibrary : Library {
     fun TessBaseAPISetSourceResolution(api: Pointer, dotsPerInch: Int)
     fun TessBaseAPIRecognize(api: Pointer, monitor: Pointer?): Int
     fun TessBaseAPIGetUTF8Text(api: Pointer): Pointer?
+    fun TessBaseAPIGetTsvText(api: Pointer, page: Int): Pointer?
     fun TessBaseAPIMeanTextConf(api: Pointer): Int
     fun TessBaseAPIEnd(api: Pointer)
     fun TessBaseAPIDelete(api: Pointer)
@@ -41,7 +42,30 @@ class Ocr : Closeable {
         if (library.TessBaseAPIInit5(api, data, bytes.size, "eng", NEURAL, null, 0, null, null, 0, 0) != 0) throw IOException("Text reading cannot start")
     }
 
+    /** A word and where it is in the picture, in its dots. [line] is the same for words beside each other. */
+    class Word(val text: String, val left: Int, val top: Int, val width: Int, val height: Int, val sureness: Int, val line: String)
+
+    /** The words with their places. */
+    fun words(image: BufferedImage, dotsPerInch: Int): List<Word> {
+        recognize(image, dotsPerInch)
+        val table = library.TessBaseAPIGetTsvText(api, 0) ?: return emptyList()
+        return try {
+            // Level, page, block, paragraph, line, word, left, top, width, height, sureness, text. Words are level 5.
+            table.getString(0, "UTF-8").lines().mapNotNull { row ->
+                val cells = row.split('\t')
+                if (cells.size < 12 || cells[0] != "5" || cells[11].isBlank()) null
+                else Word(cells[11].trim(), cells[6].toInt(), cells[7].toInt(), cells[8].toInt(), cells[9].toInt(), cells[10].toFloat().toInt(), "${cells[2]}.${cells[3]}.${cells[4]}")
+            }
+        } finally { library.TessDeleteText(table) }
+    }
+
     fun read(image: BufferedImage, dotsPerInch: Int): Result {
+        recognize(image, dotsPerInch)
+        val text = library.TessBaseAPIGetUTF8Text(api) ?: return Result("", 0)
+        return try { Result(text.getString(0, "UTF-8"), library.TessBaseAPIMeanTextConf(api)) } finally { library.TessDeleteText(text) }
+    }
+
+    private fun recognize(image: BufferedImage, dotsPerInch: Int) {
         val width = image.width
         val row = IntArray(width)
         val grey = ByteArray(width * image.height)
@@ -53,8 +77,6 @@ class Ocr : Closeable {
         library.TessBaseAPISetImage(api, pixels, width, image.height, 1, width)
         library.TessBaseAPISetSourceResolution(api, dotsPerInch)
         if (library.TessBaseAPIRecognize(api, null) != 0) throw IOException("The page could not be read")
-        val text = library.TessBaseAPIGetUTF8Text(api) ?: return Result("", 0)
-        return try { Result(text.getString(0, "UTF-8"), library.TessBaseAPIMeanTextConf(api)) } finally { library.TessDeleteText(text) }
     }
 
     override fun close() {

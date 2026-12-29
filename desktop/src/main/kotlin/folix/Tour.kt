@@ -408,6 +408,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         photo("word", 1200)
 
         tools(survey, lease)
+        more(survey, lease)
         desk.store.settings.recents.forEachIndexed { i, recent -> desk.store.remember(recent.file) { it.copy(page = if (i % 2 == 0) minOf(3, it.pages - 2).coerceAtLeast(0) else 1.coerceAtMost(it.pages - 2).coerceAtLeast(0), pinned = i == 0) } }
         desk.show(null)
         photo("home", 2500)
@@ -617,4 +618,138 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
     }
 
     private fun photoPdf() = File(files, "Photo pages.pdf").also { target -> PDDocument().use { document -> repeat(2) { folix.tools.Images.addPage(document, File(files, "Hills.jpg")) }; document.save(target) } }
+
+    private suspend fun more(survey: File, lease: File) {
+        val letter = File(files, "Orchard plan.pdf")
+        val originals = listOf(survey, lease, letter).associateWith { it.readBytes().contentHashCode() }
+        /** A share of the page, in the window. */
+        fun ToolTab.at(x: Float, y: Float, shape: Float) = sheet!!.let { (left, top, wide) -> left + x * wide to top + y * wide / shape }
+        val a4 = 595.28f / 841.89f
+        step("Edit text, clicking into the line and typing") {
+            val tool = open(Tool.EDIT, letter)
+            until("the page") { tool.sheet != null && tool.edit != null }
+            delay(1500)
+            val line = tool.edit!!.lines(0).first { "14 March" in it.text }
+            val spot = line.spots[line.text.indexOf("14") + 2]
+            click(tool.at(spot.x + 0.001f, spot.y - 0.006f, a4))
+            until("the field") { tool.typing != null }
+            delay(400)
+            press(KeyEvent.VK_BACK_SPACE); press(KeyEvent.VK_BACK_SPACE)
+            type("28")
+            photo("tool-edit", 300)
+            press(KeyEvent.VK_ENTER)
+            until("the change") { tool.edits == 1 && tool.typing == null }
+            // Over two words, which are then written over.
+            delay(500)
+            val other = tool.edit!!.lines(0).first { "upper field" in it.text }
+            val from = other.spots[other.text.indexOf("upper")]; val to = other.spots[other.text.indexOf("upper") + 11]
+            pull(listOf(tool.at(from.x + 0.001f, from.y - 0.006f, a4), tool.at(to.x, to.y - 0.006f, a4)))
+            until("the field") { tool.typing != null }
+            delay(300)
+            type("lower garden")
+            press(KeyEvent.VK_ENTER)
+            until("the change") { tool.edits == 2 && tool.typing == null }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Z)
+            until("undoing") { tool.edits == 3 }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Y)
+            until("redoing") { tool.edits == 4 }
+            photo("tool-edit-after", 900)
+            val text = words(done(tool).made.single().file).single()
+            require("on 28 March" in text && "of the lower garden to" in text && "14 March" !in text && "upper" !in text) { text }
+        }
+        step("Redact, with a box and with found words") {
+            val tool = open(Tool.REDACT, lease)
+            until("the page") { tool.sheet != null }
+            delay(800)
+            pull(listOf(tool.at(0.08f, 0.115f, a4), tool.at(0.92f, 0.145f, a4)))
+            require(tool.boxes[0]?.size == 1) { "${tool.boxes}" }
+            tool.find = "Riverside survey, page 4"
+            delay(900)
+            click(window.contentPane.width * desk.density - 215f * desk.density to 225f * desk.density)
+            until("the found words") { tool.boxes.keys.size == 2 }
+            photo("tool-redact", 900)
+            val gone = words(lease)
+            val made = words(done(tool).made.single().file)
+            require("XXXX" in made[0] && gone[0].lines()[1].take(20) !in made[0]) { made[0].take(200) }
+            require(made.count { "page 4" in it } < gone.count { "page 4" in it })
+        }
+        step("Remove a watermark that is on each page many times") {
+            val file = File(files, "Trial version.pdf").also(Samples::trial)
+            val tool = open(Tool.UNMARK, file)
+            until("what repeats", 60) { tool.finding != null }
+            val mark = tool.finding!!.items.first()
+            require("PaperMill" in mark.title && mark.most == 8 && mark.pages.size == 6) { "${mark.title} ${mark.most}" }
+            delay(1200)
+            photo("tool-unmark-found", 200)
+            // One by its tick, the other by clicking it on the page.
+            tool.marks += mark.key
+            val line = desk.tools.marksOn(tool.items.single(), tool.page).first { "example.com" in it.title }.places.getValue(0).first()
+            tool.page = tool.page
+            delay(1500)
+            robot.mouseWheel(0)
+            val at = tool.at((line.left + line.right) / 2, (line.top + line.bottom) / 2, a4)
+            if (at.second < window.contentPane.height * desk.density - 60) click(at) else tool.marks += desk.tools.marksOn(tool.items.single(), tool.page).first { "example.com" in it.title }.key
+            until("two marks") { tool.marks.size == 2 }
+            photo("tool-unmark", 1500)
+            val made = words(done(tool).made.single().file)
+            require(made.size == 6 && made.none { "PaperMill" in it || "example.com" in it } && made.all { "Riverside survey" in it }) { made[0] }
+        }
+        step("Make a scan searchable") {
+            val scan = File(files, "Bridge scan.pdf").also(Samples::scan)
+            val tool = open(Tool.OCR, scan)
+            photo("tool-ocr", 900)
+            val made = done(tool).made.single().file
+            require("Photographs were taken every ten metres" in words(made).single()) { words(made).single() }
+        }
+        step("Text and pictures out of a PDF") {
+            val text = open(Tool.TEXT, letter)
+            text.headings = true
+            photo("tool-text", 1200)
+            val made = done(text).made.single().file
+            require(made.extension == "md" && made.readText().startsWith("# Orchard plan")) { made.readText().take(80) }
+            val images = open(Tool.IMAGES, letter)
+            images.kind = folix.tools.PictureKind.PNG
+            photo("tool-images", 900)
+            require(ImageIO.read(done(images).made.single().file).width == 1240)
+        }
+        step("Print studio: a booklet") {
+            val tool = open(Tool.STUDIO, lease)
+            tool.studio = tool.studio.copy(mode = folix.tools.studio.ImpositionToolMode.BOOKLET, showPageNumbers = true)
+            until("the sheets") { tool.sheets == 14 }
+            photo("tool-studio", 1500)
+            val made = words(done(tool).made.single().file)
+            require(made.size == 14) { "${made.size}" }
+            tool.outcome = null
+            tool.studio = folix.tools.studio.ImpositionConfig(gridCols = 2, gridRows = 2, showCropMarks = false)
+            photo("tool-studio-grid", 1500)
+        }
+        step("Web page from HTML") {
+            if (WordToPdf.browser == null) { say(true, "NOT TESTED: there is no browser engine here"); return@step }
+            val tool = desk.tools.start(Tool.WEB)
+            tool.fromHtml = true
+            tool.html = "<h1 style='color:#1B3FE0'>Garden work</h1><p>Two days in <b>spring</b>.</p>"
+            tool.name = "Garden"
+            photo("tool-web", 600)
+            require("Two days in spring" in words(done(tool).made.single().file).single())
+        }
+        step("Repair, flatten, invert, details") {
+            val broken = File(files, "Broken.pdf").apply { writeBytes(lease.readBytes().let { it.copyOfRange(0, it.size - 3000) }) }
+            require(words(done(open(Tool.REPAIR, broken)).made.single().file).size == words(lease).size)
+            require("Ada Example" in words(done(open(Tool.FLATTEN, File(folder, "made/Club form, filled in.pdf"))).made.single().file).single())
+            val invert = open(Tool.INVERT, survey)
+            invert.page = 2
+            photo("tool-invert", 1500)
+            require(words(done(invert).made.single().file) == words(survey))
+            val details = open(Tool.DETAILS, lease)
+            until("the details") { details.facts.isNotEmpty() }
+            details.about = details.about.copy(title = "Lease", author = "Ada Example")
+            photo("tool-details", 600)
+            PDDocument.load(done(details).made.single().file).use { require(it.documentInformation.title == "Lease") }
+            done(open(Tool.CLEAN, lease))
+        }
+        step("The originals are still as they were") {
+            originals.forEach { (file, before) -> require(file.readBytes().contentHashCode() == before) { "${file.name} has changed" } }
+            while (desk.tools.open.isNotEmpty()) { desk.showTool(desk.tools.open.last()); val count = desk.tools.open.size; press(KeyEvent.VK_CONTROL, KeyEvent.VK_W); until("one tool less") { desk.tools.open.size < count } }
+        }
+    }
 }

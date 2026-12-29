@@ -41,7 +41,7 @@ internal fun DragAndDropEvent.files(): List<File>? = runCatching { (awtTransfera
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
-fun App(desk: Desk, speaker: Speaker, chrome: Chrome, logo: Painter) {
+fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
     val system = isSystemInDarkTheme()
     val colours = when (desk.store.settings.theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.BLACK -> Black; Theme.SYSTEM -> if (system) Dark else Light }
     var menu by remember { mutableStateOf<PageMenu?>(null) }
@@ -68,7 +68,7 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome, logo: Painter) {
     LaunchedEffect(tab, desk.toolTab, tab?.mode, tab?.typing, desk.ask, desk.store.settings.layout, desk.refocus) { if (tab?.typing == null && desk.ask == null) runCatching { keyboard.requestFocus() } }
     CompositionLocalProvider(LocalColours provides colours, LocalDesk provides desk) {
         Column(Modifier.fillMaxSize().background(colours.ground).dragAndDropTarget({ it.isFiles }, drop)) {
-            TabStrip(desk, chrome, logo)
+            TabStrip(desk, chrome)
             Box(Modifier.weight(1f).fillMaxWidth().focusRequester(keyboard).focusable()) {
                 val tool = desk.toolTab
                 when {
@@ -125,6 +125,7 @@ private fun RightMenu(desk: Desk, speaker: Speaker, menu: PageMenu, onClose: () 
         tab.add(page, note)
         tab.typing = page.id to note.id
     }
+    if (page.source?.let { runCatching { folix.tools.Reading.isScan(it.document, page.index) }.getOrDefault(false) } == true) item("Read the words on this page") { desk.readPage(tab) }
     item("Read aloud from here") { speaker.start(desk, tab, chosen?.range?.first ?: 0) }
     MenuLine()
     val marked = tab.page in desk.bookmarks(tab)
@@ -149,11 +150,13 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
             }
             Key.S -> if (desk.toolTab != null) desk.toolTab?.let { if (it.outcome == null) desk.tools.run(it) } else if (tab == null || desk.busy != null) return false else if (event.isShiftPressed) desk.saveAs(tab) else desk.save(tab)
             Key.P -> tab?.let { desk.ask = Ask.Print(it) } ?: return false
+            Key.Z, Key.Y -> if (desk.toolTab?.tool == Tool.EDIT && desk.toolTab?.typing == null) undoEdit(desk, desk.toolTab!!, key == Key.Y || event.isShiftPressed) else return if (tab == null || typing()) false else control(desk, tab, event)
             else -> return if (tab == null || typing() && key != Key.F) false else control(desk, tab, event)
         }
         return true
     }
     desk.toolTab?.let { tool ->
+        if (tool.tool == Tool.REDACT && !typing() && (key == Key.Delete || key == Key.Backspace)) return dropBox(tool)
         val step = when (key) { Key.PageDown -> 1; Key.PageUp -> -1; Key.DirectionRight -> 1; Key.DirectionLeft -> -1; else -> 0 }
         if (typing() || step == 0 || tool.current == null) return false
         tool.page = (tool.page + step).coerceIn(0, tool.current!!.pages - 1)

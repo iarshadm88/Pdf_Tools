@@ -52,7 +52,7 @@ class Chrome(private val window: ComposeWindow) {
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun TabStrip(desk: Desk, chrome: Chrome, logo: Painter) {
+fun TabStrip(desk: Desk, chrome: Chrome) {
     val colours = LocalColours.current
     var end by remember { mutableStateOf(0f) }
     LaunchedEffect(colours.isDark) { chrome.dark(colours.isDark) }
@@ -71,7 +71,7 @@ fun TabStrip(desk: Desk, chrome: Chrome, logo: Painter) {
                 val home = desk.tab == null && desk.toolTab == null
                 Hint("Home") {
                     Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (home) colours.ground else colours.bar).clickable(role = Role.Tab) { desk.show(null) }.semantics { contentDescription = "Home"; selected = home }, Alignment.Center) {
-                        Image(logo, null, Modifier.size(24.dp))
+                        Logo(28.dp)
                     }
                 }
                 desk.tabs.forEach { tab ->

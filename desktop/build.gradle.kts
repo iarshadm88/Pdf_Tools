@@ -73,7 +73,7 @@ compose.desktop.application {
         vendor = "Mohammed Arshadullah"
         licenseFile = rootDir.resolve("../LICENSE")
         appResourcesRootDir = appFiles
-        modules("java.instrument", "java.management", "java.naming", "jdk.unsupported", "jdk.accessibility", "jdk.crypto.ec")
+        modules("java.net.http", "java.instrument", "java.management", "java.naming", "jdk.unsupported", "jdk.accessibility", "jdk.crypto.ec")
         fileAssociation(mimeType = "application/pdf", extension = "pdf", description = "PDF document", windowsIconFile = rootDir.resolve("icons/folix.ico"))
         windows {
             iconFile = rootDir.resolve("icons/folix.ico")

@@ -33,7 +33,11 @@ enum class Tool(val title: String, val action: String, val suffix: String, val t
     SIGN("Sign", "Sign", "signed", many = false), FORM("Fill forms", "Save the form", "filled in", many = false), EDGES("Header and footer", "Add to", "numbered"), LOCK("Lock", "Lock", "locked"),
     UNLOCK("Unlock", "Unlock", "unlocked"), WATERMARK("Watermark", "Mark", "marked"),
     PICTURE_COMPRESS("Compress pictures", "Compress", "smaller", Takes.PICTURES), PICTURE_RESIZE("Resize pictures", "Resize", "resized", Takes.PICTURES),
-    PICTURE_CONVERT("Convert pictures", "Convert", "", Takes.PICTURES), PICTURE_DETAILS("Remove details", "Clean", "clean", Takes.PICTURES);
+    PICTURE_CONVERT("Convert pictures", "Convert", "", Takes.PICTURES), PICTURE_DETAILS("Remove details", "Clean", "clean", Takes.PICTURES),
+    EDIT("Edit text", "Save the PDF", "edited", many = false), REDACT("Redact", "Black it out", "redacted", many = false), UNMARK("Remove watermark", "Take it off", "without watermark", many = false),
+    OCR("Read scans", "Read", "searchable", Takes.BOTH), TEXT("Extract text", "Extract from", ""), IMAGES("PDF to images", "Convert", ""), WEB("Web page to PDF", "Make the PDF", "", many = false),
+    STUDIO("Print studio", "Make the sheets", "for printing", many = false), REPAIR("Repair", "Repair", "repaired"), FLATTEN("Flatten", "Flatten", "flattened"), INVERT("Invert colours", "Invert", "inverted"),
+    DETAILS("File details", "Save the details", "", many = false), CLEAN("Remove PDF details", "Clean", "clean");
 
     val isPictures get() = takes == Takes.PICTURES
 }
@@ -126,6 +130,48 @@ class ToolTab(val tool: Tool) {
     var height by mutableStateOf("1080")
     var keepShape by mutableStateOf(true)
 
+    // Edit text
+    internal var edit by mutableStateOf<EditSession?>(null)
+    internal var typing by mutableStateOf<folix.edit.Typing?>(null)
+    /** Goes up with every change, so that the page is drawn again. */
+    var edits by mutableIntStateOf(0)
+    // Redact
+    var boxes by mutableStateOf(emptyMap<Int, List<folix.edit.PageBox>>())
+    var box by mutableStateOf<Int?>(null)
+    var find by mutableStateOf("")
+    // Remove watermark
+    var finding by mutableStateOf<Finding?>(null)
+    var marks by mutableStateOf(emptySet<String>())
+    /** Those that were not found by themselves but clicked. */
+    val clicked = mutableStateListOf<Repeated>()
+    // Read scans, extract text
+    var everyPage by mutableStateOf(false)
+    var headings by mutableStateOf(false)
+    var between by mutableStateOf(false)
+    var read by mutableStateOf(false)
+    // PDF to images
+    var dots by mutableIntStateOf(150)
+    // Web page
+    var address by mutableStateOf("")
+    var html by mutableStateOf("")
+    var fromHtml by mutableStateOf(false)
+    var paper by mutableStateOf(folix.WebToPdf.Paper())
+    // Print studio
+    var studio by mutableStateOf(folix.tools.studio.ImpositionConfig(showCropMarks = false))
+    var sheets by mutableIntStateOf(1)
+    var shownSheet by mutableIntStateOf(0)
+    // Flatten, details
+    var flat by mutableStateOf(Flat())
+    var cleaning by mutableStateOf(Cleaning())
+    var about by mutableStateOf(About())
+    var aboutBefore by mutableStateOf(About())
+    var facts by mutableStateOf(emptyList<Pair<String, String>>())
+
+    /** Something was done that is lost if the tool is closed. */
+    val isDirty: Boolean get() = outcome == null && when (tool) {
+        Tool.FORM -> filled.isNotEmpty(); Tool.EDIT -> edits > 0 && edit?.canUndo == true; Tool.REDACT -> boxes.values.any { it.isNotEmpty() }; Tool.DETAILS -> about != aboutBefore; else -> false
+    }
+
     val shrink: Any get() = level?.let { Shrink(it, grey, keepText) } ?: Triple(limit, grey, keepText)
     val limit: Long? get() = target.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { (it * if (inMb) 1_000_000 else 1000).toLong() }
 
@@ -171,7 +217,14 @@ class ToolTab(val tool: Tool) {
 
     /** What is still missing before it can start. Empty if nothing is. */
     val missing: String? get() = when {
+        tool == Tool.WEB -> if (fromHtml) (if (html.isBlank()) "" else null) else if (address.isBlank()) "" else if (folix.WebToPdf.address(address) == null) "That is not a web address." else null
         items.isEmpty() -> ""
+        tool == Tool.EDIT && (edits == 0 || typing != null || edit?.canUndo != true) -> ""
+        tool == Tool.REDACT && boxes.values.all { it.isEmpty() } -> ""
+        tool == Tool.UNMARK && marks.isEmpty() -> ""
+        tool == Tool.DETAILS && about == aboutBefore -> ""
+        tool == Tool.CLEAN && cleaning == Cleaning(false, false, false, false) || tool == Tool.FLATTEN && flat == Flat(false, false, false, false, false) -> "Choose what to do."
+        which == Pages.SOME && (tool == Tool.TEXT || tool == Tool.IMAGES) && items.all { chosen(it.pages).isNullOrEmpty() } -> if (some.isBlank()) "" else "Type page numbers like 1-3, 7."
         tool == Tool.MERGE && items.size < 2 -> "Add at least one more file."
         tool == Tool.SPLIT && (cut == CutKind.RANGES || cut == CutKind.SOME) && items.all { pieces(it, emptyList()) == null } -> if (ranges.isBlank()) "" else "Type page numbers like 1-3, 4-10."
         tool == Tool.COMPRESS && level == null && limit == null -> "Type a size above 0."
@@ -190,12 +243,13 @@ class ToolTab(val tool: Tool) {
         else -> null
     }
 
-    fun closeFiles() { items.forEach { it.close() }; blank?.release() }
+    fun closeFiles() { edit?.close(); items.forEach { it.close() }; blank?.release() }
 }
 
 /** Opens tools, gives them files and runs them. */
 class Toolbox(private val desk: Desk) {
     val open = mutableStateListOf<ToolTab>()
+    internal val fonts by lazy { Fonts(File(desk.store.folder, "fonts")) }
     private val temps get() = desk.copies
 
     /** Opens [tool], with the PDF of [tab] as it is shown now. */
@@ -240,9 +294,19 @@ class Toolbox(private val desk: Desk) {
             if (tool.items.any { it.origin == file } && tool.tool != Tool.MERGE) continue
             when {
                 file.extension.equals("pdf", true) && takes != Takes.PICTURES -> {
-                    val source = desk.load(file) ?: continue
+                    val source = try { desk.load(file) ?: continue } catch (e: java.io.IOException) {
+                        if (tool.tool != Tool.REPAIR || !file.exists()) throw e
+                        put(tool, Item(Input(file), file, null))
+                        continue
+                    }
                     if (source.sizes.isEmpty()) { source.release(); desk.message = "${file.name} has no pages"; continue }
                     put(tool, Item(Input(file, password = source.password), file, source))
+                }
+                Images.isPicture(file) && tool.tool == Tool.OCR -> {
+                    // A picture gets a page first, and is a scan like any other then.
+                    val page = File(temps, "scan-${System.nanoTime()}.pdf")
+                    val source = withContext(Dispatchers.IO) { org.apache.pdfbox.pdmodel.PDDocument().use { Images.addPage(it, file); it.save(page) }; Source.open(page) }
+                    put(tool, Item(Input(page, file.name), file, source))
                 }
                 Images.isPicture(file) && takes != Takes.PDFS -> {
                     val item = Item(Input(file), file, null)
@@ -264,6 +328,13 @@ class Toolbox(private val desk: Desk) {
             tool.crop = CropState(source.sizes.map { Size(it.width, it.height) }, tool.page)
             tool.hidden = withContext(Dispatchers.IO) { item.input.opened(Cropper::hidden) }
         }
+        when (tool.tool) {
+            Tool.EDIT -> { tool.edit = withContext(Dispatchers.IO) { EditSession(item.input, fonts) }; tool.typing = null; tool.edits = 0 }
+            Tool.REDACT -> { tool.boxes = emptyMap(); tool.box = null }
+            Tool.DETAILS -> withContext(Dispatchers.IO) { Fixer.about(item.input) }.let { (about, facts) -> tool.about = about; tool.aboutBefore = about; tool.facts = facts }
+            Tool.UNMARK -> { tool.finding = null; tool.marks = emptySet(); tool.clicked.clear(); look(tool, item) }
+            else -> Unit
+        }
         if (tool.tool == Tool.FORM) {
             val file = File(temps, "blank-${System.nanoTime()}.pdf")
             val (form, blank) = withContext(Dispatchers.IO) { Forms.open(item.input, file) to Source.open(file, item.input.password) }
@@ -281,6 +352,7 @@ class Toolbox(private val desk: Desk) {
         tool.items.remove(item)
         if (tool.current === item) { tool.current = tool.items.getOrNull(at) ?: tool.items.lastOrNull(); tool.page = 0 }
         if (tool.tool == Tool.CROP) tool.crop = null
+        if (tool.tool == Tool.EDIT) { tool.edit?.let { edit -> desk.scope.launch(Dispatchers.IO) { edit.close() } }; tool.edit = null; tool.typing = null }
         if (tool.tool == Tool.FORM) { tool.form = null; tool.values.clear(); tool.blank?.let { blank -> desk.scope.launch(Dispatchers.IO) { blank.release(); blank.file.delete() } }; tool.blank = null }
         desk.scope.launch(Dispatchers.IO) { item.close() }
     }
@@ -290,9 +362,9 @@ class Toolbox(private val desk: Desk) {
         if (tool.isBusy) {
             if (desk.choose("Stop “${tool.tool.title}”?", "What is not finished is thrown away. Your files stay as they are.", "Stop it", "Go on")?.first != 0) return false
             tool.job?.cancel()
-        } else if (tool.tool == Tool.FORM && tool.filled.isNotEmpty() && tool.outcome == null) {
+        } else if (tool.isDirty) {
             desk.showTool(tool)
-            when (desk.choose("Save the form?", "What you filled in is lost otherwise.", "Save the form", "Do not save")?.first) {
+            when (desk.choose(if (tool.tool == Tool.FORM) "Save the form?" else "Save what you did in “${tool.tool.title}”?", "It is lost otherwise. Your own file stays as it is either way.", tool.tool.action, "Do not save")?.first) {
                 0 -> { run(tool)?.join(); if (tool.outcome?.made.isNullOrEmpty()) return false }
                 1 -> Unit
                 else -> return false
@@ -365,7 +437,7 @@ class Toolbox(private val desk: Desk) {
         return item.input.plainName + if (suffix.isEmpty()) "" else ", $suffix"
     }
 
-    private fun endingFor(tool: ToolTab, item: Item): String = if (!tool.tool.isPictures) "pdf" else {
+    private fun endingFor(tool: ToolTab, item: Item): String = if (tool.tool == Tool.TEXT) (if (tool.headings) "md" else "txt") else if (!tool.tool.isPictures) "pdf" else {
         val job = tool.pictureJob
         (job?.kind ?: Images.kindOf(item.input.file.inputStream().use { it.readNBytes(32) }) ?: PictureKind.PNG).extension
     }
@@ -394,6 +466,21 @@ class Toolbox(private val desk: Desk) {
                     withContext(Dispatchers.IO) { Merger.merge(tool.items.map { it.input }, target, going(tool, 0, 1)) }
                     if (tool.items.any { it.input.password != null }) note = "It opens without a password, also the pages of the files that had one."
                     made += Made(target, null)
+                } else if (tool.tool == Tool.WEB) {
+                    val going = going(tool, 0, 1)
+                    val (target, title) = withContext(Dispatchers.IO) {
+                        val temp = File(temps, "web-${System.nanoTime()}.pdf")
+                        val title = if (tool.fromHtml) {
+                            val page = File(temps, "page-${System.nanoTime()}.html").apply { writeText(if (Regex("<html|<!doctype", RegexOption.IGNORE_CASE).containsMatchIn(tool.html)) tool.html else "<!doctype html><meta charset=utf-8><body style=\"font-family:Segoe UI,sans-serif\">${tool.html}</body>") }
+                            folix.WebToPdf.ofHtml(page, temp, tool.paper, going)
+                        } else folix.WebToPdf.ofPage(folix.WebToPdf.address(tool.address)!!, temp, tool.paper, going)
+                        val target = freeName(File(folder(null).apply { mkdirs() }, tidyName(tool.name?.ifBlank { null } ?: title).ifEmpty { "Web page" } + ".pdf"))
+                        folix.SafeSave.save(target) { temp.copyTo(it, overwrite = true) }
+                        temp.delete()
+                        target to title
+                    }
+                    made += Made(target, null)
+                    if (title.isNotEmpty()) note = title
                 } else tool.items.toList().forEachIndexed { i, item ->
                     try {
                         val (files, said) = one(tool, item, i)
@@ -438,9 +525,34 @@ class Toolbox(private val desk: Desk) {
                 into.mkdirs()
                 try { return@withContext Splitter.split(input, pieces, into, going) to null } catch (e: Throwable) { if (isNew) into.delete(); throw e }
             }
+            if (tool.tool == Tool.IMAGES) {
+                val pages = (tool.chosen(item.pages) ?: throw java.io.IOException("It does not have these pages")).sorted()
+                val folder = folder(item)
+                val into = if (pages.size > 1) freeName(File(folder, tidyName(input.plainName + ", pictures"))) else folder
+                val isNew = !into.exists()
+                into.mkdirs()
+                try { return@withContext Reading.pictures(input, pages, into, input.plainName, tool.kind ?: PictureKind.JPEG, tool.dots, tool.quality, going) to null } catch (e: Throwable) { if (isNew) into.delete(); throw e }
+            }
             val target = target(tool, item)
             var note: String? = null
             when (tool.tool) {
+                Tool.TEXT -> {
+                    val pages = (tool.chosen(item.pages) ?: throw java.io.IOException("It does not have these pages")).sorted()
+                    val text = Reading.text(input, pages, tool.headings, tool.between, tool.read, going)
+                    if (text.words == 0) throw java.io.IOException(if (text.scans > 0) "There is only a picture of the text in it. Tick “Read scanned pages too”." else "There is no text in it")
+                    target.writeText(text.text)
+                    note = "${text.pages} ${if (text.pages == 1) "page" else "pages"}, ${text.words} words." + if (text.scans > 0) " ${text.scans} of them ${if (text.scans == 1) "is a picture and was" else "are pictures and were"} not read." else ""
+                }
+                Tool.OCR -> { val (pages, words) = Reading.searchable(input, target, tool.everyPage, going); note = if (pages == 0) "All of its pages have text already. Nothing was read." else "${if (pages == 1) "1 page" else "$pages pages"} read, $words words found." }
+                Tool.EDIT -> tool.edit!!.save(target, going)
+                Tool.REDACT -> { Redactor.redact(input, target, tool.boxes, going); note = "What was under the boxes is not in the new file. Send this one, not the original." }
+                Tool.UNMARK -> { val count = Unmark.remove(input, target, tool.marks, going); note = if (count == 1) "Taken off 1 page." else "Taken off $count pages." }
+                Tool.STUDIO -> folix.tools.studio.StudioWriter.write(input, target, tool.studio, going = going).let { note = if (it == 1) "1 side of paper." else "$it sides of paper." }
+                Tool.REPAIR -> note = Fixer.repair(input, target, going).joinToString(" ")
+                Tool.FLATTEN -> Fixer.flatten(input, target, tool.flat, going)
+                Tool.INVERT -> Fixer.invert(input, target, going)
+                Tool.DETAILS -> Fixer.describe(input, target, tool.about, going)
+                Tool.CLEAN -> Fixer.clean(input, target, tool.cleaning, going)
                 Tool.WATERMARK -> Watermarks.write(input, target, tool.waterFor(item.pages), going)
                 Tool.EDGES -> if (tool.clean) { if (PdfHeaderFooter.clean(input, target, going) == 0) note = "There was no header or footer from Folix in it." }
                     else PdfHeaderFooter.write(input, target, tool.edgesFor(input.plainName, item.pages), going) { index, count -> PageFacts(index, count, chapterOn(chapters, index)) }
@@ -493,7 +605,10 @@ class Toolbox(private val desk: Desk) {
         val input = Input(plain, item.name, item.input.password)
         val out = File(temps, "trial-${System.nanoTime()}.pdf")
         try {
-            if (tool.tool == Tool.WATERMARK) { val mark = tool.waterFor(item.pages); Watermarks.write(input, out, mark.copy(pages = if (mark.pages == null || page in mark.pages) null else emptySet())) }
+            if (tool.tool == Tool.INVERT) Fixer.invert(input, out)
+            else if (tool.tool == Tool.FLATTEN) Fixer.flatten(input, out, tool.flat.copy(pictures = false))
+            else if (tool.tool == Tool.UNMARK) Unmark.remove(input, out, tool.marks)
+            else if (tool.tool == Tool.WATERMARK) { val mark = tool.waterFor(item.pages); Watermarks.write(input, out, mark.copy(pages = if (mark.pages == null || page in mark.pages) null else emptySet())) }
             else if (tool.clean) PdfHeaderFooter.clean(input, out)
             else { val chapters = chapters(item); PdfHeaderFooter.write(input, out, tool.edgesFor(item.input.plainName, item.pages)) { _, _ -> PageFacts(page, item.pages, chapterOn(chapters, page)) } }
             Source.open(out, item.input.password)
@@ -501,6 +616,30 @@ class Toolbox(private val desk: Desk) {
     }
 
     private val pages = HashMap<Pair<Item, Int>, File>()
+
+    /** A sheet of the print studio as it would be printed. The caller closes it. */
+    suspend fun sheet(tool: ToolTab, item: Item, sheet: Int): Source = withContext(Dispatchers.IO) {
+        val out = File(temps, "sheet-${System.nanoTime()}.pdf")
+        folix.tools.studio.StudioWriter.write(item.input, out, tool.studio, only = sheet)
+        Source.open(out, item.input.password)
+    }
+
+    /** Looks for what repeats, in the background. */
+    private fun look(tool: ToolTab, item: Item) {
+        desk.scope.launch {
+            item.share = 0f
+            try {
+                val found = withContext(Dispatchers.IO) { val scope = this; Unmark.find(item.input, going = Going(alive = { scope.isActive && item in tool.items }) { item.share = it }) }
+                if (item in tool.items) { tool.finding = found; found.items.firstOrNull { Unmark.isWorthy(it, found.looked) }?.let { first -> if (tool.page !in first.pages) tool.page = first.pages.min() } }
+            } catch (e: CancellationException) { /* The file was taken out. */ } catch (e: Throwable) { item.problem = e.message } finally { item.share = null }
+        }
+    }
+
+    /** Everything on one page that could be taken off, whether it repeats or not. */
+    suspend fun marksOn(item: Item, page: Int): List<Repeated> = withContext(Dispatchers.IO) {
+        val plain = synchronized(pages) { pages[item to page] } ?: Splitter.split(item.input, listOf(Piece("page-${System.nanoTime()}", listOf(page))), temps).single().also { synchronized(pages) { pages[item to page] = it } }
+        Unmark.find(Input(plain, password = item.input.password)).items
+    }
 
     // endregion
 

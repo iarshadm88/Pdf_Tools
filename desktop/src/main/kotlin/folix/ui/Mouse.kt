@@ -3,6 +3,7 @@ package folix.ui
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
@@ -29,7 +30,7 @@ fun Modifier.pull(onMove: (Float) -> Unit, onDone: () -> Unit) = pointerInput(Un
 }
 
 /** Pulling things about. [onStart] gets where the button went down, however quick the mouse is. */
-fun Modifier.pullAbout(key: Any?, onStart: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onMove: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit) = pointerInput(key) {
+fun Modifier.pullTo(key: Any?, onStart: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onMove: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onDone: () -> Unit) = pointerInput(key) {
     awaitEachGesture {
         val down = awaitFirstDown()
         down.consume()
@@ -42,8 +43,18 @@ fun Modifier.pullAbout(key: Any?, onStart: (androidx.compose.ui.geometry.Offset,
             change.consume()
             if (!change.pressed) break
         }
+        onDone()
     }
 }
+
+fun Modifier.pullAbout(key: Any?, onStart: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit, onMove: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit) = pullTo(key, onStart, onMove) {}
+
+/** Where the mouse is, pressed or not. */
+fun Modifier.pointerMovesIn(onMove: (androidx.compose.ui.geometry.Offset, androidx.compose.ui.unit.IntSize) -> Unit) = pointerInput(Unit) {
+    awaitPointerEventScope { while (true) { val event = awaitPointerEvent(PointerEventPass.Initial); if (event.type == PointerEventType.Move || event.type == PointerEventType.Enter) onMove(event.changes.first().position, size) } }
+}
+
+fun Modifier.pointerMoves(onMove: (androidx.compose.ui.geometry.Offset) -> Unit) = pointerMovesIn { at, _ -> onMove(at) }
 
 /** The wheel. True from [onTurn] if it was used up. */
 fun Modifier.wheel(key: Any?, first: Boolean = false, onTurn: (Float, androidx.compose.ui.geometry.Offset, PointerKeyboardModifiers) -> Boolean) = pointerInput(key) {
@@ -70,3 +81,5 @@ fun Modifier.onRightClick(key: Any?, onClick: (androidx.compose.ui.geometry.Offs
 }
 
 fun Modifier.onPlacedInWindow(onPlace: (androidx.compose.ui.geometry.Offset) -> Unit) = onGloballyPositioned { onPlace(it.positionInWindow()) }
+
+fun Modifier.onFocused(onChange: (Boolean) -> Unit) = onFocusChanged { onChange(it.isFocused) }

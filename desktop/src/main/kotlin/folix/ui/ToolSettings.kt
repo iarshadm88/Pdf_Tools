@@ -26,7 +26,7 @@ private fun Part(title: String? = null, content: @Composable ColumnScope.() -> U
 
 /** One of several, each with a word about it. */
 @Composable
-private fun Option(title: String, note: String?, on: Boolean, onChoose: () -> Unit) {
+internal fun Option(title: String, note: String?, on: Boolean, onChoose: () -> Unit) {
     val colours = LocalColours.current
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (on) colours.hover else Color.Transparent).pressable(role = Role.RadioButton, onClick = onChoose).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.size(16.dp).border(if (on) 5.dp else 1.5.dp, if (on) colours.accentLine else colours.muted, androidx.compose.foundation.shape.CircleShape))
@@ -53,6 +53,7 @@ private fun WhichPages(tool: ToolTab, kinds: List<Pair<Pages, String>>) = Part("
 @Composable
 fun ToolSettings(desk: Desk, tool: ToolTab) {
     val colours = LocalColours.current
+    if (tool.tool == Tool.WEB) return MoreSettings(desk, tool)
     if (tool.items.isEmpty()) return Words(
         when (tool.tool) {
             Tool.MERGE -> "Joins PDFs and pictures into one PDF, in the order you choose."
@@ -68,6 +69,19 @@ fun ToolSettings(desk: Desk, tool: ToolTab) {
             Tool.PICTURE_COMPRESS -> "Makes pictures take up less room."
             Tool.PICTURE_RESIZE -> "Gives pictures another size."
             Tool.PICTURE_CONVERT -> "Turns pictures into JPG, PNG or WebP."
+            Tool.EDIT -> "Changes the words of a PDF right on its page."
+            Tool.REDACT -> "Blacks out names, numbers or anything else, so that nobody can get it back."
+            Tool.UNMARK -> "Finds text, pictures and links that repeat on the pages, and takes off what you choose."
+            Tool.OCR -> "Makes scans and photos of pages searchable."
+            Tool.TEXT -> "Saves the words of a PDF as a text file."
+            Tool.IMAGES -> "Saves pages as pictures."
+            Tool.WEB -> ""
+            Tool.STUDIO -> "Lays pages out for paper: several on a sheet, booklets, cards and more."
+            Tool.REPAIR -> "Tries to save a PDF that is damaged."
+            Tool.FLATTEN -> "Makes marks and form fields a fixed part of the page."
+            Tool.INVERT -> "Swaps light and dark."
+            Tool.DETAILS -> "Shows and changes what a PDF says about itself."
+            Tool.CLEAN -> "Takes out what a PDF tells about you: author, dates, apps."
             Tool.PICTURE_DETAILS -> "Takes out what pictures say about you: the place, the camera, the date."
         }, color = colours.muted, lines = 4
     )
@@ -82,7 +96,8 @@ fun ToolSettings(desk: Desk, tool: ToolTab) {
         Tool.CROP -> CropSettings(desk, tool)
         Tool.SIGN -> SignSettings(desk, tool)
         Tool.FORM -> FormSettings(desk, tool)
-        else -> PictureSettings(tool)
+        Tool.PICTURE_COMPRESS, Tool.PICTURE_RESIZE, Tool.PICTURE_CONVERT, Tool.PICTURE_DETAILS -> PictureSettings(tool)
+        else -> MoreSettings(desk, tool)
     }
 }
 

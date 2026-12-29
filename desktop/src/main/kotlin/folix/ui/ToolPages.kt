@@ -61,13 +61,13 @@ import kotlin.math.hypot
 private val Blue = Color(0xFF1B3FE0)
 
 @Composable
-private fun Modifier.placed(tool: ToolTab, width: Dp): Modifier { val wide = with(LocalDensity.current) { width.toPx() }; return onPlacedInWindow { tool.sheet = Triple(it.x, it.y, wide) } }
+internal fun Modifier.placedAs(tool: ToolTab, width: Dp): Modifier { val wide = with(LocalDensity.current) { width.toPx() }; return onPlacedInWindow { tool.sheet = Triple(it.x, it.y, wide) } }
 
 // region Crop
 
 /** The page with a frame around what stays. The frame, its sides and its corners can be pulled. */
 @Composable
-fun CropPage(tool: ToolTab, source: Source, page: Int, width: Dp) = Box(Modifier.shadow(4.dp).placed(tool, width)) {
+fun CropPage(tool: ToolTab, source: Source, page: Int, width: Dp) = Box(Modifier.shadow(4.dp).placedAs(tool, width)) {
     SheetPicture(source, page, width)
     val crop = tool.crop ?: return@Box
     LaunchedEffect(page) { crop.page = page }
@@ -123,7 +123,7 @@ fun CropPage(tool: ToolTab, source: Source, page: Int, width: Dp) = Box(Modifier
 // region Sign
 
 @Composable
-fun SignPage(tool: ToolTab, source: Source, page: Int, width: Dp) = Box(Modifier.shadow(4.dp).placed(tool, width)) {
+fun SignPage(tool: ToolTab, source: Source, page: Int, width: Dp) = Box(Modifier.shadow(4.dp).placedAs(tool, width)) {
     SheetPicture(source, page, width)
     val signature = tool.signature ?: return@Box
     val picture = remember(signature) { org.jetbrains.skia.Image.makeFromEncoded(signature).toComposeImageBitmap() }
@@ -328,7 +328,7 @@ fun FormPage(desk: Desk, tool: ToolTab, page: Int, roomWide: Dp, roomHigh: Dp) {
     }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().verticalScroll(scroll), Alignment.TopCenter) {
-            Box(Modifier.size(width, height).shadow(4.dp).placed(tool, width)) {
+            Box(Modifier.size(width, height).shadow(4.dp).placedAs(tool, width)) {
                 SheetPicture(source, page, width)
                 form.places.forEachIndexed { number, place ->
                     if (place.page == page) key(number) {

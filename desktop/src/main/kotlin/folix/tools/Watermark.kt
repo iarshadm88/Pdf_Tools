@@ -1,7 +1,10 @@
 package folix.tools
 
 import folix.edit.PageGeometry
+import org.apache.pdfbox.cos.COSDictionary
+import org.apache.pdfbox.cos.COSName
 import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
@@ -41,6 +44,8 @@ object Watermarks {
         val shown = PageGeometry.of(page)
         page.ownResources()
         PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+            // So that every app, and this one, knows what it is and can take it off again.
+            cs.beginMarkedContent(COSName.ARTIFACT, PDPropertyList.create(COSDictionary().apply { setName(COSName.TYPE, "Pagination"); setName(COSName.SUBTYPE, "Watermark") }))
             cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = mark.strength; strokingAlphaConstant = mark.strength })
             cs.transform(shown.shownToPage())
             cs.setNonStrokingColor(mark.color shr 16 and 0xFF, mark.color shr 8 and 0xFF, mark.color and 0xFF)
@@ -85,6 +90,7 @@ object Watermarks {
                     }
                 }
             }
+            cs.endMarkedContent()
         }
     }
 }

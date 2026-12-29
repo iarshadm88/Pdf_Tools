@@ -123,7 +123,7 @@ object Writer {
     }
 
     /** A copy of a page that brings nothing along but what is on it. */
-    internal fun foreign(document: PDDocument, page: PDPage): PDPage {
+    internal fun foreign(document: PDDocument, page: PDPage, burn: Boolean = true): PDPage {
         val copy = document.importPage(page)
         copy.resources = page.resources
         listOf("StructParents", "B", "PieceInfo", "Metadata", "AA", "Tabs").forEach { copy.cosObject.removeItem(COSName.getPDFName(it)) }
@@ -135,7 +135,7 @@ object Writer {
             val action = item.getDictionaryObject(COSName.A) as? COSDictionary
             when (item.getNameAsString(COSName.SUBTYPE)) {
                 // Fields belong to the form of the other file. What is filled in becomes a part of the page.
-                "Widget" -> { fields += item; continue }
+                "Widget" -> if (burn) { fields += item; continue }
                 "Popup" -> continue
                 // Leads to pages that are not here. Addresses still work.
                 "Link" -> if (action == null || action.getNameAsString(COSName.S) != "URI") continue
@@ -146,7 +146,7 @@ object Writer {
             })
         }
         if (kept.size() == 0) copy.cosObject.removeItem(COSName.ANNOTS) else copy.cosObject.setItem(COSName.ANNOTS, kept)
-        folix.tools.Burn.into(document, copy, fields)
+        if (fields.isNotEmpty()) folix.tools.Burn.into(document, copy, fields)
         return copy
     }
 

@@ -117,6 +117,25 @@ object Samples {
         document.save(target)
     }
 
+    /** Pages with what trial versions leave on them: slanted words many times, and a line with a link at the bottom. */
+    fun trial(target: File) {
+        val plain = File(target.path + ".plain")
+        long(plain, 6, 60)
+        PDDocument.load(plain).use { document ->
+            document.pages.forEach { page ->
+                PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { content ->
+                    fun words(text: String, x: Float, y: Float, size: Float, turn: Double) { content.beginText(); content.setFont(PDType1Font.HELVETICA_BOLD, size); content.setTextMatrix(org.apache.pdfbox.util.Matrix.getRotateInstance(Math.toRadians(turn), x, y)); content.showText(text); content.endText() }
+                    content.setNonStrokingColor(225, 150, 150)
+                    for (x in 0..1) for (y in 0..3) words("Made with PaperMill Trial", 60f + x * 250, 90f + y * 195, 20f, 35.0)
+                    content.setNonStrokingColor(90, 90, 90)
+                    words("Get the full version at www.example.com", 170f, 22f, 10f, 0.0)
+                }
+            }
+            document.save(target)
+        }
+        plain.delete()
+    }
+
     fun letter(target: File) = PDDocument().use { document ->
         val page = PDPage(PDRectangle.A4)
         document.addPage(page)

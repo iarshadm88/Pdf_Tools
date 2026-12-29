@@ -69,7 +69,8 @@ fun ToolView(desk: Desk, tool: ToolTab) = BoxWithConstraints { val low = maxHeig
 @Composable
 private fun Tool(desk: Desk, tool: ToolTab, low: Boolean) = Row(Modifier.fillMaxSize()) {
     val colours = LocalColours.current
-    if (tool.items.isEmpty()) {
+    if (tool.tool == Tool.WEB) WebPage(desk, tool, Modifier.weight(1f))
+    else if (tool.items.isEmpty()) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp).border(2.dp, colours.line, RoundedCornerShape(12.dp)), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             Sign(signOf(tool.tool), 40.dp, colours.muted)
             Words(when (tool.tool.takes) { Takes.PDFS -> if (tool.tool.many) "Drop PDFs here" else "Drop a PDF here"; Takes.PICTURES -> "Drop pictures here"; Takes.BOTH -> "Drop PDFs and pictures here" }, size = 18, weight = FontWeight.SemiBold)
@@ -180,7 +181,7 @@ private fun PageStrip(desk: Desk, tool: ToolTab) = Column(Modifier.width(172.dp)
         LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             itemsIndexed(source.sizes) { i, _ ->
                 val on = tool.page == i
-                val inUse = when (tool.tool) { Tool.CROP -> tool.crop?.chosen()?.contains(i) == true; Tool.SIGN -> tool.chosen(item.pages)?.contains(i) == true; else -> tool.form?.places?.any { it.page == i } == true }
+                val inUse = when (tool.tool) { Tool.EDIT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS -> true; Tool.REDACT -> true; Tool.CROP -> tool.crop?.chosen()?.contains(i) == true; Tool.SIGN -> tool.chosen(item.pages)?.contains(i) == true; else -> tool.form?.places?.any { it.page == i } == true }
                 Column(Modifier.pressable(radius = 6.dp) { tool.page = i }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SheetPicture(source, i, 104.dp, Modifier.border(if (on) 2.dp else 1.dp, if (on) colours.accentLine else colours.line).graphicsLayer { alpha = if (inUse) 1f else 0.55f })
                     Words("${i + 1}", Modifier.padding(top = 3.dp), if (on) colours.ink else colours.muted, if (on) FontWeight.SemiBold else FontWeight.Normal)
@@ -221,6 +222,7 @@ private fun Middle(desk: Desk, tool: ToolTab) {
     when {
         tool.tool == Tool.MERGE -> MergePages(tool)
         tool.tool == Tool.SPLIT -> SplitPages(desk, tool, item)
+        tool.tool == Tool.REPAIR && item.source == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Quiet("${item.name} does not open. That is what this tool is for.") }
         item.source == null -> Compared(item, tool)
         tool.tool == Tool.COMPRESS -> Compared(item, tool)
         else -> key(item) { OnePage(desk, tool, item) }
@@ -359,8 +361,8 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
     // What the tool makes of this page, not a drawing of what it should look like.
     var trial by remember { mutableStateOf<Pair<Source, Int>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    if (tool.tool == Tool.WATERMARK || tool.tool == Tool.EDGES) {
-        LaunchedEffect(page, tool.water, tool.edges, tool.which, tool.some, tool.first, tool.clean) {
+    if (tool.tool == Tool.WATERMARK || tool.tool == Tool.EDGES || tool.tool == Tool.INVERT || tool.tool == Tool.FLATTEN || tool.tool == Tool.UNMARK && tool.marks.isNotEmpty()) {
+        LaunchedEffect(page, tool.water, tool.edges, tool.which, tool.some, tool.first, tool.clean, tool.flat, tool.marks) {
             if (trial != null) delay(120)
             try {
                 val next = desk.tools.trial(tool, item, page)
@@ -372,7 +374,26 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
         }
         DisposableEffect(Unit) { onDispose { trial?.first?.let { it.release(); it.file.delete() } } }
     }
+    if (tool.tool == Tool.STUDIO) {
+        LaunchedEffect(tool.studio, tool.shownSheet) {
+            if (trial != null) delay(150)
+            try {
+                val count = withContext(Dispatchers.IO) { folix.tools.studio.StudioWriter.plan(item.input, tool.studio).size }
+                tool.sheets = count
+                val next = desk.tools.sheet(tool, item, tool.shownSheet.coerceIn(0, count - 1))
+                val old = trial
+                trial = next to 0
+                problem = null
+                if (old != null) { delay(400); withContext(Dispatchers.IO) { old.first.release(); old.first.file.delete() } }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { problem = e.message }
+        }
+        DisposableEffect(Unit) { onDispose { trial?.first?.let { it.release(); it.file.delete() } } }
+    }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+        if (tool.tool == Tool.STUDIO) {
+            trial?.first?.let { sheet -> val size = sheet.sizes[0]; SheetPicture(sheet, 0, minOf(maxWidth.value, maxHeight.value * size.width / size.height).dp, Modifier.shadow(4.dp)) }
+            return@BoxWithConstraints
+        }
         val shown = trial?.takeIf { it.second == page }?.first
         val source = shown ?: plain
         val at = if (shown != null) 0 else page
@@ -382,11 +403,19 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
             Tool.CROP -> CropPage(tool, plain, page, whole.dp)
             Tool.SIGN -> SignPage(tool, plain, page, whole.dp)
             Tool.FORM -> FormPage(desk, tool, page, maxWidth, maxHeight)
+            Tool.EDIT -> EditPage(desk, tool, item, page, maxWidth, maxHeight)
+            Tool.REDACT -> RedactPage(desk, tool, plain, page, maxWidth, maxHeight)
+            Tool.UNMARK -> UnmarkPage(desk, tool, item, page, shown, maxWidth, maxHeight)
+            Tool.TEXT -> TextPage(tool, item, page)
             else -> SheetPicture(source, at, whole.dp, Modifier.shadow(4.dp))
         }
     }
     problem?.let { Words(it, Modifier.padding(top = 8.dp), LocalColours.current.danger, lines = 2) }
-    if (item.pages > 1) Box(Modifier.padding(top = 10.dp)) { Pager(tool, item.pages) }
+    if (tool.tool == Tool.STUDIO) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        IconPress(LightboxIcons.Previous, "Sheet before", width = 28.dp, height = 28.dp, sign = 14.dp, enabled = tool.shownSheet > 0) { tool.shownSheet-- }
+        Words("Side ${tool.shownSheet + 1} of ${tool.sheets}", weight = FontWeight.SemiBold)
+        IconPress(LightboxIcons.Next, "Next sheet", width = 28.dp, height = 28.dp, sign = 14.dp, enabled = tool.shownSheet < tool.sheets - 1) { tool.shownSheet++ }
+    } else if (item.pages > 1) Box(Modifier.padding(top = 10.dp)) { Pager(tool, item.pages) }
 }
 
 // endregion
@@ -404,6 +433,12 @@ private fun Start(desk: Desk, tool: ToolTab, low: Boolean) = Column(verticalArra
         Press("Stop", modifier = Modifier.fillMaxWidth(), height = 44.dp) { tool.job?.cancel() }
         return@Column
     }
+    if (tool.tool == Tool.WEB) {
+        SaveIn(desk, tool, null)
+        tool.missing?.takeIf { it.isNotEmpty() }?.let { Words(it, color = colours.danger, lines = 2) }
+        Press(tool.tool.action, Kind.MAIN, tool.missing == null, height = 44.dp, modifier = Modifier.fillMaxWidth()) { desk.tools.run(tool) }
+        return@Column
+    }
     if (item == null) return@Column
     if (!low) SaveIn(desk, tool, item)
     if (tool.items.any { it.source?.document?.isSigned == true }) Words("A signed PDF keeps its digital signature only as it is. It will not be valid in the copy.", color = colours.muted, lines = 3)
@@ -412,18 +447,21 @@ private fun Start(desk: Desk, tool: ToolTab, low: Boolean) = Column(verticalArra
     else Words(when { tool.tool == Tool.MERGE -> "Your files stay as they are."; tool.items.size == 1 -> "A new copy is made. Your file stays as it is."; else -> "New copies are made. Your ${tool.items.size} files stay as they are." }, color = colours.muted, lines = 2)
     val what = if (tool.tool.isPictures) "picture" else "file"
     val action = when {
-        tool.tool == Tool.FORM || tool.tool == Tool.SIGN || tool.tool == Tool.CROP -> tool.tool.action
+        tool.tool == Tool.FORM || tool.tool == Tool.SIGN || tool.tool == Tool.CROP || tool.tool in setOf(Tool.EDIT, Tool.REDACT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS) -> tool.tool.action
         tool.tool == Tool.EDGES && tool.clean -> if (tool.items.size == 1) "Take it out" else "Take it out of ${tool.items.size} files"
-        tool.items.size == 1 -> if (tool.tool == Tool.EDGES) "Add it" else "${tool.tool.action} it"
+        tool.items.size == 1 -> if (tool.tool == Tool.EDGES) "Add it" else if (tool.tool == Tool.TEXT) "Extract the text" else "${tool.tool.action} it"
         else -> "${tool.tool.action} ${tool.items.size} ${what}s"
     }
     Press(action, Kind.MAIN, missing == null && desk.busy == null, height = 44.dp, modifier = Modifier.fillMaxWidth()) { desk.tools.run(tool) }
 }
 
 @Composable
-private fun SaveIn(desk: Desk, tool: ToolTab, item: Item) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun SaveIn(desk: Desk, tool: ToolTab, item: Item?) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     val colours = LocalColours.current
-    if ((tool.items.size == 1 || tool.tool == Tool.MERGE) && tool.tool != Tool.SPLIT) {
+    if (item == null) {
+        Words("Name", weight = FontWeight.SemiBold)
+        Field(tool.name.orEmpty(), { tool.name = it }, "The title of the page", Modifier.fillMaxWidth())
+    } else if ((tool.items.size == 1 || tool.tool == Tool.MERGE) && tool.tool != Tool.SPLIT && tool.tool != Tool.IMAGES) {
         Words("Name", weight = FontWeight.SemiBold)
         Field(tool.name ?: desk.tools.nameFor(tool, if (tool.tool == Tool.MERGE) tool.items.first() else item), { tool.name = it }, "Name of the new file", Modifier.fillMaxWidth())
     }
@@ -485,5 +523,7 @@ private fun ColumnScope.Results(desk: Desk, tool: ToolTab, outcome: Outcome) {
 fun signOf(tool: Tool) = when (tool) {
     Tool.MERGE -> LightboxIcons.Merge; Tool.SPLIT -> LightboxIcons.Split; Tool.CROP -> LightboxIcons.Crop; Tool.COMPRESS, Tool.PICTURE_COMPRESS -> LightboxIcons.Compress; Tool.SIGN -> LightboxIcons.Sign; Tool.FORM -> LightboxIcons.Form
     Tool.EDGES -> LightboxIcons.PageNumbers; Tool.LOCK -> LightboxIcons.Lock; Tool.UNLOCK -> LightboxIcons.Unlock; Tool.WATERMARK -> LightboxIcons.Watermark; Tool.PICTURE_RESIZE -> LightboxIcons.Resize
-    Tool.PICTURE_CONVERT -> LightboxIcons.Swap; Tool.PICTURE_DETAILS -> LightboxIcons.Hide
+    Tool.PICTURE_CONVERT -> LightboxIcons.Swap; Tool.PICTURE_DETAILS, Tool.CLEAN -> LightboxIcons.Hide
+    Tool.EDIT -> LightboxIcons.EditText; Tool.REDACT -> LightboxIcons.Redact; Tool.UNMARK -> LightboxIcons.Eraser; Tool.OCR -> LightboxIcons.Ocr; Tool.TEXT -> LightboxIcons.Text; Tool.IMAGES -> LightboxIcons.Image; Tool.WEB -> LightboxIcons.Web
+    Tool.STUDIO -> LightboxIcons.Print; Tool.REPAIR -> LightboxIcons.Repair; Tool.FLATTEN -> LightboxIcons.Flatten; Tool.INVERT -> LightboxIcons.Invert; Tool.DETAILS -> LightboxIcons.Info
 }

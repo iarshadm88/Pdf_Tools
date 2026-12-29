@@ -33,6 +33,7 @@ private interface PdfiumLibrary : Library {
     fun FPDFBitmap_CreateEx(width: Int, height: Int, format: Int, pixels: Pointer, stride: Int): Pointer?
     fun FPDFBitmap_Destroy(bitmap: Pointer)
     fun FPDF_RenderPageBitmap(bitmap: Pointer, page: Pointer, x: Int, y: Int, width: Int, height: Int, turn: Int, flags: Int)
+    fun FPDF_SaveAsCopy(document: Pointer, target: SaveTarget, flags: Int): Int
     fun FPDF_GetFormType(document: Pointer): Int
     fun FPDFDOC_InitFormFillEnvironment(document: Pointer, info: Pointer): Pointer?
     fun FPDFDOC_ExitFormFillEnvironment(form: Pointer)
@@ -67,6 +68,13 @@ private interface PdfiumLibrary : Library {
     fun FPDFBookmark_GetTitle(bookmark: Pointer, buffer: Pointer?, size: NativeLong): NativeLong
     fun FPDFBookmark_GetDest(document: Pointer, bookmark: Pointer): Pointer?
     fun FPDFBookmark_GetAction(bookmark: Pointer): Pointer?
+}
+
+/** Where PDFium writes a copy to. */
+@com.sun.jna.Structure.FieldOrder("version", "write")
+internal class SaveTarget(@JvmField var write: Block) : com.sun.jna.Structure() {
+    @JvmField var version = 1
+    fun interface Block : com.sun.jna.Callback { fun invoke(self: Pointer?, data: Pointer, size: NativeLong): Int }
 }
 
 class WrongPasswordException : IOException("The PDF needs a password")
@@ -319,6 +327,14 @@ object Pdfium {
             }
             walk(library.FPDFBookmark_GetFirstChild(pointer, null), 0)
             found
+        }
+
+        /** What PDFium has understood of the file, written anew. */
+        fun copyTo(target: File) = synchronized(lock) {
+            target.outputStream().buffered().use { out ->
+                val done = library.FPDF_SaveAsCopy(pointer, SaveTarget { _, data, size -> try { out.write(data.getByteArray(0, size.toInt())); 1 } catch (e: IOException) { 0 } }, 2)
+                if (done == 0) throw IOException("The copy could not be written")
+            }
         }
 
         override fun close() = synchronized(lock) {
