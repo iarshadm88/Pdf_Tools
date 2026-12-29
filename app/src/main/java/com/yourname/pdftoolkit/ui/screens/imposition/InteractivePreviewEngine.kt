@@ -25,12 +25,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yourname.pdftoolkit.domain.imposition.ImpositionPdfExporter
 import com.yourname.pdftoolkit.domain.imposition.SheetLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -306,27 +306,12 @@ fun InteractivePreviewEngine(
                     } else {
                         val bitmap = pageBitmapCache[placement.sourcePageIndex]
                         if (bitmap != null && !bitmap.isRecycled) {
-                            val imageBitmap = bitmap.asImageBitmap()
-                            val destOffset = androidx.compose.ui.unit.IntOffset(pageX.toInt(), pageY.toInt())
-                            val destSize = androidx.compose.ui.unit.IntSize(pageW.toInt(), pageH.toInt())
-
-                            if (placement.rotationDegrees != 0f) {
-                                rotate(
-                                    placement.rotationDegrees,
-                                    pivot = Offset(pageX + pageW / 2f, pageY + pageH / 2f)
-                                ) {
-                                    drawImage(
-                                        image = imageBitmap,
-                                        dstOffset = destOffset,
-                                        dstSize = destSize
-                                    )
-                                }
-                            } else {
-                                drawImage(
-                                    image = imageBitmap,
-                                    dstOffset = destOffset,
-                                    dstSize = destSize
-                                )
+                            // The same drawing as in the PDF that is made.
+                            drawContext.canvas.nativeCanvas.run {
+                                save()
+                                translate(sheetLeft, sheetTop)
+                                ImpositionPdfExporter.drawPage(this, bitmap, placement, scaleToFit)
+                                restore()
                             }
                         } else {
                             // Page representation box

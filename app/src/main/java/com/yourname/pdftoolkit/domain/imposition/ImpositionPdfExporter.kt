@@ -79,37 +79,7 @@ object ImpositionPdfExporter {
                             pageBitmap.eraseColor(android.graphics.Color.WHITE)
                             sourcePage.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
-                            canvas.save()
-
-                            // Position and scale on sheet canvas
-                            val destLeft = placement.xPt * dpiScale
-                            val destTop = placement.yPt * dpiScale
-                            val destWidth = placement.widthPt * dpiScale
-                            val destHeight = placement.heightPt * dpiScale
-
-                            // Apply center rotation if needed
-                            if (placement.rotationDegrees != 0f) {
-                                val centerX = destLeft + destWidth / 2f
-                                val centerY = destTop + destHeight / 2f
-                                canvas.rotate(placement.rotationDegrees, centerX, centerY)
-                            }
-
-                            val destRect = RectF(destLeft, destTop, destLeft + destWidth, destTop + destHeight)
-
-                            // Handle crop box if specified
-                            val srcRect = if (placement.cropBox != null) {
-                                val crop = placement.cropBox
-                                val l = (pageBitmap.width * crop.leftPct).toInt()
-                                val t = (pageBitmap.height * crop.topPct).toInt()
-                                val r = (pageBitmap.width * (1f - crop.rightPct)).toInt()
-                                val b = (pageBitmap.height * (1f - crop.bottomPct)).toInt()
-                                Rect(l, t, r, b)
-                            } else {
-                                Rect(0, 0, pageBitmap.width, pageBitmap.height)
-                            }
-
-                            canvas.drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                            canvas.restore()
+                            drawPage(canvas, pageBitmap, placement, dpiScale)
                         } finally {
                             if (pageBitmap != null && !pageBitmap.isRecycled) {
                                 pageBitmap.recycle()
@@ -148,6 +118,43 @@ object ImpositionPdfExporter {
         }
 
         outputFile
+    }
+
+    /**
+     * Draws the picture of one page where [placement] has it. The preview draws with this too,
+     * so that it shows what is printed.
+     */
+    internal fun drawPage(canvas: Canvas, pageBitmap: Bitmap, placement: PagePlacement, dpiScale: Float) {
+        val crop = placement.cropBox ?: NormalizedCropBox()
+        val part = Rect(
+            (pageBitmap.width * crop.leftPct).toInt(),
+            (pageBitmap.height * crop.topPct).toInt(),
+            (pageBitmap.width * (1f - crop.rightPct)).toInt(),
+            (pageBitmap.height * (1f - crop.bottomPct)).toInt()
+        )
+        if (part.width() <= 0 || part.height() <= 0) return
+
+        // The placement is the room the page takes once it is turned. On its side, its width is the height of that room.
+        val sideways = placement.rotationDegrees % 180f != 0f
+        var width = (if (sideways) placement.heightPt else placement.widthPt) * dpiScale
+        var height = (if (sideways) placement.widthPt else placement.heightPt) * dpiScale
+        // The room has the shape of the first page. Pages of another shape are fitted into it, unless stretching was asked for.
+        if (placement.scaleX == placement.scaleY) {
+            val scale = minOf(width / part.width(), height / part.height())
+            width = part.width() * scale
+            height = part.height() * scale
+        }
+
+        val centerX = (placement.xPt + placement.widthPt / 2f) * dpiScale
+        val centerY = (placement.yPt + placement.heightPt / 2f) * dpiScale
+        canvas.save()
+        canvas.rotate(placement.rotationDegrees, centerX, centerY)
+        canvas.drawBitmap(
+            pageBitmap, part,
+            RectF(centerX - width / 2f, centerY - height / 2f, centerX + width / 2f, centerY + height / 2f),
+            Paint(Paint.FILTER_BITMAP_FLAG)
+        )
+        canvas.restore()
     }
 
     private fun drawPageNumber(canvas: Canvas, placement: PagePlacement, dpiScale: Float) {
