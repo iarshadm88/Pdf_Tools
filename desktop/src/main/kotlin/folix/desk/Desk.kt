@@ -92,6 +92,33 @@ class Desk(val store: Store) {
     val front: Any? get() = toolTab ?: tab ?: NewTab.takeIf { onNewTab && newTab != null }
     fun front(it: Any?) = when (it) { is Tab -> show(it); is ToolTab -> showTool(it); NewTab -> openNewTab(); else -> show(null) }
     object NewTab
+
+    /** The list of all tabs is shown. */
+    var tabsOpen by mutableStateOf(false)
+    /** Where the last thing in the tab strip ends, in dots. After it the bar is empty, to hold the window by. */
+    internal var stripEnd = 0f
+
+    /** Goes to a tab by its place in the row, from 0. */
+    fun frontAt(at: Int) { row.getOrNull(at)?.let(::front) }
+
+    /** A PDF that was closed. Never its password, which is asked for again. */
+    class Closed(val file: File, val page: Int, val seat: Long)
+
+    private val closed = mutableStateListOf<Closed>()
+    val lastClosed: Closed? get() = closed.lastOrNull()
+
+    /** Puts the PDF that was closed last back into its place, at its page. */
+    fun reopen(): Job? = closed.removeLastOrNull()?.let { open(it.file, it.page, it.seat) }
+
+    /** Closes [these], one after the other, until the person wants to stay with one of them. [stay] is in front afterwards. */
+    fun close(these: List<Any>, stay: Any): Job = scope.launch {
+        if (front in these) front(stay)
+        for (one in these) {
+            val gone = when (one) { is Tab -> one !in tabs || closeNow(one); is ToolTab -> one !in tools.open || tools.close(one); else -> { closeNewTab(); true } }
+            if (!gone) return@launch
+        }
+        if (stay in row && front !== stay) front(stay)
+    }
     val tools = Toolbox(this)
     var ask by mutableStateOf<Ask?>(null)
     var message by mutableStateOf<String?>(null)
@@ -216,7 +243,7 @@ class Desk(val store: Store) {
 
     fun addFolder() = scope.launch { chooser.folder("Add a folder")?.let { folder -> store.change { it.copy(folders = (it.folders + folder.absolutePath).distinct()) } } }
 
-    fun open(file: File, at: Int? = null): Job = work("Opening") {
+    fun open(file: File, at: Int? = null, seat: Long? = null): Job = work("Opening") {
         when (file.extension.lowercase()) {
             "docx" -> { convertWord(file); return@work }
             "pdf" -> Unit
@@ -233,7 +260,8 @@ class Desk(val store: Store) {
         val recent = store.recent(path)
         val made = Tab(source, Content(List(source.sizes.size) { PageRef(source, it) }), path.name)
         made.go(at ?: recent?.page ?: 0, jump = false)
-        made.seat = seat()
+        made.seat = seat ?: seat()
+        closed.removeAll { it.file == path }
         tabs += made
         show(made)
         store.remember(path) { it.copy(opened = System.currentTimeMillis(), pages = source.sizes.size, size = path.length(), locked = source.password != null, left = false) }
@@ -412,6 +440,10 @@ class Desk(val store: Store) {
             }
         }
         remember(tab)
+        tab.file?.takeIf { tab.source != null }?.let { file ->
+            closed += Closed(file.absoluteFile, tab.page, tab.seat)
+            if (closed.size > 30) closed.removeAt(0)
+        }
         tabs.remove(tab)
         if (beside === tab) beside = null
         if (this.tab === tab) front(row.firstOrNull { seatOf(it) > tab.seat } ?: row.lastOrNull())

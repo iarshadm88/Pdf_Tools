@@ -564,6 +564,92 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             desk.store.change { it.copy(folders = it.folders - folder.path, recents = it.recents.filter { recent -> !recent.path.startsWith(folder.path) }) }
             folder.deleteRecursively()
         }
+        step("Forty tabs, and a title bar to hold") {
+            while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            val folder = File(files, "Crowd").apply { mkdirs() }
+            val all = (1..40).map { n -> lease.copyTo(File(folder, "Bill ${n + 100} of the year.pdf"), true) }
+            all.forEach { desk.open(it).join() }
+            delay(700)
+            val d = desk.density
+            val y = 22 * d
+            fun name() = desk.tab?.name.orEmpty().removePrefix("Bill ").take(3)
+            suspend fun at(x: Float) = click(x to y)
+            suspend fun leftmost(): String { at((52 + 26 + 40) * d); delay(400); return name() }
+            suspend fun slideTo(x: Float) { move(x, y); delay(80); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(5500); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(200) }
+            photo("tabs-40", 300)
+            val free = window.contentPane.width * d - desk.stripEnd
+            require(free >= 79 * d) { "Only $free dots are left to hold the window by" }
+            require(name() == "140")
+            // The arrows: held to the start, then two clicks, then held to the end.
+            slideTo(65 * d)
+            require(leftmost() == "101") { "First after sliding left: ${name()}" }
+            repeat(2) { at(desk.stripEnd - 77 * d); delay(700) }
+            val later = leftmost()
+            require(later.toInt() in 103..106) { "After two clicks: $later" }
+            slideTo(desk.stripEnd - 77 * d)
+            at(desk.stripEnd - (90 + 60) * d)
+            require(name() == "140") { "Last after sliding right: ${name()}" }
+            // Places by number.
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_3)
+            require(name() == "103")
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_9)
+            require(name() == "140")
+            // The list.
+            at(desk.stripEnd - 16 * d)
+            require(desk.tabsOpen)
+            photo("tabs-list", 500)
+            type("117")
+            photo("tabs-list-found", 300)
+            press(KeyEvent.VK_ENTER)
+            require(!desk.tabsOpen && name() == "117") { "Found: ${name()}" }
+            delay(600)
+            // Closing and opening again, at its page and in its place.
+            desk.tab!!.go(6); delay(300)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_W)
+            until("one less") { desk.tabs.size == 39 }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_T)
+            until("it is back") { desk.tabs.size == 40 && name() == "117" }
+            require(desk.row.indexOf(desk.tab!!) == 16 && desk.tab!!.page == 6) { "At ${desk.row.indexOf(desk.tab!!)}, page ${desk.tab!!.page}" }
+            // The menu of the right button on the first tab: close the others, then one of them back.
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_1); delay(600)
+            click((52 + 26 + 60) * d to y, InputEvent.BUTTON3_DOWN_MASK)
+            photo("tabs-menu", 400)
+            // Its items are 32 high, the card has an edge of 6 and hangs 4 below the tab.
+            click((52 + 26 + 60) * d to (40 + 4 + 6 + 32 + 16) * d)
+            until("only one is left") { desk.tabs.size == 1 }
+            require(name() == "101" && desk.lastClosed?.file?.name?.contains("140") == true)
+            click((52 + 60) * d to y, InputEvent.BUTTON3_DOWN_MASK)
+            photo("tabs-reopen", 400)
+            click((52 + 60) * d to (40 + 4 + 6 + 3 * 32 + 11 + 16) * d)
+            until("the last one is back") { desk.tabs.size == 2 && name() == "140" }
+            // What was not saved is asked about, and staying keeps it and all after it.
+            repeat(2) { desk.reopen()?.join() }
+            desk.front(desk.row[1]); desk.turn(desk.tab!!, setOf(desk.tab!!.content.pages[0].id), 1)
+            val before = desk.row
+            desk.close(before.drop(1), before[0])
+            until("the question") { desk.ask is Ask.Choice }
+            (desk.ask as Ask.Choice).answer.complete(null)
+            delay(400)
+            require(desk.row == before) { "Closed although the person wanted to stay" }
+            desk.close(before.drop(1), before[0])
+            until("the question") { desk.ask is Ask.Choice }
+            (desk.ask as Ask.Choice).answer.complete(1 to false)
+            until("only the first") { desk.row.size == 1 }
+            // By hand: the empty part of the bar moves the window. Only with our own title bar.
+            if (desk.tabsInTitle) {
+                val from = window.location
+                robot.mouseMove(window.x + 500, window.y + 20); delay(200)
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(100)
+                for (i in 1..10) { robot.mouseMove(window.x.coerceAtMost(from.x) + 500 + i * 4, from.y + 20 + i * 3); delay(30) }
+                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(400)
+                say(true, "Held by the bar, the window went from ${from.x}, ${from.y} to ${window.x}, ${window.y}")
+                window.location = from
+            }
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            desk.store.change { it.copy(recents = it.recents.filter { recent -> !recent.path.startsWith(folder.path) }) }
+            folder.deleteRecursively()
+        }
         step("Opening pictures and a web page") {
             desk.open(listOf(hills))
             ready()

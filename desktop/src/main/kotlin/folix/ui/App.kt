@@ -150,6 +150,11 @@ private fun RightMenu(desk: Desk, speaker: Speaker, menu: PageMenu, onClose: () 
     item("Print", "Ctrl P") { desk.ask = Ask.Print(tab) }
 }
 
+private val PLACES = listOf(
+    Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight,
+    Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5, Key.NumPad6, Key.NumPad7, Key.NumPad8
+)
+
 /** The keyboard, wherever it is in the window. True if the key was used. */
 fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, typing: () -> Boolean): Boolean {
     if (event.type != KeyEventType.KeyDown || desk.ask != null || desk.menus > 0) return false
@@ -158,13 +163,17 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
     if (event.isCtrlPressed && !event.isAltPressed) {
         when (key) {
             Key.O -> desk.pickAndOpen()
-            Key.T, Key.N -> desk.openNewTab()
+            Key.T -> if (event.isShiftPressed) desk.reopen() else desk.openNewTab()
+            Key.N -> desk.openNewTab()
+            in PLACES -> desk.frontAt(PLACES.indexOf(key) % 8)
+            Key.Nine, Key.NumPad9 -> desk.frontAt(desk.row.lastIndex)
             Key.W, Key.F4 -> desk.toolTab?.let(desk::close) ?: tab?.let(desk::close) ?: if (desk.front != null) desk.closeNewTab() else return false
             Key.Tab -> {
                 val all: List<Any?> = listOf(null) + desk.row
                 desk.front(all[(all.indexOf(desk.front) + (if (event.isShiftPressed) -1 else 1) + all.size) % all.size])
             }
             Key.S -> if (desk.toolTab != null) desk.toolTab?.let { if (it.outcome == null) desk.tools.run(it) } else if (tab == null || desk.busy != null) return false else if (event.isShiftPressed) desk.saveAs(tab) else desk.save(tab)
+            Key.A -> if (event.isShiftPressed && desk.row.size > 1) desk.tabsOpen = true else return if (tab == null || typing()) false else control(desk, tab, event)
             Key.P -> tab?.let { desk.ask = Ask.Print(it) } ?: return false
             Key.Z, Key.Y -> if (desk.toolTab?.tool == Tool.EDIT && desk.toolTab?.typing == null) undoEdit(desk, desk.toolTab!!, key == Key.Y || event.isShiftPressed) else return if (tab == null || typing()) false else control(desk, tab, event)
             else -> return if (tab == null || typing() && key != Key.F) false else control(desk, tab, event)

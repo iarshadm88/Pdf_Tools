@@ -55,7 +55,7 @@ jobs:
           if ($LASTEXITCODE) { Select-String -Path build.txt -Pattern '^e: |FAILED|went wrong|^> ' | Select-Object -First 30 | ForEach-Object { "::error title=Build::$($_.Line)" }; exit 1 }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item (Get-ChildItem build/compose/binaries/main/msi/*.msi) out/
-          Compress-Archive -Path build/compose/binaries/main/app/Folix -DestinationPath out/Folix-0.5.1-portable.zip -CompressionLevel Optimal
+          Compress-Archive -Path build/compose/binaries/main/app/Folix -DestinationPath out/Folix-0.5.2-portable.zip -CompressionLevel Optimal
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object out/sizes.txt
 
       - name: Install for one person, without asking for an administrator
@@ -121,12 +121,12 @@ jobs:
       - name: A newer version replaces it, and it can be removed
         if: always() && env.EXE
         run: |
-          ./gradlew.bat packageMsi '-PFOLIX_VERSION=0.5.2' --console=plain -q
-          $next = (Get-ChildItem build/compose/binaries/main/msi/*0.5.2*.msi).FullName
+          ./gradlew.bat packageMsi '-PFOLIX_VERSION=0.5.3' --console=plain -q
+          $next = (Get-ChildItem build/compose/binaries/main/msi/*0.5.3*.msi).FullName
           Start-Process msiexec -ArgumentList "/i `"$next`" /qn" -Wait
           $found = @(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Folix')
-          $good = $found.Count -eq 1 -and $found[0].DisplayVersion -eq '0.5.2' -and (Test-Path $env:EXE)
-          "::notice title=Update::$(if ($good) { 'OK    0.5.2 took the place of 0.5.1' } else { "WRONG $($found | ForEach-Object DisplayVersion)" })"
+          $good = $found.Count -eq 1 -and $found[0].DisplayVersion -eq '0.5.3' -and (Test-Path $env:EXE)
+          "::notice title=Update::$(if ($good) { 'OK    0.5.3 took the place of 0.5.2' } else { "WRONG $($found | ForEach-Object DisplayVersion)" })"
           Start-Process msiexec -ArgumentList "/x `"$next`" /qn" -Wait
           "::notice title=Remove::$(if (Test-Path $env:EXE) { 'WRONG it is still there' } else { 'OK    nothing is left of the program' })"
           if (-not $good) { exit 1 }
@@ -156,12 +156,12 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          path: desktop/out/Folix-0.5.1.msi
+          path: desktop/out/Folix-0.5.2.msi
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: desktop/out/Folix-0.5.1-portable.zip
+          path: desktop/out/Folix-0.5.2-portable.zip
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v4
