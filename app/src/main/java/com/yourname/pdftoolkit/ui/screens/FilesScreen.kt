@@ -74,15 +74,18 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
     var clearing by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(FileSort.load(context)) }
 
+    var change by remember { mutableStateOf<FileChange?>(null) }
+    var changed by remember { mutableIntStateOf(0) }
+
     suspend fun load() {
         lists.recent = recentDocuments(context)
         lists.history = HistoryManager.getHistory(context).filter { it.operationType != OperationType.VIEW_DOC }
     }
-    LaunchedEffect(visits) {
+    LaunchedEffect(visits, changed) {
         load()
         allowed = DevicePdfs.hasAccess(context)
     }
-    LaunchedEffect(visits, allowed, tab == FilesTab.PHONE) {
+    LaunchedEffect(visits, changed, allowed, tab == FilesTab.PHONE) {
         if (!allowed || tab != FilesTab.PHONE) return@LaunchedEffect
         // The first of the two lists can lack files. It is only for when there is nothing to show yet.
         if (lists.phone == null) DevicePdfs.list(context).collect { lists.phone = it }
@@ -97,6 +100,23 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
             android.widget.Toast.makeText(context, R.string.files_phone_no_settings, android.widget.Toast.LENGTH_LONG).show()
         }
     }
+    val askToChange = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun allowChanges() {
+        if (DevicePdfs.accessSettings(context).isEmpty()) askToChange.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) else allow()
+    }
+    /** Finds the real file behind a line first, so that the question can say where it is. */
+    fun change(uri: Uri, name: String, rename: Boolean) {
+        change = FileChange.Looking
+        scope.launch {
+            val found = FileChanges.find(context, uri, name)
+            if (change == FileChange.Looking) change = when (found) {
+                is FileChanges.Found.Here -> if (rename) FileChange.Rename(found.file) else FileChange.Delete(found.file)
+                FileChanges.Found.NeedsAccess -> FileChange.NeedsAccess
+                FileChanges.Found.Nowhere -> FileChange.Nowhere
+            }
+        }
+    }
+    fun share(uri: Uri, type: String) { scope.launch { FileOpener.shareFile(context, uri, type) } }
     val onPhone = remember(phone, query, sort) {
         sort.of(phone.orEmpty().filter { DevicePdfs.matches(it.name, query) }, { it.name }, { it.size }, { it.changed })
     }
@@ -190,8 +210,13 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                         FileRow(
                             LightboxIcons.Document, file.name.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), ""),
                             listOf(file.folder, FileManager.formatFileSize(file.size), ago(file.changed)).filter { it.isNotEmpty() }.joinToString(", "),
-                            rowShape(index, onPhone.size), onClick = { onOpen(file.uri, file.name) }, menu = null
-                        )
+                            rowShape(index, onPhone.size), onClick = { onOpen(file.uri, file.name) }
+                        ) { dismiss ->
+                            val uri = Uri.fromFile(java.io.File(file.path))
+                            MenuItem(R.string.action_share, LightboxIcons.Share) { dismiss(); share(DevicePdfs.shareable(context, file), "application/pdf") }
+                            MenuItem(R.string.action_rename, LightboxIcons.EditText) { dismiss(); change(uri, file.name, rename = true) }
+                            MenuItem(R.string.files_delete, LightboxIcons.Delete) { dismiss(); change(uri, file.name, rename = false) }
+                        }
                     }
                 }
                 return@LazyColumn
@@ -225,18 +250,27 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                         dismiss()
                         if (pinned) KeepReading.unpin(context, file) else KeepReading.pin(context, file)
                     }
-                    MenuItem(R.string.action_remove, LightboxIcons.Delete) {
+                    file.toUri()?.let { uri ->
+                        MenuItem(R.string.action_share, LightboxIcons.Share) { dismiss(); share(uri, file.mimeType) }
+                        MenuItem(R.string.action_rename, LightboxIcons.EditText) { dismiss(); change(uri, file.name, rename = true) }
+                    }
+                    MenuItem(R.string.files_take_off, LightboxIcons.Hide) {
                         dismiss()
                         scope.launch { SafUriManager.removeRecentFile(context, file.uriString); load() }
+                    }
+                    file.toUri()?.let { uri ->
+                        MenuItem(R.string.files_delete, LightboxIcons.Delete) { dismiss(); change(uri, file.name, rename = false) }
                     }
                 }
             } } else itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                 HistoryRow(entry, rowShape(index, entries.size), onOpen, onDelete = {
                     scope.launch { HistoryManager.deleteEntry(context, entry.id); load() }
-                })
+                }, onShare = ::share, onChange = ::change)
             }
         }
     }
+
+    FileChangeDialogs(change, onAllow = ::allowChanges, onDone = { changed++ }) { change = null }
 
     if (clearing) LightboxDialog(
         stringResource(if (tab == FilesTab.RECENT) R.string.files_clear_dialog_title else R.string.history_clear_dialog_title),
@@ -258,7 +292,10 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
 }
 
 @Composable
-private fun HistoryRow(entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?) -> Unit, onDelete: () -> Unit) {
+private fun HistoryRow(
+    entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?) -> Unit, onDelete: () -> Unit,
+    onShare: (Uri, String) -> Unit, onChange: (Uri, String, Boolean) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val worked = entry.status == OperationStatus.SUCCESS
@@ -293,7 +330,18 @@ private fun HistoryRow(entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?)
                 { dismiss(); onOpen(uri, null) }
             )
         }
-        MenuItem(R.string.action_remove, LightboxIcons.Delete) { dismiss(); onDelete() }
+        // Several files at once are for the apps that show them.
+        val one = outputs.singleOrNull()
+        val file = entry.outputFileName
+        if (one != null && file != null) {
+            MenuItem(R.string.action_share, LightboxIcons.Share) {
+                dismiss()
+                onShare(one, android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.substringAfterLast('.', "").lowercase()) ?: "application/pdf")
+            }
+            MenuItem(R.string.action_rename, LightboxIcons.EditText) { dismiss(); onChange(one, file, true) }
+        }
+        MenuItem(R.string.files_take_off, LightboxIcons.Hide) { dismiss(); onDelete() }
+        if (one != null && file != null) MenuItem(R.string.files_delete, LightboxIcons.Delete) { dismiss(); onChange(one, file, false) }
     }
 }
 

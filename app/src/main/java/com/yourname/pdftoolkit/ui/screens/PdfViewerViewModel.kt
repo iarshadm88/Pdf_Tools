@@ -19,6 +19,12 @@ import com.yourname.pdftoolkit.ui.viewer.placed
 import com.yourname.pdftoolkit.ui.viewer.inside
 import com.yourname.pdftoolkit.ui.viewer.box
 import com.yourname.pdftoolkit.ui.viewer.Chapter
+import com.yourname.pdftoolkit.ui.viewer.Attachment
+import com.yourname.pdftoolkit.ui.viewer.Attachments
+import com.yourname.pdftoolkit.ui.viewer.ChapterChange
+import com.yourname.pdftoolkit.ui.viewer.MarksList
+import com.yourname.pdftoolkit.ui.viewer.PageMark
+import com.yourname.pdftoolkit.ui.viewer.WebLinks
 import com.yourname.pdftoolkit.ui.viewer.Chapters
 import com.yourname.pdftoolkit.ui.viewer.distanceToLine
 import android.content.Context
@@ -91,7 +97,10 @@ data class PdfPageLink(
     val top: Float,
     val right: Float,
     val bottom: Float,
-    val targetPageIndex: Int
+    /** From 0, or -1 if it leads out of the PDF. */
+    val targetPageIndex: Int,
+    /** A website, an address to write to, or a number to call. */
+    val address: String? = null
 )
 
 // Moved from PdfViewerScreen.kt
@@ -515,7 +524,12 @@ open class PdfViewerViewModel : ViewModel() {
                     _currentPage = savedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
                     _uiState.value = PdfViewerUiState.Loaded(pageCount)
                     // After the pages: a long contents list must not hold them up.
-                    _chapters.value = Chapters.read(doc)
+                    documentMutex.withLock {
+                        if (document === doc) {
+                            _chapters.value = Chapters.read(doc)
+                            _attachments.value = Attachments.list(doc)
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -985,7 +999,6 @@ open class PdfViewerViewModel : ViewModel() {
             synchronized(thumbnails) { pictures.forEach { (now, picture) -> thumbnails.put(now, picture) } }
         }
         if (!shrinks) _uiState.value = PdfViewerUiState.Loaded(count)
-        withContext(Dispatchers.IO) { documentMutex.withLock { document?.let { _chapters.value = Chapters.read(it) } } }
     }
 
     private fun arrangeAgain(step: EditHistoryEntry.Arrange, forward: Boolean) {
@@ -1057,9 +1070,56 @@ open class PdfViewerViewModel : ViewModel() {
                     _pageShapes.value = shapesOf(new)
                 }
                 before()
+                _chapters.value = Chapters.read(new)
+                if (_attachments.value.isNotEmpty()) _attachments.value = Attachments.list(new)
                 _pageVersions.update { versions -> versions + changed.associateWith { (versions[it] ?: 0) + 1 } }
             }
         }
+    }
+
+    // endregion
+
+    // region Contents, marks and attached files
+
+    private val _attachments = MutableStateFlow<List<Attachment>>(emptyList())
+    /** The files inside the PDF. */
+    val attachments: StateFlow<List<Attachment>> = _attachments.asStateFlow()
+
+    /** Changes the PDF's own contents. This is a new version like any other: it can be undone, and is only here until it is saved. */
+    suspend fun changeChapters(context: Context, change: ChapterChange) {
+        val stored = checkNotNull(stored) { "No document" }
+        val before = _rewritten.value
+        val source = checkNotNull(currentFile())
+        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
+        linesFolder = target.parentFile?.parentFile
+        try {
+            withContext(Dispatchers.IO) {
+                PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                    doc.isAllSecurityToBeRemoved = true
+                    Chapters.change(doc, change)
+                    doc.save(target)
+                }
+            }
+        } catch (e: Throwable) {
+            target.parentFile?.deleteRecursively()
+            throw e
+        }
+        showVersion(target, _currentPage, everywhere = false)
+        undoStack.add(EditHistoryEntry.Line(_currentPage, before, target))
+        redoStack.clear()
+        syncUndoRedoFlags()
+    }
+
+    /** Highlights, lines on words and notes, in the order of the pages. */
+    internal suspend fun marks(): List<PageMark> = withContext(Dispatchers.IO) {
+        val shapes = _pageShapes.value
+        val inPdf = documentMutex.withLock { document?.let(MarksList::inPdf).orEmpty() }
+        val drawn = MarksList.drawn(_annotations.value) { page -> 1f / (shapes.getOrNull(page) ?: 0.7071f) }
+        (inPdf + drawn + MarksList.notes(_textNotes.value)).sortedWith(compareBy({ it.page }, { it.top }))
+    }
+
+    suspend fun saveAttachment(attachment: Attachment, target: File) = withContext(Dispatchers.IO) {
+        documentMutex.withLock { Attachments.copy(checkNotNull(document), attachment.index, target) }
     }
 
     // endregion
@@ -1707,6 +1767,10 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                         ?.filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>()
                         ?.mapNotNull { link ->
                             val rect = link.rectangle ?: return@mapNotNull null
+                            val box = geometry.boxFromPage(rect.lowerLeftX, rect.lowerLeftY, rect.upperRightX, rect.upperRightY)
+                            WebLinks.address((link.action as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI)?.uri)?.let {
+                                return@mapNotNull PdfPageLink(box.left, box.top, box.right, box.bottom, -1, it)
+                            }
                             val rawDest = link.destination
                                 ?: (link.action as? com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo)?.destination
                                 ?: return@mapNotNull null
@@ -1720,9 +1784,6 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
                                 ?: pageDest.page?.let { doc.pages.indexOf(it) }?.takeIf { it >= 0 }
                                 ?: return@mapNotNull null
                             if (targetIndex !in 0 until doc.numberOfPages) return@mapNotNull null
-                            val box = geometry.boxFromPage(
-                                rect.lowerLeftX, rect.lowerLeftY, rect.upperRightX, rect.upperRightY
-                            )
                             PdfPageLink(
                                 left = box.left,
                                 top = box.top,

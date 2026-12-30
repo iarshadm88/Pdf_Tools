@@ -126,6 +126,23 @@ object OpenDocumentStore {
         return if (file.isFile && file.length() > 0) describe(context, key, file) else null
     }
 
+    /** Deletes our copy, unless it is being used right now. */
+    fun forget(context: Context, document: StoredDocument) {
+        if (synchronized(leases) { (leases[document.key] ?: 0) > 0 }) return
+        File(root(context), document.key).deleteRecursively()
+    }
+
+    /** Our copy under another name. Null if it is being used right now. */
+    fun rename(context: Context, document: StoredDocument, name: String): StoredDocument? {
+        if (synchronized(leases) { (leases[document.key] ?: 0) > 0 }) return null
+        val target = File(document.file.parentFile, safeFileName(name))
+        if (!document.file.renameTo(target)) return null
+        val renamed = describe(context, document.key, target)
+        val copies = copies(context)
+        copies.edit().apply { copies.all.filterValues { it == document.uri.toString() }.keys.forEach { putString(it, renamed.uri.toString()) } }.apply()
+        return renamed
+    }
+
     private fun describe(context: Context, key: String, file: File) =
         StoredDocument(key, file, uriFor(context, file))
 
@@ -142,6 +159,10 @@ object OpenDocumentStore {
     fun newSharedFile(context: Context, fileName: String): File =
         File(File(context.cacheDir, SHARED_DIR), System.nanoTime().toString()).apply { mkdirs() }
             .let { File(it, safeFileName(fileName)) }
+
+    /** The same for a file of any kind, whose [name] is already safe. */
+    fun newAnyFile(context: Context, name: String): File =
+        File(File(context.cacheDir, SHARED_DIR), System.nanoTime().toString()).apply { mkdirs() }.let { File(it, name) }
 
     /** The same for a picture that came in. */
     fun newPictureFile(context: Context, fileName: String): File =

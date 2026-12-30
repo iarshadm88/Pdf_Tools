@@ -420,4 +420,34 @@ object SafUriManager {
         val dao = getDao(context)
         dao.updateLastAccessed(uriString, System.currentTimeMillis())
     }
+
+    /** The same file as the one that was changed: by its address, or as our copy of it. */
+    private fun RecentFileEntity.standsFor(addresses: Set<String>, name: String, size: Long) =
+        uriString in addresses || this.name == name && this.size == size
+
+    /** A file on the phone is called like [now] from here on. Its lines keep their place, and our copy gets the name too. */
+    suspend fun fileRenamed(context: Context, addresses: Set<String>, name: String, size: Long, now: java.io.File) = withContext(Dispatchers.IO) {
+        migrateIfNeeded(context)
+        val dao = getDao(context)
+        dao.getAll().filter { it.standsFor(addresses, name, size) }.forEach { line ->
+            val copy = OpenDocumentStore.find(context, Uri.parse(line.uriString))
+            val uri = when {
+                copy != null -> OpenDocumentStore.rename(context, copy, now.name)?.uri?.toString() ?: line.uriString
+                line.uriString in addresses -> OpenDocumentStore.uriFor(context, now).toString()
+                else -> line.uriString
+            }
+            if (uri != line.uriString) dao.deleteByUri(line.uriString)
+            dao.insert(line.copy(uriString = uri, name = now.name))
+            KeepReading.moved(context, line.uriString, uri)
+        }
+    }
+
+    suspend fun fileDeleted(context: Context, addresses: Set<String>, name: String, size: Long) = withContext(Dispatchers.IO) {
+        migrateIfNeeded(context)
+        getDao(context).getAll().filter { it.standsFor(addresses, name, size) }.forEach {
+            // Gone means gone: our copy does not stay either.
+            OpenDocumentStore.find(context, Uri.parse(it.uriString))?.let { copy -> OpenDocumentStore.forget(context, copy) }
+            removeRecentFile(context, it.uriString)
+        }
+    }
 }

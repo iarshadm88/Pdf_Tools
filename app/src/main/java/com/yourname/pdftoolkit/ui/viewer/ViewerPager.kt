@@ -112,6 +112,7 @@ internal fun ViewerPager(
     zoom: ViewerZoom,
     listState: LazyListState,
     onNavigateToPage: (Int) -> Unit,
+    onOpenAddress: (String) -> Unit,
     isEditMode: Boolean,
     selectedTool: AnnotationTool,
     selectedColor: Color,
@@ -231,6 +232,7 @@ internal fun ViewerPager(
                         position = { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset },
                         isScrolling = { listState.isScrollInProgress || pagerState.isScrollInProgress },
                         onNavigateToPage = onNavigateToPage,
+                        onOpenAddress = onOpenAddress,
                         version = pageVersions[index] ?: 0,
                         onPageTap = onTap,
                         onPageDoubleTap = { zoom.toggle(scope, zoom.lastTouch, scroll) }

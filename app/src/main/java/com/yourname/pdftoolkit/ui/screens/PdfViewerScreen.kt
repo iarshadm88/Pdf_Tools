@@ -79,6 +79,8 @@ private sealed interface Dialog {
     object Mode : Dialog
     object Ink : Dialog
     object Details : Dialog
+    data class Link(val address: String) : Dialog
+    data class NameChapter(val edit: ChapterEdit) : Dialog
     object ClearAll : Dialog
     object Unsaved : Dialog
     object SaveFirst : Dialog
@@ -132,6 +134,8 @@ fun PdfViewerScreen(
     val markerWidth by viewModel.markerWidth.collectAsState()
     val eraserWidth by viewModel.eraserWidth.collectAsState()
     val chapters by viewModel.chapters.collectAsState()
+    val attachments by viewModel.attachments.collectAsState()
+    var placesTab by rememberSaveable { mutableStateOf(PlacesTab.CONTENTS) }
     val pageVersions by viewModel.pageVersions.collectAsState()
     val unsaved by viewModel.hasUnsavedChanges.collectAsState()
     val selectedItem by viewModel.selectedItem.collectAsState()
@@ -397,6 +401,70 @@ fun PdfViewerScreen(
         }
     }
 
+    var filing by remember { mutableStateOf<Attachment?>(null) }
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val file = filing
+        filing = null
+        if (uri != null && file != null) scope.launch {
+            val copy = OpenDocumentStore.newAnyFile(context, file.name)
+            try {
+                viewModel.saveAttachment(file, copy)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(context.contentResolver.openOutputStream(uri)).use { out -> copy.inputStream().use { it.copyTo(out) } }
+                }
+                Toast.makeText(context, R.string.viewer_file_saved, Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed(e)
+            } finally {
+                copy.parentFile?.deleteRecursively()
+            }
+        }
+    }
+    fun attachment(file: Attachment, action: FileAction) {
+        if (action == FileAction.SAVE) {
+            filing = file
+            fileLauncher.safeLaunch(file.name, context)
+            return
+        }
+        scope.launch {
+            try {
+                val copy = OpenDocumentStore.newAnyFile(context, file.name)
+                viewModel.saveAttachment(file, copy)
+                val uri = OpenDocumentStore.uriFor(context, copy)
+                if (action == FileAction.SHARE) output.share(uri, file.name, file.type)
+                else if (!output.openWith(uri, file.type)) Toast.makeText(context, R.string.pdf_no_app_found, Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed(e)
+            }
+        }
+    }
+
+    fun changeChapters(change: ChapterChange, said: Int) = afterWarnings(changes = true, drops = false) {
+        if (busy == null) {
+            busy = R.string.viewer_preparing
+            busyProgress = null
+            scope.launch {
+                try {
+                    // The menu closes first: its line may be about to go.
+                    delay(200)
+                    viewModel.changeChapters(context, change)
+                    lastTurn = null
+                    lastChange = context.getString(said)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    failed(e)
+                } finally {
+                    busy = null
+                }
+            }
+        }
+    }
+
     fun editText() {
         panel = Panel.NONE
         afterWarnings(changes = true, drops = false) { viewModel.setAnnotationTool(AnnotationTool.EDIT_TEXT) }
@@ -639,6 +707,7 @@ fun PdfViewerScreen(
                 zoom = zoom,
                 listState = listState,
                 onNavigateToPage = { jumpTo(it + 1) },
+                onOpenAddress = { dialog = Dialog.Link(it) },
                 isEditMode = toolState is PdfTool.Edit,
                 selectedTool = annotationTool,
                 selectedColor = color,
@@ -735,7 +804,7 @@ fun PdfViewerScreen(
                 ) else ViewerTopBar(
                     title, page, pageCount,
                     onBack = ::back,
-                    onGoToPage = { if (chapters.isEmpty() && marked.isEmpty()) dialog = Dialog.GoToPage else panel = Panel.CHAPTERS },
+                    onGoToPage = { if (chapters.isEmpty() && marked.isEmpty()) dialog = Dialog.GoToPage else { placesTab = PlacesTab.CONTENTS; panel = Panel.CHAPTERS } },
                     onSearch = { viewModel.setTool(PdfTool.Search) },
                     menu = { dismiss ->
                         @Composable
@@ -751,7 +820,9 @@ fun PdfViewerScreen(
                                 if (isMarked) R.string.viewer_bookmark_remove else R.string.viewer_bookmark_add,
                                 if (isMarked) LightboxIcons.Bookmarked else LightboxIcons.Bookmark
                             ) { toggleBookmark(page - 1) }
-                            if (marked.isNotEmpty()) item(R.string.viewer_bookmarks, LightboxIcons.ListRows) { panel = Panel.CHAPTERS }
+                            item(R.string.viewer_places, LightboxIcons.ListRows) { placesTab = PlacesTab.CONTENTS; panel = Panel.CHAPTERS }
+                            item(R.string.viewer_marks_all, LightboxIcons.Highlighter) { placesTab = PlacesTab.MARKS; panel = Panel.CHAPTERS }
+                            if (attachments.isNotEmpty()) item(R.string.viewer_files, LightboxIcons.Folder) { placesTab = PlacesTab.FILES; panel = Panel.CHAPTERS }
                             if (!readingAloud) item(R.string.viewer_read_aloud, LightboxIcons.Speak) {
                                 viewModel.setTool(PdfTool.None)
                                 reader.start(page - 1)
@@ -918,7 +989,16 @@ fun PdfViewerScreen(
                 panel == Panel.SHARE, title, page, pageCount, if (selecting) selection else emptySet(), pageVersions,
                 viewModel::loadThumbnail, onDismiss = ::back, onShareFile = ::shareFile, onSharePages = ::sharePages
             )
-            ChaptersSheet(panel == Panel.CHAPTERS, page, pageCount, chapters, marked, ::toggleBookmark, { panel = Panel.NONE; jumpTo(it) }, ::back)
+            PlacesSheet(
+                panel == Panel.CHAPTERS, page, pageCount, chapters, marked, attachments, placesTab, { placesTab = it }, viewModel::marks, viewModel::getPageText,
+                PlacesActions(
+                    onBookmark = ::toggleBookmark, onGo = { panel = Panel.NONE; jumpTo(it) },
+                    onChapter = { edit ->
+                        if (edit.remove) changeChapters(ChapterChange.Remove(edit.index!!), R.string.viewer_chapter_removed) else dialog = Dialog.NameChapter(edit)
+                    },
+                    onFile = ::attachment
+                ), ::back
+            )
             if (panel == Panel.CROP) CropHere(
                 page - 1, viewModel, onBack = ::back, onFailed = ::failed,
                 onDone = { text ->
@@ -948,6 +1028,36 @@ fun PdfViewerScreen(
     when (val open = dialog) {
         null -> Unit
         Dialog.GoToPage -> GoToPageDialog(page, pageCount, { close(); jumpTo(it) }, close)
+        is Dialog.Link -> LightboxDialog(
+            stringResource(R.string.viewer_link_title), close,
+            stringResource(R.string.action_open), {
+                close()
+                try {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(open.address)))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    Toast.makeText(context, R.string.pdf_no_app_found, Toast.LENGTH_SHORT).show()
+                }
+            },
+            stringResource(R.string.action_cancel),
+            extraText = stringResource(R.string.action_copy), extraDanger = false, onExtra = {
+                close()
+                context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(null, open.address))
+            }
+        ) {
+            Text(open.address, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Explanation(stringResource(R.string.viewer_link_text))
+        }
+        is Dialog.NameChapter -> WriteDialog(
+            stringResource(if (open.edit.index == null) R.string.viewer_chapter_new else R.string.viewer_chapter_rename), open.edit.title,
+            stringResource(R.string.viewer_chapter_hint), stringResource(if (open.edit.index == null) R.string.action_add else R.string.action_rename), null,
+            onConfirm = { text, _ ->
+                close()
+                val index = open.edit.index
+                if (index == null) changeChapters(ChapterChange.Add(text, open.edit.page), R.string.viewer_chapter_added)
+                else if (text != open.edit.title) changeChapters(ChapterChange.Rename(index, text), R.string.viewer_chapter_renamed)
+            },
+            onDelete = null, onDismiss = close
+        )
         Dialog.Mode -> ReadingModeDialog(readingMode, { mode ->
             val at = page - 1
             readingMode = mode

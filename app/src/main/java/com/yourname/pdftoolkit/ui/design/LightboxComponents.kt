@@ -263,6 +263,7 @@ fun LightboxDialog(
     onDismissButton: () -> Unit = onDismiss,
     extraText: String? = null,
     onExtra: () -> Unit = {},
+    extraDanger: Boolean = true,
     danger: Boolean = false,
     confirmEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
@@ -287,7 +288,7 @@ fun LightboxDialog(
         },
         dismissButton = {
             Row {
-                if (extraText != null) QuietButton(extraText, onExtra, danger = true)
+                if (extraText != null) QuietButton(extraText, onExtra, danger = extraDanger)
                 if (dismissText != null) QuietButton(dismissText, onDismissButton)
             }
         }

@@ -691,6 +691,61 @@ class ScreenshotTest {
         draft.clear()
     }
 
+    /** Links, contents, marks and attached files in the viewer, and changing files in Files. */
+    @Test
+    fun places() {
+        val file = File(context.filesDir, "Riverside survey.pdf")
+        pdf()
+        PDDocument.load(file).use { document ->
+            fun attached(name: String, bytes: ByteArray) = com.tom_roush.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification().apply {
+                this.file = name; fileUnicode = name
+                embeddedFile = com.tom_roush.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile(document, bytes.inputStream()).apply { size = bytes.size }
+            }
+            document.documentCatalog.names = com.tom_roush.pdfbox.pdmodel.PDDocumentNameDictionary(document.documentCatalog).apply {
+                embeddedFiles = com.tom_roush.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode().apply {
+                    names = mapOf("a" to attached("Water levels.xlsx", ByteArray(48_000)), "b" to attached("Site photo.jpg", ByteArray(812_000)))
+                }
+            }
+            document.getPage(0).annotations = listOf(com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink().apply {
+                rectangle = PDRectangle(60f, 300f, 475f, 200f)
+                action = com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI().apply { uri = "https://www.example.com/rivers/flood-map?place=riverside" }
+            })
+            fun line(tool: com.yourname.pdftoolkit.ui.screens.AnnotationTool, page: Int, y: Float, color: Long, width: Float) = com.yourname.pdftoolkit.ui.screens.AnnotationStroke(
+                page, tool, androidx.compose.ui.graphics.Color(color), listOf(Offset(60f / 595, y), Offset(330f / 595, y)), width
+            )
+            val marked = File(context.filesDir, "marked.pdf")
+            document.save(marked)
+            runBlocking {
+                com.yourname.pdftoolkit.ui.viewer.PdfEditWriter(context).write(marked, com.yourname.pdftoolkit.ui.viewer.PdfEdits(
+                    strokes = listOf(
+                        line(com.yourname.pdftoolkit.ui.screens.AnnotationTool.HIGHLIGHTER, 0, 1 - 724f / 842, 0xFFFFEE00, 0.024f),
+                        line(com.yourname.pdftoolkit.ui.screens.AnnotationTool.UNDERLINE, 2, 1 - 678f / 842, 0xFFD32F2F, 0.002f),
+                        line(com.yourname.pdftoolkit.ui.screens.AnnotationTool.HIGHLIGHTER, 4, 1 - 644f / 842, 0xFF7CFFB2, 0.024f)
+                    ), notes = mapOf(1 to listOf(com.yourname.pdftoolkit.ui.screens.TextNote("Ask Priya for the 2024 readings", 0.7f, 0.2f)))
+                ), file)
+            }
+        }
+        val intent = Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java).setDataAndType(Uri.fromFile(file), "application/pdf")
+        ActivityScenario.launch<ViewerActivity>(intent).use { app ->
+            fun back() { app.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+            fun menu() { compose.onNodeWithContentDescription(context.getString(R.string.cd_more_options)).performClick(); compose.waitForIdle() }
+            waitFor(R.string.viewer_annotate)
+            Thread.sleep(2500)
+            app.shoot("p1-marked")
+            menu(); tap(R.string.viewer_places)
+            app.shoot("p2-contents")
+            back(); menu(); tap(R.string.viewer_marks_all)
+            Thread.sleep(1500)
+            app.shoot("p3-marks")
+            back(); menu(); tap(R.string.viewer_files)
+            app.shoot("p4-files")
+            back()
+            compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, 1), useUnmergedTree = true).onFirst().performTouchInput { click(percentOffset(0.5f, 0.52f)) }
+            waitFor(R.string.viewer_link_title)
+            app.shoot("p5-link", dialog = true)
+        }
+    }
+
     @Test
     fun light() = walk("light")
 

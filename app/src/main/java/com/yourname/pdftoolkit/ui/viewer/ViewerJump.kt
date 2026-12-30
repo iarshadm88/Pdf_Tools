@@ -201,12 +201,44 @@ internal fun BackToPage(page: Int, onBack: () -> Unit, onDismiss: () -> Unit, mo
         }
     }
 
-/** A page number to type, and the bookmarks and the PDF's own contents to tap. */
+/** The parts of the sheet that lead to places in the PDF. */
+internal enum class PlacesTab { CONTENTS, MARKS, FILES }
+
+/** What can be done from the sheet. */
+internal class PlacesActions(
+    val onBookmark: (Int) -> Unit, /** A page, from 1. */ val onGo: (Int) -> Unit, val onChapter: (ChapterEdit) -> Unit,
+    val onFile: (Attachment, FileAction) -> Unit
+)
+
+internal enum class FileAction { OPEN, SAVE, SHARE }
+
+/** A chapter to name: a new one at [page], or the one at [index]. Without a dialog if it is to go. */
+internal data class ChapterEdit(val index: Int?, val page: Int, val title: String, val remove: Boolean = false)
+
+/** A page number to type, bookmarks and contents, then what is marked in the PDF and the files inside it. */
 @Composable
-internal fun BoxScope.ChaptersSheet(
-    visible: Boolean, page: Int, pageCount: Int, chapters: List<Chapter>, bookmarks: List<Int>,
-    onBookmark: (Int) -> Unit, onGo: (Int) -> Unit, onDismiss: () -> Unit
+internal fun BoxScope.PlacesSheet(
+    visible: Boolean, page: Int, pageCount: Int, chapters: List<Chapter>, bookmarks: List<Int>, attachments: List<Attachment>,
+    tab: PlacesTab, onTab: (PlacesTab) -> Unit,
+    loadMarks: suspend () -> List<PageMark>, textOf: suspend (Int) -> PageText?,
+    actions: PlacesActions, onDismiss: () -> Unit
 ) = LightboxSheet(visible, stringResource(R.string.viewer_go_to), onDismiss, fullHeight = true) {
+    Segments(
+        listOfNotNull(
+            PlacesTab.CONTENTS to stringResource(R.string.viewer_chapters), PlacesTab.MARKS to stringResource(R.string.viewer_marks),
+            (PlacesTab.FILES to stringResource(R.string.viewer_files)).takeIf { attachments.isNotEmpty() }
+        ), tab, onTab, Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+    )
+    when (tab) {
+        PlacesTab.CONTENTS -> ContentsPart(page, pageCount, chapters, bookmarks, actions)
+        PlacesTab.MARKS -> MarksPart(loadMarks, textOf, actions.onGo)
+        PlacesTab.FILES -> FilesPart(attachments, actions.onFile)
+    }
+}
+
+@Composable
+private fun ColumnScope.ContentsPart(page: Int, pageCount: Int, chapters: List<Chapter>, bookmarks: List<Int>, actions: PlacesActions) {
+    val onGo = actions.onGo
     var input by remember { mutableStateOf("") }
     val chosen = input.toIntOrNull()?.takeIf { it in 1..pageCount }
     Row(
@@ -244,12 +276,18 @@ internal fun BoxScope.ChaptersSheet(
                     }
                 }
                 LightboxIconButton(
-                    LightboxIcons.Close, stringResource(R.string.viewer_bookmark_remove_page, mark + 1), { onBookmark(mark) },
+                    LightboxIcons.Close, stringResource(R.string.viewer_bookmark_remove_page, mark + 1), { actions.onBookmark(mark) },
                     tint = Lightbox.colors.muted
                 )
             }
         }
-        if (chapters.isNotEmpty()) item { ListTitle(R.string.viewer_chapters) }
+        item {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                if (bookmarks.isNotEmpty()) ListTitle(R.string.viewer_chapters) else Spacer(Modifier.width(1.dp))
+                QuietButton(stringResource(R.string.viewer_chapter_add, page), { actions.onChapter(ChapterEdit(null, page - 1, "")) })
+            }
+        }
+        if (chapters.isEmpty()) item { Nothing(R.string.viewer_chapters_none, R.string.viewer_chapters_none_text) }
         items(chapters.size) { index ->
             val chapter = chapters[index]
             val on = index == current
@@ -259,7 +297,7 @@ internal fun BoxScope.ChaptersSheet(
                     .clickable(role = Role.Button) { onGo(chapter.page + 1) }
                     .semantics { selected = on }
                     .heightIn(min = 52.dp)
-                    .padding(start = 14.dp + 16.dp * minOf(chapter.level, 4), end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 14.dp + 16.dp * minOf(chapter.level, 4), top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -271,9 +309,111 @@ internal fun BoxScope.ChaptersSheet(
                     "${chapter.page + 1}", style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted,
                     modifier = Modifier.padding(start = 12.dp)
                 )
+                RowMenu(stringResource(R.string.viewer_chapter_more, chapter.title)) { dismiss ->
+                    Choice(R.string.action_rename, LightboxIcons.EditText) { dismiss(); actions.onChapter(ChapterEdit(index, chapter.page, chapter.title)) }
+                    Choice(R.string.viewer_chapter_remove, LightboxIcons.Delete) { dismiss(); actions.onChapter(ChapterEdit(index, chapter.page, chapter.title, remove = true)) }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ColumnScope.MarksPart(load: suspend () -> List<PageMark>, textOf: suspend (Int) -> PageText?, onGo: (Int) -> Unit) {
+    val marks by produceState<List<PageMark>?>(null) { value = load() }
+    val found = marks
+    if (found == null) {
+        Box(Modifier.fillMaxWidth().padding(top = 56.dp), Alignment.Center) { CircularProgressIndicator(color = Lightbox.colors.accentLine) }
+        return
+    }
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 32.dp)) {
+        if (found.isEmpty()) item { Nothing(R.string.viewer_marks_none, R.string.viewer_marks_none_text) }
+        items(found.size) { index ->
+            val mark = found[index]
+            // The words are looked up when the line comes into view.
+            val words by produceState(mark.note.orEmpty(), mark) { if (mark.kind != PageMarkKind.NOTE) value = mark.words(textOf(mark.page)) }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onGo(mark.page + 1) }
+                    .heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                Arrangement.spacedBy(14.dp), Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(36.dp).background(mark.color?.copy(alpha = 0.35f) ?: Lightbox.colors.ground, CircleShape), Alignment.Center
+                ) {
+                    Icon(
+                        when (mark.kind) {
+                            PageMarkKind.HIGHLIGHT -> LightboxIcons.Highlighter
+                            PageMarkKind.UNDERLINE -> LightboxIcons.Underline
+                            PageMarkKind.STRIKE -> LightboxIcons.Strikethrough
+                            PageMarkKind.NOTE -> LightboxIcons.Note
+                        }, null, Modifier.size(20.dp)
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(words.ifEmpty { stringResource(mark.kind.label) }, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        stringResource(mark.kind.label) + ", " + stringResource(R.string.cd_page_number, mark.page + 1).replaceFirstChar(Char::lowercase),
+                        style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.FilesPart(files: List<Attachment>, onFile: (Attachment, FileAction) -> Unit) =
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 32.dp)) {
+        item {
+            Text(
+                stringResource(R.string.viewer_files_text), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+        items(files.size) { index ->
+            val file = files[index]
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onFile(file, FileAction.OPEN) }
+                    .heightIn(min = 60.dp).padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(if (file.type.startsWith("image/")) LightboxIcons.Image else LightboxIcons.Document, null)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(
+                            com.yourname.pdftoolkit.data.FileManager.formatFileSize(file.size),
+                            file.page?.let { stringResource(R.string.cd_page_number, it + 1).replaceFirstChar(Char::lowercase) }
+                        ).joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted
+                    )
+                }
+                RowMenu(stringResource(R.string.viewer_chapter_more, file.name)) { dismiss ->
+                    Choice(R.string.action_save, LightboxIcons.Save) { dismiss(); onFile(file, FileAction.SAVE) }
+                    Choice(R.string.action_share, LightboxIcons.Share) { dismiss(); onFile(file, FileAction.SHARE) }
+                }
+            }
+        }
+    }
+
+@Composable
+private fun RowMenu(label: String, menu: @Composable (dismiss: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LightboxIconButton(LightboxIcons.More, label, { open = true }, tint = Lightbox.colors.muted)
+        DropdownMenu(open, { open = false }, Modifier.background(Lightbox.colors.surface)) { menu { open = false } }
+    }
+}
+
+@Composable
+private fun Choice(text: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = DropdownMenuItem(
+    { Text(stringResource(text), style = MaterialTheme.typography.bodyLarge) }, onClick, trailingIcon = { Icon(icon, null) }
+)
+
+@Composable
+private fun Nothing(title: Int, text: Int) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+    Text(stringResource(title), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 }
 
 @Composable

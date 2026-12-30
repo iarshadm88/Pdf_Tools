@@ -31,6 +31,9 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDNonTerminalField
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
@@ -104,11 +107,51 @@ class PdfEditWriter(
     private fun drawOnPage(document: PDDocument, index: Int, edits: PdfEdits) {
         val page = document.getPage(index)
         val geometry = PageGeometry.of(page)
+        val (onWords, drawn) = edits.strokes.filter { it.pageIndex == index && it.points.isNotEmpty() }.partition { it.tool in ON_WORDS }
         PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
             cs.transform(geometry.shownToPage())
-            edits.strokes.filter { it.pageIndex == index }.forEach { drawStroke(cs, it, geometry) }
+            drawn.forEach { drawStroke(cs, it, geometry) }
             edits.images.filter { it.pageIndex == index }.forEach { drawPicture(document, cs, it, geometry) }
             edits.texts.filter { it.pageIndex == index }.forEach { drawText(document, cs, it, geometry) }
+        }
+        onWords.forEach { markWords(document, page, it, geometry) }
+    }
+
+    /**
+     * Highlights and lines on words lie on the page as what they are, and not as paint: so this app
+     * and others can list them later. They look the same.
+     */
+    private fun markWords(document: PDDocument, page: PDPage, stroke: AnnotationStroke, geometry: PageGeometry) {
+        fun place(box: PageBox) = listOf(Offset(box.left, box.top), Offset(box.right, box.top), Offset(box.left, box.bottom), Offset(box.right, box.bottom))
+            .map(geometry::shownToPagePoint)
+        fun around(points: List<Pair<Float, Float>>) = PDRectangle().apply {
+            lowerLeftX = points.minOf { it.first }
+            lowerLeftY = points.minOf { it.second }
+            upperRightX = points.maxOf { it.first }
+            upperRightY = points.maxOf { it.second }
+        }
+        val across = stroke.strokeWidth / 2f
+        val down = across * geometry.width / geometry.height
+        val painted = around(place(PageBox(
+            stroke.points.minOf { it.x } - across, stroke.points.minOf { it.y } - down, stroke.points.maxOf { it.x } + across, stroke.points.maxOf { it.y } + down
+        )))
+        val look = PDAppearanceStream(document).apply { bBox = painted; resources = PDResources() }
+        PDPageContentStream(document, look).use { cs ->
+            cs.transform(geometry.shownToPage())
+            drawStroke(cs, stroke, geometry)
+        }
+        page.annotations = page.annotations + PDAnnotationTextMarkup(
+            when (stroke.tool) {
+                AnnotationTool.HIGHLIGHTER -> PDAnnotationTextMarkup.SUB_TYPE_HIGHLIGHT
+                AnnotationTool.UNDERLINE -> PDAnnotationTextMarkup.SUB_TYPE_UNDERLINE
+                else -> PDAnnotationTextMarkup.SUB_TYPE_STRIKEOUT
+            }
+        ).apply {
+            rectangle = painted
+            quadPoints = place(MarksList.roomOf(stroke, geometry.height / geometry.width)).flatMap { listOf(it.first, it.second) }.toFloatArray()
+            color = PDColor(floatArrayOf(stroke.color.red, stroke.color.green, stroke.color.blue), PDDeviceRGB.INSTANCE)
+            isPrinted = true
+            appearance = PDAppearanceDictionary().apply { setNormalAppearance(look) }
         }
     }
 
@@ -411,6 +454,7 @@ class PdfEditWriter(
     companion object {
         private const val TAG = "PdfEditWriter"
         const val REDACTED_TEXT = "XXXX"
+        private val ON_WORDS = setOf(AnnotationTool.HIGHLIGHTER, AnnotationTool.UNDERLINE, AnnotationTool.STRIKETHROUGH)
         private const val REDACTED_SCALE = 2.5f
         private const val MAX_PICTURE_PX = 3000f
         private const val TEXT_PICTURE_SCALE = 4f

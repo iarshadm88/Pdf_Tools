@@ -190,6 +190,16 @@ class MainActivityTest {
         }
     }
 
+    /** A phone with storage that Folix may look through. */
+    private fun phone() {
+        org.robolectric.shadows.ShadowEnvironment.addExternalDir("phone")
+        org.robolectric.shadows.ShadowEnvironment.setExternalStorageState(android.os.Environment.MEDIA_MOUNTED)
+        org.robolectric.Shadows.shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.AppOpsManager::class.java))
+            .setMode("android:manage_external_storage", context.applicationInfo.uid, context.packageName, android.app.AppOpsManager.MODE_ALLOWED)
+        assertTrue("No access to files", com.yourname.pdftoolkit.data.DevicePdfs.hasAccess(context))
+    }
+
     /** How far down each row shown is, by the number in its name. */
     private fun rows(name: String): Map<Int, Float> = compose.onAllNodes(SemanticsMatcher("a row of $name") { node ->
         node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text.startsWith("$name ") } == true
@@ -239,12 +249,7 @@ class MainActivityTest {
     @Test
     fun `back from a PDF, the files on the phone are where they were left`() {
         addRecent("Lease.pdf")
-        org.robolectric.shadows.ShadowEnvironment.addExternalDir("phone")
-        org.robolectric.shadows.ShadowEnvironment.setExternalStorageState(android.os.Environment.MEDIA_MOUNTED)
-        org.robolectric.Shadows.shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-        org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.AppOpsManager::class.java))
-            .setMode("android:manage_external_storage", context.applicationInfo.uid, context.packageName, android.app.AppOpsManager.MODE_ALLOWED)
-        assertTrue("No access to files", com.yourname.pdftoolkit.data.DevicePdfs.hasAccess(context))
+        phone()
         @Suppress("DEPRECATION") val folder = File(android.os.Environment.getExternalStorageDirectory(), "Bills").apply { mkdirs() }
         repeat(40) { n ->
             val file = File(folder, "Rent ${n + 10}.pdf")
@@ -255,6 +260,34 @@ class MainActivityTest {
             it.openFiles(R.string.files_phone, "Rent")
             it.openAndReturn("Rent") { rows -> rows[3] }
             it.openAndReturn("Rent") { rows -> rows[0] }
+        }
+    }
+
+    @Test
+    fun `a file on the phone is only deleted after a question that says where it is`() {
+        phone()
+        @Suppress("DEPRECATION") val folder = File(android.os.Environment.getExternalStorageDirectory(), "Bills").apply { deleteRecursively(); mkdirs() }
+        val file = File(folder, "Water bill.pdf").apply { PDDocument().use { it.addPage(PDPage()); it.save(this) } }
+        addRecent("Lease.pdf")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor(text(R.string.home_keep_reading))
+            compose.onNodeWithText(text(R.string.nav_tab_files)).performClick()
+            compose.onNodeWithText(text(R.string.files_phone)).performClick()
+            waitFor("Water bill")
+            fun ask() {
+                compose.onAllNodesWithContentDescription(text(R.string.cd_more_options)).onLast().performClick()
+                compose.onNodeWithText(text(R.string.files_delete)).performClick()
+                waitFor(text(R.string.files_delete_title))
+            }
+            ask()
+            compose.onNodeWithText("Water bill.pdf").assertIsDisplayed()
+            compose.onNodeWithText(context.getString(R.string.files_in_folder, "Bills")).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.action_cancel)).performClick()
+            settle()
+            assertTrue(file.exists())
+            ask()
+            compose.onNodeWithText(text(R.string.action_delete)).performClick()
+            compose.waitUntil(20_000) { !file.exists() && compose.onAllNodesWithText("Water bill").fetchSemanticsNodes().isEmpty() }
         }
     }
 

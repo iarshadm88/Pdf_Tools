@@ -78,6 +78,62 @@ class ViewerActivityTest {
     }
 
     @Test
+    fun `a web link asks before it leaves the PDF, and opens in another app`() {
+        val file = File(context.filesDir, "Links.pdf")
+        PDDocument().use { document ->
+            val page = PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(600f, 800f))
+            document.addPage(page)
+            page.annotations = listOf(com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink().apply {
+                rectangle = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(100f, 300f, 400f, 200f)
+                action = com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI().apply { uri = "www.example.com/rent" }
+            })
+            document.save(file)
+        }
+        open(Uri.fromFile(file)).use {
+            val label = context.getString(R.string.cd_page_number, 1)
+            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).onFirst().performTouchInput { click(percentOffset(0.5f, 0.5f)) }
+            waitFor("https://www.example.com/rent")
+            assertNull(org.robolectric.shadows.ShadowApplication.getInstance().nextStartedActivity)
+            compose.onNodeWithText(context.getString(R.string.action_open)).performClick()
+            compose.waitForIdle()
+            it.onActivity { activity ->
+                val started = org.robolectric.Shadows.shadowOf(activity).nextStartedActivity
+                assertEquals(Intent.ACTION_VIEW, started.action)
+                assertEquals("https://www.example.com/rent", started.dataString)
+            }
+        }
+    }
+
+    @Test
+    fun `a chapter goes from the contents, and Undo brings it back`() {
+        val file = File(context.filesDir, "Chapters.pdf")
+        PDDocument().use { document ->
+            repeat(3) { document.addPage(PDPage()) }
+            document.documentCatalog.documentOutline = PDDocumentOutline().apply {
+                listOf("Alpha", "Beta").forEachIndexed { at, name -> addLast(PDOutlineItem().apply { title = name; setDestination(document.getPage(at)) }) }
+            }
+            document.save(file)
+        }
+        open(Uri.fromFile(file)).use {
+            compose.onNodeWithContentDescription(context.getString(R.string.cd_more_options)).performClick()
+            compose.onNodeWithText(context.getString(R.string.viewer_places)).performClick()
+            waitFor("Beta")
+            compose.onNodeWithContentDescription(context.getString(R.string.viewer_chapter_more, "Beta")).performClick()
+            compose.onNodeWithText(context.getString(R.string.viewer_chapter_remove)).performClick()
+            compose.waitUntil(20_000) { compose.onAllNodesWithText("Beta").fetchSemanticsNodes().none { node -> node.layoutInfo.isPlaced } }
+            compose.onNodeWithText("Alpha").assertIsDisplayed()
+            it.back()
+            waitFor(context.getString(R.string.viewer_chapter_removed))
+            compose.onAllNodes(hasText(context.getString(R.string.pdf_undo)) or hasContentDescription(context.getString(R.string.pdf_undo))).onFirst().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.cd_more_options)).performClick()
+            compose.onNodeWithText(context.getString(R.string.viewer_places)).performClick()
+            waitFor("Beta")
+        }
+    }
+
+    @Test
     fun `the arrow in the top bar closes the viewer`() {
         open(pdf("Invoice.pdf")).use {
             compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
@@ -214,7 +270,7 @@ class ViewerActivityTest {
             }
             menu(R.string.viewer_bookmark_add)
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_bookmarked)).assertExists()
-            menu(R.string.viewer_bookmarks)
+            menu(R.string.viewer_places)
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_bookmark_remove_page, 1)).performClick()
             compose.waitForIdle()
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_bookmarked)).assertDoesNotExist()

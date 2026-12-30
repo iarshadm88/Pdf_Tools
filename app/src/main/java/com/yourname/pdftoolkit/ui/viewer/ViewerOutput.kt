@@ -43,9 +43,9 @@ internal class ViewerOutput(private val context: Context) {
         return OpenDocumentStore.uriFor(context, target)
     }
 
-    fun share(uri: Uri, title: String) {
+    fun share(uri: Uri, title: String, kind: String = "application/pdf") {
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
+            type = kind
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TITLE, title)
             clipData = ClipData.newRawUri(title, uri)
@@ -54,9 +54,9 @@ internal class ViewerOutput(private val context: Context) {
         context.startActivity(Intent.createChooser(send, null))
     }
 
-    fun openWith(uri: Uri): Boolean = try {
+    fun openWith(uri: Uri, kind: String = "application/pdf"): Boolean = try {
         val view = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
+            setDataAndType(uri, kind)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(view, context.getString(R.string.pdf_open_with)))

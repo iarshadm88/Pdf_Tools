@@ -38,6 +38,11 @@ object KeepReading {
     /** [uri] left the list of recent files altogether. */
     fun forget(context: Context, uri: String) = save(context, pinned(context) - uri, hidden(context) - uri)
 
+    /** The file at [from] has the address [to] now. */
+    fun moved(context: Context, from: String, to: String) {
+        if (from != to) save(context, pinned(context).map { if (it == from) to else it }, hidden(context).mapKeys { if (it.key == from) to else it.key })
+    }
+
     fun clear(context: Context) = save(context, emptyList(), emptyMap())
 
     /** What to show of the [recent] files, which come with the last opened first. */

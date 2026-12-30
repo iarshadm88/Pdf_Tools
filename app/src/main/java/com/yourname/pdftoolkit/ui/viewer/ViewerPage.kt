@@ -170,6 +170,7 @@ internal fun PdfPageWithAnnotations(
     // Asked when needed: as a plain value it would redraw every page each time scrolling starts or stops.
     isScrolling: () -> Boolean,
     onNavigateToPage: (Int) -> Unit,
+    onOpenAddress: (String) -> Unit,
     version: Int,
     onPageTap: () -> Unit,
     onPageDoubleTap: () -> Unit
@@ -329,7 +330,8 @@ internal fun PdfPageWithAnnotations(
                                                 normX in (link.left - 0.015f)..(link.right + 0.015f) &&
                                                     normY in (link.top - 0.015f)..(link.bottom + 0.015f)
                                             }
-                                            if (hit != null) {
+                                            if (hit?.address != null) onOpenAddress(hit.address)
+                                            else if (hit != null) {
                                                 onNavigateToPage(hit.targetPageIndex)
                                             } else {
                                                 onPageTap()
