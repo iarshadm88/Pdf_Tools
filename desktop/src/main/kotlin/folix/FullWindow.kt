@@ -23,6 +23,8 @@ class FullWindow(private val handle: Pointer) {
         val about = Memory(40).apply { clear(); setInt(0, 40) }
         val before = Memory(44).apply { clear(); setInt(0, 44) }
         if (call("GetMonitorInfoW", screen, about) == 0 || call("GetWindowPlacement", handle, before) == 0) return false
+        // As large as it gets is a state of its own, which Windows only gives back whole to a window that is not in it.
+        if (before.getInt(8) == LARGEST) call("ShowWindow", handle, RESTORE)
         val outside = Memory(16).apply { clear() }
         call("GetWindowRect", handle, outside)
         edges = IntArray(4) { outside.getInt(it * 4L) }
@@ -46,8 +48,8 @@ class FullWindow(private val handle: Pointer) {
         place = null
         long("SetWindowLongPtrW", handle, STYLE, style)
         call("SetWindowPlacement", handle, before)
-        // A window that was as large as it gets is that already for Windows, and would stay over the taskbar.
-        call("SetWindowPos", handle, null, edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1], NO_ORDER or NO_OWNER or FRAME_CHANGED)
+        if (before.getInt(8) == LARGEST) call("SetWindowPos", handle, null, 0, 0, 0, 0, NO_MOVE or NO_SIZE or NO_ORDER or NO_OWNER or FRAME_CHANGED)
+        else call("SetWindowPos", handle, null, edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1], NO_ORDER or NO_OWNER or FRAME_CHANGED)
     }
 
     /** Left, top, right and bottom of the inside of the window, on the screen. */
@@ -64,7 +66,11 @@ class FullWindow(private val handle: Pointer) {
         private const val STYLE = -16
         private const val FRAME = 0x00C00000L or 0x00040000L
         private const val NEAREST = 2
+        private const val NO_SIZE = 1
+        private const val NO_MOVE = 2
         private const val NO_ORDER = 4
+        private const val LARGEST = 3
+        private const val RESTORE = 9
         private const val FRAME_CHANGED = 0x20
         private const val NO_OWNER = 0x200
 
