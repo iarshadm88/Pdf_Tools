@@ -72,7 +72,7 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
         scope.launch {
             speaker.stop()
             if (desk.closeAll()) {
-                store.change { it.copy(maximised = (if (desk.full) before else state.placement) == WindowPlacement.Maximized) }
+                store.change { it.copy(maximised = (if (desk.full && !AppFiles.isWindows) before else state.placement) == WindowPlacement.Maximized) }
                 exitApplication()
             }
         }
@@ -99,11 +99,13 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
         LaunchedEffect(state) {
             snapshotFlow { state.position to state.size }.collectLatest { (at, size) ->
                 delay(800)
-                if (state.placement == WindowPlacement.Floating && at.isSpecified) store.change { it.copy(window = listOf(at.x.value, at.y.value, size.width.value, size.height.value).map(Float::toInt)) }
+                if (!desk.full && state.placement == WindowPlacement.Floating && at.isSpecified) store.change { it.copy(window = listOf(at.x.value, at.y.value, size.width.value, size.height.value).map(Float::toInt)) }
             }
         }
+        val full by lazy { FullWindow(com.sun.jna.Native.getWindowPointer(window)) }
         LaunchedEffect(desk.full) {
-            if (desk.full) { before = state.placement; state.placement = WindowPlacement.Fullscreen }
+            if (AppFiles.isWindows) { if (desk.full) full.enter() else full.leave() }
+            else if (desk.full) { before = state.placement; state.placement = WindowPlacement.Fullscreen }
             else if (state.placement == WindowPlacement.Fullscreen) state.placement = before
         }
         App(desk, speaker, chrome)

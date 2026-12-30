@@ -37,6 +37,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         val start = System.nanoTime()
         try { run(); say(true, "$name (${(System.nanoTime() - start) / 1_000_000} ms)") } catch (e: Throwable) {
             say(false, "$name: $e")
+            if (AppFiles.isWindows) report.appendLine("        In front: ${FullWindow.inFront()}, with all of Folix's active: ${window.isActive}, menus open: ${desk.menus}, list of tabs open: ${desk.tabsOpen}")
             e.stackTrace.take(5).forEach { report.appendLine("        at $it") }
             photo("problem-${name.take(20).replace(' ', '-')}")
             // A question that nobody answers would stop all that comes after it.

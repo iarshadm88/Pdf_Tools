@@ -138,7 +138,8 @@ jobs:
           $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
           $quality = New-Object Drawing.Imaging.EncoderParameters 1
           $quality.Param[0] = New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality, [long]62)
-          foreach ($name in 'tour/home-tab', 'tour/dialog-open', 'tour/dialog-save', 'tour/tool-edit', 'tour/tool-picture', 'tour/choose-font', 'tour/choose-colour', 'tour/two-pages', 'tour/home-dark', 'tour/recover', 'tour-150/home-tab', 'tour-150/dialog-open', 'tour-150/tool-edit', 'tour-150/choose-font') {
+          $problems = @(Get-ChildItem out/tour, out/tour-150 -Filter 'problem-*.png' -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { "$($_.Directory.Name)/$($_.BaseName)" })
+          foreach ($name in $problems + @('tour/home-tab', 'tour/full', 'tour/full-back', 'tour/tabs-40', 'tour/tabs-list', 'tour/session', 'tour/bin', 'tour/contents', 'tour/recover', 'tour-150/full', 'tour-150/full-back', 'tour-150/contents')) {
             if (-not (Test-Path "out/$name.png")) { "No $name"; continue }
             $image = [Drawing.Image]::FromFile("$PWD\out\$name.png")
             $scale = [Math]::Min(1, 1000 / $image.Width)
@@ -155,11 +156,13 @@ jobs:
           Get-ChildItem out -Recurse -Force -Filter folix.sock -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v7
+        if: always() && env.EXE
         with:
           path: desktop/out/Folix-0.5.3.msi
           archive: false
           retention-days: 30
       - uses: actions/upload-artifact@v7
+        if: always() && env.EXE
         with:
           path: desktop/out/Folix-0.5.3-portable.zip
           archive: false
