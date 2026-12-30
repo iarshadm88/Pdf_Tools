@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import folix.ui.HomeLook
 import folix.Ocr
 import folix.Pdfium
 import folix.WordToPdf
@@ -55,6 +56,9 @@ class Desk(val store: Store) {
     var newTab by mutableStateOf<Long?>(null); private set
     var onNewTab by mutableStateOf(false); private set
     private var seats = 0L
+    /** Where the home page behind the icon was left, and the one in the empty tab, which starts afresh each time. */
+    internal val homeLook = HomeLook()
+    internal var newTabLook by mutableStateOf(HomeLook()); private set
 
     /** Whether the home page is in front, in either place. */
     val isHome get() = tab == null && toolTab == null
@@ -69,7 +73,7 @@ class Desk(val store: Store) {
 
     fun openNewTab() {
         show(null)
-        if (newTab == null) newTab = ++seats
+        if (newTab == null) { newTab = ++seats; newTabLook = HomeLook() }
         onNewTab = true
     }
 

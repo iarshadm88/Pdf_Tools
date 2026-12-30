@@ -503,6 +503,62 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             press(KeyEvent.VK_CONTROL, KeyEvent.VK_W)
             require(desk.newTab == null && desk.tab?.name == lease.name) { "In front: ${desk.front}" }
         }
+        step("Home is as it was left") {
+            val folder = File(files, "Many").apply { mkdirs() }
+            repeat(130) { n -> lease.copyTo(File(folder, "Bill ${n + 100}.pdf"), true).setLastModified(1_700_000_000_000 + n * 60_000L) }
+            desk.store.change { it.copy(folders = it.folders + folder.path) }
+            val look = desk.homeLook
+            suspend fun to(index: Int, offset: Int = 0) = kotlinx.coroutines.withTimeout(5000) { look.list.scrollToItem(index, offset) }
+            suspend fun leaveAndReturn(at: Int) {
+                delay(300)
+                val shelf = look.shelf; val words = look.words; val before = look.list.firstVisibleItemIndex to look.list.firstVisibleItemScrollOffset
+                val shown = look.list.layoutInfo.visibleItemsInfo.map { look.entries[it.index].file }
+                desk.open(look.entries[at].file).join()
+                require(!desk.isHome)
+                delay(300)
+                desk.show(null)
+                repeat(15) {
+                    delay(50)
+                    require(look.list.firstVisibleItemIndex to look.list.firstVisibleItemScrollOffset == before) { "It was at $before and is at ${look.list.firstVisibleItemIndex}" }
+                }
+                require(look.shelf == shelf && look.words == words)
+                val now = look.list.layoutInfo.visibleItemsInfo.map { look.entries[it.index].file }
+                // An opened file can go to the top. Those above it move down then, those below it stay.
+                val below = at - before.first + 1
+                require(now.drop(below) == shown.drop(below) && shown.size > below + 3) { "Shown: $now, before: $shown" }
+            }
+            desk.show(null)
+            look.show(folix.ui.Shelf.Folder(folder.path))
+            until("the folder") { look.foundFor != null && look.entries.size == 130 }
+            to(90, 7)
+            leaveAndReturn(92)
+            leaveAndReturn(90)
+            photo("home-folder", 500)
+            look.search("bill 1")
+            until("the search") { look.foundFor != null && look.words == "bill 1" && look.entries.size == 100 }
+            require(look.list.firstVisibleItemIndex == 0) { "Another list has to begin at its top" }
+            // With the wheel, over the list.
+            move(600 * desk.density, 400 * desk.density); delay(100)
+            repeat(12) { robot.mouseWheel(3); delay(40) }
+            delay(400)
+            require(look.list.firstVisibleItemIndex > 5) { "The wheel does not turn the list, it is at ${look.list.firstVisibleItemIndex}" }
+            to(60)
+            leaveAndReturn(61)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_T)
+            require(desk.newTabLook.shelf == folix.ui.Shelf.Recents && desk.newTabLook.words.isEmpty()) { "A new tab has to start afresh" }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_W)
+            // The list of what was opened: the first one shown goes to the top, and must not take the view with it.
+            desk.store.change { it.copy(recents = it.recents + (0 until 60).map { n -> folix.desk.Recent(File(folder, "Bill ${n + 130}.pdf").path, opened = System.currentTimeMillis() - 1000 + n, pages = 24, size = lease.length()) }) }
+            desk.show(null)
+            look.search(""); look.show(folix.ui.Shelf.Recents)
+            until("the recent files") { look.foundFor?.first == folix.ui.Shelf.Recents && look.entries.size > 60 }
+            to(30)
+            leaveAndReturn(30)
+            leaveAndReturn(32)
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            desk.store.change { it.copy(folders = it.folders - folder.path, recents = it.recents.filter { recent -> !recent.path.startsWith(folder.path) }) }
+            folder.deleteRecursively()
+        }
         step("Opening pictures and a web page") {
             desk.open(listOf(hills))
             ready()

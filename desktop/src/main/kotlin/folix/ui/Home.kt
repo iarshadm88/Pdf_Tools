@@ -5,9 +5,10 @@ import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,25 +42,42 @@ import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 
 /** What the list on the home page shows. */
-private sealed interface Shelf {
+internal sealed interface Shelf {
     object Recents : Shelf
     object Pinned : Shelf
     object Made : Shelf
     data class Folder(val path: String) : Shelf
 }
 
-private class Entry(val file: File, val opened: Long, val size: Long, val pinned: Boolean, val recent: Recent?)
+internal class Entry(val file: File, val opened: Long, val size: Long, val pinned: Boolean, val recent: Recent?)
 
 private fun Recent.entry() = Entry(file, opened, size, pinned, this)
 
+/** What the home page shows and how far down, kept while something else is in front. */
+class HomeLook {
+    internal var shelf by mutableStateOf<Shelf>(Shelf.Recents); private set
+    internal var words by mutableStateOf(""); private set
+    internal var entries by mutableStateOf(emptyList<Entry>())
+    /** The shelf and the words that [entries] were found for. */
+    internal var foundFor: Pair<Shelf, String>? = null
+    /** Another list begins at its top. */
+    internal var list by mutableStateOf(LazyListState()); private set
+    internal val folders = ScrollState(0)
+    internal val tools = ScrollState(0)
+
+    internal fun show(next: Shelf) { if (next != shelf) { shelf = next; list = LazyListState() } }
+    internal fun search(next: String) { if (next != words) { words = next; list = LazyListState() } }
+}
+
 @Composable
-fun Home(desk: Desk) = BoxWithConstraints(Modifier.fillMaxSize()) {
+fun Home(desk: Desk, look: HomeLook) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val colours = LocalColours.current
     val big = maxWidth > 1500.dp
-    var shelf by remember { mutableStateOf<Shelf>(Shelf.Recents) }
-    var words by remember { mutableStateOf("") }
+    val shelf = look.shelf
+    val words = look.words
+    val entries = look.entries
     val recents = desk.store.settings.recents.filter { !it.left }
-    val entries by produceState(emptyList<Entry>(), shelf, words, desk.store.settings.recents) {
+    LaunchedEffect(shelf, words, desk.store.settings.recents) {
         val wanted = words.trim().lowercase()
         if (wanted.isNotEmpty()) delay(200)
         val first = when (val now = shelf) {
@@ -68,14 +86,17 @@ fun Home(desk: Desk) = BoxWithConstraints(Modifier.fillMaxSize()) {
             Shelf.Made -> desk.store.settings.recents.filter { it.made }
             is Shelf.Folder -> emptyList()
         }.map { it.entry() }
-        if (wanted.isEmpty()) value = first.sortedWith(compareByDescending<Entry> { it.pinned && shelf == Shelf.Recents }.thenByDescending { it.opened })
+        if (wanted.isEmpty() && shelf !is Shelf.Folder) look.entries = first.sortedWith(compareByDescending<Entry> { it.pinned && shelf == Shelf.Recents }.thenByDescending { it.opened })
         val folder = shelf as? Shelf.Folder
-        if (wanted.isEmpty() && folder == null) return@produceState
+        // Looking again must not make the list shorter meanwhile, or it loses its place.
+        val again = look.foundFor == shelf to wanted
+        if (wanted.isEmpty() && folder == null) { look.foundFor = shelf to wanted; return@LaunchedEffect }
+        if (!again) { look.foundFor = null; if (folder != null) look.entries = emptyList() }
         val known = desk.store.settings.recents.associateBy { it.path }
         withContext(Dispatchers.IO) {
             val found = mutableListOf<Entry>()
             val places = if (folder != null) listOf(File(folder.path)) else folders(desk.store.settings).map(::File)
-            fun publish() { value = found.sortedByDescending { it.opened }.toList() }
+            fun publish() { look.entries = found.sortedByDescending { it.opened }.toList() }
             if (wanted.isNotEmpty() && folder == null) found += known.values.filter { wanted in it.name.lowercase() && !it.left }.map { it.entry() }
             val seen = found.map { it.file.path }.toHashSet()
             places.forEach { place ->
@@ -83,28 +104,29 @@ fun Home(desk: Desk) = BoxWithConstraints(Modifier.fillMaxSize()) {
                     if (file.isFile && file.extension.equals("pdf", true) && (wanted.isEmpty() || wanted in file.name.lowercase()) && seen.add(file.path)) {
                         val recent = known[file.path]
                         found += Entry(file, file.lastModified(), file.length(), recent?.pinned == true, recent)
-                        if (found.size % 50 == 0) publish()
+                        if (!again && found.size % 50 == 0) publish()
                     }
                 }
             }
             publish()
         }
+        look.foundFor = shelf to wanted
     }
     Row(Modifier.fillMaxSize()) {
         // Where to look.
         Column(Modifier.width(216.dp).fillMaxHeight().padding(12.dp, 20.dp, 12.dp, 12.dp), Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().pressable(Kind.MAIN) { desk.pickAndOpen() }.height(42.dp).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words("Open", color = Color.White, weight = FontWeight.SemiBold, size = 14); Words("Ctrl O", color = Color.White) }
             Spacer(Modifier.height(14.dp))
-            Place(LightboxIcons.Document, "Recent", recents.size, shelf == Shelf.Recents) { shelf = Shelf.Recents }
-            Place(LightboxIcons.Pin, "Pinned", recents.count { it.pinned }, shelf == Shelf.Pinned) { shelf = Shelf.Pinned }
-            Place(LightboxIcons.Check, "Made by Folix", desk.store.settings.recents.count { it.made }, shelf == Shelf.Made) { shelf = Shelf.Made }
+            Place(LightboxIcons.Document, "Recent", recents.size, shelf == Shelf.Recents) { look.show(Shelf.Recents) }
+            Place(LightboxIcons.Pin, "Pinned", recents.count { it.pinned }, shelf == Shelf.Pinned) { look.show(Shelf.Pinned) }
+            Place(LightboxIcons.Check, "Made by Folix", desk.store.settings.recents.count { it.made }, shelf == Shelf.Made) { look.show(Shelf.Made) }
             Words("Folders", Modifier.padding(start = 10.dp, top = 18.dp, bottom = 4.dp), colours.muted, FontWeight.SemiBold)
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(look.folders), Arrangement.spacedBy(2.dp)) {
                 folders(desk.store.settings).forEach { path ->
                     val own = path in desk.store.settings.folders
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Place(LightboxIcons.Folder, File(path).name, null, shelf == Shelf.Folder(path)) { shelf = Shelf.Folder(path) } }
-                        if (own) IconPress(LightboxIcons.Close, "Take ${File(path).name} off this list", width = 26.dp, height = 26.dp, sign = 11.dp) { desk.store.change { it.copy(folders = it.folders - path) }; shelf = Shelf.Recents }
+                        Box(Modifier.weight(1f)) { Place(LightboxIcons.Folder, File(path).name, null, shelf == Shelf.Folder(path)) { look.show(Shelf.Folder(path)) } }
+                        if (own) IconPress(LightboxIcons.Close, "Take ${File(path).name} off this list", width = 26.dp, height = 26.dp, sign = 11.dp) { desk.store.change { it.copy(folders = it.folders - path) }; look.show(Shelf.Recents) }
                     }
                 }
                 Place(LightboxIcons.Plus, "Add a folder", null, false) { desk.addFolder() }
@@ -116,17 +138,17 @@ fun Home(desk: Desk) = BoxWithConstraints(Modifier.fillMaxSize()) {
             val strip = shelf == Shelf.Recents && words.isBlank() && reading.isNotEmpty() && this@BoxWithConstraints.maxHeight > 620.dp
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Words(if (strip) "Keep reading" else when (val now = shelf) { Shelf.Recents -> "Recent"; Shelf.Pinned -> "Pinned"; Shelf.Made -> "Made by Folix"; is Shelf.Folder -> File(now.path).name }, Modifier.weight(1f), size = 22, weight = FontWeight.Bold)
-                Field(words, { words = it }, "Search your PDFs", Modifier.width(if (big) 360.dp else 260.dp), LightboxIcons.Search, back = colours.surface) { if (words.isNotEmpty()) IconPress(LightboxIcons.Close, "Clear", width = 24.dp, height = 24.dp, sign = 11.dp) { words = "" } }
+                Field(words, look::search, "Search your PDFs", Modifier.width(if (big) 360.dp else 260.dp), LightboxIcons.Search, back = colours.surface) { if (words.isNotEmpty()) IconPress(LightboxIcons.Close, "Clear", width = 24.dp, height = 24.dp, sign = 11.dp) { look.search("") } }
             }
             if (strip) KeepReading(desk, reading, if (big) 7 else 4)
-            FileTable(desk, entries, Modifier.weight(1f), if (words.isNotBlank()) "No PDF of that name was found in your folders." else when (shelf) {
+            FileTable(desk, entries, look.list, Modifier.weight(1f), if (words.isNotBlank()) "No PDF of that name was found in your folders." else when (shelf) {
                 Shelf.Recents -> "PDFs you open show up here. Drop one anywhere in this window to begin."
                 Shelf.Pinned -> "Right-click a file to pin it. Pinned files stay here."
                 Shelf.Made -> "Files that Folix saves for you show up here."
                 is Shelf.Folder -> "There are no PDFs in this folder."
             })
         }
-        if (this@BoxWithConstraints.maxWidth > 1000.dp) Column(Modifier.width(324.dp * (1 + (desk.store.settings.letters - 1) * 0.8f)).fillMaxHeight().background(colours.surface).padding(12.dp, 20.dp, 12.dp, 12.dp)) { ToolList(desk, null) }
+        if (this@BoxWithConstraints.maxWidth > 1000.dp) Column(Modifier.width(324.dp * (1 + (desk.store.settings.letters - 1) * 0.8f)).fillMaxHeight().background(colours.surface).padding(12.dp, 20.dp, 12.dp, 12.dp)) { ToolList(desk, null, scroll = look.tools) }
     }
 }
 
@@ -183,18 +205,19 @@ private fun KeepReading(desk: Desk, reading: List<Recent>, most: Int) = BoxWithC
 }
 
 @Composable
-private fun FileTable(desk: Desk, entries: List<Entry>, modifier: Modifier, empty: String) {
+private fun FileTable(desk: Desk, entries: List<Entry>, state: LazyListState, modifier: Modifier, empty: String) {
     val colours = LocalColours.current
-    val state = rememberLazyListState()
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).background(colours.surface).padding(start = 8.dp, end = 8.dp, top = 8.dp)) {
         if (entries.isEmpty()) return@Column Quiet(empty)
         Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Spacer(Modifier.width(18.dp))
             Words("Name", Modifier.weight(2.2f), colours.muted); Words("Folder", Modifier.weight(1.5f), colours.muted); Words("Opened", Modifier.weight(1f), colours.muted); Words("Size", Modifier.width(70.dp), colours.muted, align = TextAlign.End); Spacer(Modifier.width(24.dp))
         }
-        Box {
+        // A list that is only handed another state never hears that it is in place, and then does not scroll.
+        key(state) { Box {
             LazyColumn(Modifier.fillMaxSize(), state) {
-                items(entries, key = { it.file.path }) { entry ->
+                // No keys for the list: it would follow a file that moves to the top because it was opened.
+                items(entries) { entry -> key(entry.file.path) {
                     var menu by remember { mutableStateOf<Offset?>(null) }
                     Box {
                         Row(Modifier.fillMaxWidth().pulledOut(entry.file).onRightClick(entry.file) { menu = it }.pressable { desk.open(entry.file) }.height(40.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -207,10 +230,10 @@ private fun FileTable(desk: Desk, entries: List<Entry>, modifier: Modifier, empt
                         }
                         menu?.let { FileMenu(desk, entry, it) { menu = null } }
                     }
-                }
+                } }
             }
             VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bars())
-        }
+        } }
     }
 }
 
@@ -255,7 +278,7 @@ private fun day(time: Long): String {
 /** Every tool, where it will be. Those of the next phase wait. Files can be dropped on them. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun ToolList(desk: Desk, tab: Tab?, small: Boolean = false) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(if (small) 8.dp else 12.dp)) {
+fun ToolList(desk: Desk, tab: Tab?, small: Boolean = false, scroll: ScrollState = rememberScrollState()) = Column(Modifier.fillMaxSize().verticalScroll(scroll), Arrangement.spacedBy(if (small) 8.dp else 12.dp)) {
     val colours = LocalColours.current
     Words("Tools", Modifier.padding(start = 8.dp), size = 22, weight = FontWeight.Bold)
     fun withPdf(then: (Tab) -> Unit): () -> Unit = { if (tab != null) then(tab) else desk.openThen(then) }

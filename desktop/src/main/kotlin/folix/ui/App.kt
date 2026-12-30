@@ -82,7 +82,7 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
                         (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
                     }
                     tab == null -> {
-                        key(desk.onNewTab) { Home(desk) }
+                        (if (desk.onNewTab) desk.newTabLook else desk.homeLook).let { look -> key(look) { Home(desk, look) } }
                         (desk.busy?.let { "$it…" } ?: desk.message)?.let { text -> Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), 0.dp) { Words(text, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) } }
                     }
                     tab.mode == Mode.PAGES -> key(tab) { Organiser(desk, tab) }
