@@ -2,6 +2,7 @@ package com.yourname.pdftoolkit.ui
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
@@ -186,6 +187,87 @@ class MainActivityTest {
             it.back()
             waitFor(text(R.string.home_welcome))
             assertFalse(it.isLeaving())
+        }
+    }
+
+    /** How far down each row shown is, by the number in its name. */
+    private fun rows(name: String): Map<Int, Float> = compose.onAllNodes(SemanticsMatcher("a row of $name") { node ->
+        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text.startsWith("$name ") } == true
+    }, useUnmergedTree = true).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced }.associate { node ->
+        node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text.substringAfterLast(' ').toInt() to node.positionInRoot.y
+    }.filterValues { it > 200f }.toSortedMap()
+
+    private fun settle() = repeat(12) { Thread.sleep(50); compose.waitForIdle() }
+
+    private fun ActivityScenario<MainActivity>.openFiles(tab: Int, name: String) {
+        waitFor(text(R.string.home_keep_reading))
+        compose.onNodeWithText(text(R.string.nav_tab_files)).performClick()
+        compose.onNodeWithText(text(tab)).performClick()
+        compose.waitUntil(20_000) { rows(name).isNotEmpty() }
+        settle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        settle()
+    }
+
+    /** Opens the row [which] picks and comes back. Every other row that was in view below it has to be where it was. */
+    private fun ActivityScenario<MainActivity>.openAndReturn(name: String, which: (List<Int>) -> Int) {
+        val before = rows(name)
+        val opened = which(before.entries.sortedBy { it.value }.map { it.key })
+        compose.onNodeWithText("$name $opened").performClick()
+        waitFor(text(R.string.viewer_annotate))
+        back()
+        compose.waitUntil(20_000) { rows(name).isNotEmpty() }
+        settle()
+        val after = rows(name)
+        val below = before.filterValues { it > before.getValue(opened) }
+        assertTrue("$below", below.size > 2)
+        assertEquals("After opening $opened", below, after.filterKeys { it in below })
+    }
+
+    @Test
+    fun `back from a PDF, recent files are where they were left`() {
+        repeat(40) { addRecent("Bill ${it + 10}.pdf", it % 3 + 1); Thread.sleep(3) }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            it.openFiles(R.string.files_recent, "Bill")
+            it.openAndReturn("Bill") { rows -> rows[3] }
+            // The topmost one goes to the top of the list, and must not take the view with it.
+            it.openAndReturn("Bill") { rows -> rows[0] }
+            it.openAndReturn("Bill") { rows -> rows[1] }
+        }
+    }
+
+    @Test
+    fun `back from a PDF, the files on the phone are where they were left`() {
+        addRecent("Lease.pdf")
+        org.robolectric.shadows.ShadowEnvironment.addExternalDir("phone")
+        org.robolectric.shadows.ShadowEnvironment.setExternalStorageState(android.os.Environment.MEDIA_MOUNTED)
+        org.robolectric.Shadows.shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.AppOpsManager::class.java))
+            .setMode("android:manage_external_storage", context.applicationInfo.uid, context.packageName, android.app.AppOpsManager.MODE_ALLOWED)
+        assertTrue("No access to files", com.yourname.pdftoolkit.data.DevicePdfs.hasAccess(context))
+        @Suppress("DEPRECATION") val folder = File(android.os.Environment.getExternalStorageDirectory(), "Bills").apply { mkdirs() }
+        repeat(40) { n ->
+            val file = File(folder, "Rent ${n + 10}.pdf")
+            PDDocument().use { it.addPage(PDPage()); it.save(file) }
+            file.setLastModified(1_700_000_000_000 + n * 60_000)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            it.openFiles(R.string.files_phone, "Rent")
+            it.openAndReturn("Rent") { rows -> rows[3] }
+            it.openAndReturn("Rent") { rows -> rows[0] }
+        }
+    }
+
+    @Test
+    fun `back from a PDF, what Folix made is where it was left`() {
+        addRecent("Lease.pdf")
+        val made = addRecent("Made.pdf")
+        runBlocking {
+            repeat(40) { HistoryManager.recordSuccess(context, OperationType.COMPRESS, "Lease.pdf", made.uri, outputFileName = "Flat ${it + 10}.pdf"); Thread.sleep(3) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            it.openFiles(R.string.history_title, "Flat")
+            it.openAndReturn("Flat") { rows -> rows[2] }
         }
     }
 

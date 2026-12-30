@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.*
 import com.yourname.pdftoolkit.ui.design.*
@@ -39,37 +42,51 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 import com.yourname.pdftoolkit.ui.viewer.ViewerTools
 import com.yourname.pdftoolkit.util.FileOpener
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 
 private enum class FilesTab { RECENT, PHONE, HISTORY }
 private enum class FileKind(val label: Int) { ALL(R.string.files_all), PDF(R.string.files_pdf), WORD(R.string.files_word) }
 
+/**
+ * The lists, kept while a file is open. Without them the screen comes back empty for a moment,
+ * and an empty list forgets how far down it was.
+ */
+class FilesLists : ViewModel() {
+    internal var recent by mutableStateOf<List<PersistedFile>?>(null)
+    internal var history by mutableStateOf<List<HistoryEntry>?>(null)
+    internal var phone by mutableStateOf<List<DevicePdf>?>(null)
+}
+
 /** Files opened lately, and what the tools made. */
 @Composable
-fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSpace: Dp) {
+fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSpace: Dp, lists: FilesLists = viewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val visits = rememberVisits()
     var tab by rememberSaveable { mutableStateOf(FilesTab.RECENT) }
     var kind by rememberSaveable { mutableStateOf(FileKind.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
-    var recent by remember { mutableStateOf<List<PersistedFile>?>(null) }
-    var history by remember { mutableStateOf<List<HistoryEntry>?>(null) }
+    val recent = lists.recent
+    val history = lists.history
+    val phone = lists.phone
     var allowed by remember { mutableStateOf(DevicePdfs.hasAccess(context)) }
-    var phone by remember { mutableStateOf<List<DevicePdf>?>(null) }
     var clearing by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(FileSort.load(context)) }
 
     suspend fun load() {
-        recent = recentDocuments(context)
-        history = HistoryManager.getHistory(context).filter { it.operationType != OperationType.VIEW_DOC }
+        lists.recent = recentDocuments(context)
+        lists.history = HistoryManager.getHistory(context).filter { it.operationType != OperationType.VIEW_DOC }
     }
     LaunchedEffect(visits) {
         load()
         allowed = DevicePdfs.hasAccess(context)
     }
     LaunchedEffect(visits, allowed, tab == FilesTab.PHONE) {
-        if (allowed && tab == FilesTab.PHONE) DevicePdfs.list(context).collect { phone = it }
+        if (!allowed || tab != FilesTab.PHONE) return@LaunchedEffect
+        // The first of the two lists can lack files. It is only for when there is nothing to show yet.
+        if (lists.phone == null) DevicePdfs.list(context).collect { lists.phone = it }
+        else lists.phone = DevicePdfs.list(context).last()
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     fun allow() {
@@ -95,10 +112,25 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
         listOfNotNull(it.operationName, it.outputFileName, it.inputFileName).any { text -> text.contains(query.trim(), true) }
     }
 
+    // When Android closed the app meanwhile, the lists are read again, and only then is there a place to go back to.
+    val loaded = when (tab) {
+        FilesTab.RECENT -> recent != null
+        FilesTab.PHONE -> phone != null
+        FilesTab.HISTORY -> history != null
+    }
+    val position = rememberLazyListState()
+    var left by remember { mutableStateOf(if (loaded) null else position.firstVisibleItemIndex to position.firstVisibleItemScrollOffset) }
+    LaunchedEffect(loaded) {
+        if (loaded) left?.let { (index, offset) ->
+            left = null
+            if (index > 0) position.scrollToItem(index, offset)
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Lightbox.colors.ground), horizontalAlignment = Alignment.CenterHorizontally) {
         MainTitle(stringResource(R.string.nav_tab_files), onSettings)
         LazyColumn(
-            Modifier.widthIn(max = 720.dp).fillMaxSize(),
+            Modifier.widthIn(max = 720.dp).fillMaxSize(), position,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace)
         ) {
             item {
@@ -154,7 +186,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                             modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp)
                         )
                     }
-                    else -> itemsIndexed(onPhone, key = { _, file -> file.path }) { index, file ->
+                    else -> itemsIndexed(onPhone) { index, file ->
                         FileRow(
                             LightboxIcons.Document, file.name.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), ""),
                             listOf(file.folder, FileManager.formatFileSize(file.size), ago(file.changed)).filter { it.isNotEmpty() }.joinToString(", "),
@@ -164,7 +196,6 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                 }
                 return@LazyColumn
             }
-            val loaded = if (tab == FilesTab.RECENT) recent != null else history != null
             val nothing = if (tab == FilesTab.RECENT) files.isEmpty() else entries.isEmpty()
             if (loaded && nothing) item {
                 val searched = query.isNotBlank() || kind != FileKind.ALL
@@ -179,7 +210,8 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                     )
                 }
             }
-            if (tab == FilesTab.RECENT) itemsIndexed(files, key = { _, file -> file.uriString }) { index, file ->
+            // No keys for these: the list would follow a file that moves to the top because it was opened.
+            if (tab == FilesTab.RECENT) itemsIndexed(files) { index, file -> key(file.uriString) {
                 FileRow(
                     if (file.isWord) LightboxIcons.Word else LightboxIcons.Document, file.title,
                     "${FileManager.formatFileSize(file.size)}, ${ago(file.lastAccessed)}", rowShape(index, files.size),
@@ -198,7 +230,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                         scope.launch { SafUriManager.removeRecentFile(context, file.uriString); load() }
                     }
                 }
-            } else itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+            } } else itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                 HistoryRow(entry, rowShape(index, entries.size), onOpen, onDelete = {
                     scope.launch { HistoryManager.deleteEntry(context, entry.id); load() }
                 })
