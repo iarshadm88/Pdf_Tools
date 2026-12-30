@@ -73,7 +73,9 @@ fun App(desk: Desk, speaker: Speaker, chrome: Chrome) {
     val screen = androidx.compose.ui.platform.LocalDensity.current
     CompositionLocalProvider(LocalColours provides colours, LocalDesk provides desk, androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(screen.density, screen.fontScale * desk.store.settings.letters)) {
         Column(Modifier.fillMaxSize().background(colours.ground).dragAndDropTarget({ it.isFiles }, drop)) {
-            TabStrip(desk, chrome)
+            // In full screen there is only the page.
+            LaunchedEffect(desk.full, desk.tab) { if (desk.full && desk.tab == null) desk.full = false; chrome.full(desk.full) }
+            if (!desk.full) TabStrip(desk, chrome)
             Box(Modifier.weight(1f).fillMaxWidth().focusRequester(keyboard).semantics { contentDescription = desk.toolTab?.title ?: tab?.name ?: "Home" }.focusable()) {
                 val tool = desk.toolTab
                 when {
@@ -160,6 +162,8 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
     if (event.type != KeyEventType.KeyDown || desk.ask != null || desk.menus > 0) return false
     val tab = desk.tab
     val key = event.key
+    if (key == Key.F11) { desk.fullScreen(!desk.full); return true }
+    if (key == Key.Escape && desk.full) { desk.full = false; return true }
     if (event.isCtrlPressed && !event.isAltPressed) {
         when (key) {
             Key.O -> desk.pickAndOpen()

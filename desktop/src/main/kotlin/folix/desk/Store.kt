@@ -34,7 +34,9 @@ data class Settings(
     /** Where tools put what they make. Empty is Documents, Folix. */ val outFolder: String = "", /** Or beside the file it was made from. */ val outBeside: Boolean = false,
     val edges: EdgeSettings = EdgeSettings(), val water: WaterSettings = WaterSettings(), val signer: String = "",
     /** Chosen in the colour picker, the last one first. */ val colours: List<Int> = emptyList(), /** Font files that were chosen. */ val fonts: List<String> = emptyList(),
-    val window: List<Int> = emptyList(), val maximised: Boolean = false, val recents: List<Recent> = emptyList()
+    val window: List<Int> = emptyList(), val maximised: Boolean = false, val recents: List<Recent> = emptyList(),
+    /** The PDFs in the tabs, from left to right, and the one in front. */ val session: List<String> = emptyList(), val sessionFront: String? = null,
+    /** Whether they are opened again without asking. */ val sessionReturns: Boolean = false
 )
 
 /** The last header and footer, for the next PDF. */
@@ -80,6 +82,22 @@ class Store(val folder: File) {
         old.copy(recents = all.filterIndexed { i, it -> i < 200 || it.pinned })
     }
 
+    /** [from] is called [to] now. All that is known about it stays. */
+    fun moved(from: File, to: File) {
+        val old = recent(from)
+        if (old != null) {
+            val cover = cover(old)
+            change { all -> all.copy(recents = all.recents.filter { it.path != to.absolutePath }.map { if (it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }) }
+            runCatching { cover.renameTo(cover(old.copy(path = to.absolutePath))) }
+        }
+        change { all -> all.copy(session = all.session.map { if (it == from.absolutePath) to.absolutePath else it }) }
+    }
+
+    fun gone(file: File) {
+        recent(file)?.let { cover(it).delete() }
+        change { all -> all.copy(recents = all.recents.filter { it.path != file.absolutePath }) }
+    }
+
     /** The first page of a file, as a small picture. Never of a locked one. */
     fun cover(recent: Recent) = File(covers, Integer.toHexString(recent.path.hashCode()) + "-" + recent.size + ".png")
     fun coverFolder(): File = covers.apply { mkdirs() }
@@ -104,9 +122,12 @@ data class ToolRescue(
 /** Unsaved work of one tab, kept on the disk in case the app or the computer stops. */
 @Serializable
 data class Rescue(
-    val name: String, val base: Int?, val sources: List<From>, val pages: List<Page>, val pictures: List<String> = emptyList(), val time: Long = 0
+    val name: String, val base: Int?, val sources: List<From>, val pages: List<Page>, val pictures: List<String> = emptyList(), val time: Long = 0,
+    val lines: List<Line>? = null
 ) {
     /** [changed] and [size] tell whether the file is still the same. [locked] ones ask for their password again. */
     @Serializable data class From(val path: String, val changed: Long, val size: Long, val locked: Boolean)
+    /** A line of the contents. [page] is a number in [pages]. */
+    @Serializable data class Line(val title: String, val page: Int?, val depth: Int, val was: Int?)
     @Serializable data class Page(val source: Int?, val index: Int, val turn: Int, val width: Float = 0f, val height: Float = 0f, val marks: List<Mark>? = null, val removed: List<Int> = emptyList())
 }

@@ -1,7 +1,10 @@
 package folix
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -63,12 +66,13 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
     val state = remember { place(store) }.let { (at, isMax) ->
         rememberWindowState(if (isMax) WindowPlacement.Maximized else WindowPlacement.Floating, position = WindowPosition(at.x.dp, at.y.dp), size = DpSize(at.width.dp, at.height.dp))
     }
+    var before by remember { mutableStateOf(state.placement) }
     fun close() {
         if (desk.ask != null) return
         scope.launch {
             speaker.stop()
             if (desk.closeAll()) {
-                store.change { it.copy(maximised = state.placement == WindowPlacement.Maximized) }
+                store.change { it.copy(maximised = (if (desk.full) before else state.placement) == WindowPlacement.Maximized) }
                 exitApplication()
             }
         }
@@ -87,13 +91,20 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
             one.listen { more -> scope.launch { desk.open(more); window.isMinimized = false; window.toFront(); window.requestFocus() } }
             if (tour != null) { Tour(desk, window, tour).run(); exitProcess(0) }
             desk.recover().join()
+            if (store.settings.sessionReturns) desk.openLastSession().join()
             desk.open(files)
+            // From here on, what is open is what comes back next time.
+            snapshotFlow { desk.row.filterIsInstance<folix.desk.Tab>().map { it.file } to desk.tab }.collectLatest { delay(300); desk.rememberSession() }
         }
         LaunchedEffect(state) {
             snapshotFlow { state.position to state.size }.collectLatest { (at, size) ->
                 delay(800)
                 if (state.placement == WindowPlacement.Floating && at.isSpecified) store.change { it.copy(window = listOf(at.x.value, at.y.value, size.width.value, size.height.value).map(Float::toInt)) }
             }
+        }
+        LaunchedEffect(desk.full) {
+            if (desk.full) { before = state.placement; state.placement = WindowPlacement.Fullscreen }
+            else if (state.placement == WindowPlacement.Fullscreen) state.placement = before
         }
         App(desk, speaker, chrome)
     }

@@ -185,6 +185,37 @@ fun Field(
     }
 }
 
+/** The same, for when some of the text is chosen from the start. */
+@Composable
+fun Field(
+    value: androidx.compose.ui.text.input.TextFieldValue, onChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit, hint: String, modifier: Modifier = Modifier, icon: ImageVector? = null, secret: Boolean = false, focus: FocusRequester? = null,
+    back: Color = LocalColours.current.hover, onDone: () -> Unit = {}, end: @Composable () -> Unit = {}
+) {
+    val colours = LocalColours.current
+    val touch = remember { MutableInteractionSource() }
+    val focused by touch.collectIsFocusedAsState()
+    val desk = LocalDesk.current
+    DisposableEffect(focused) {
+        // As it is now: when this is taken back, the state already says something else.
+        val had = focused
+        if (had) desk?.fieldFocused = true
+        onDispose { if (had) desk?.fieldFocused = false }
+    }
+    Row(
+        modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).background(back).border(if (focused) 1.5.dp else 0.dp, if (focused) colours.accentLine else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 11.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically
+    ) {
+        if (icon != null) Sign(icon, 16.dp, colours.muted)
+        BasicTextField(
+            value, onChange, Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = hint }, singleLine = true, textStyle = letters(colours.ink),
+            interactionSource = touch, cursorBrush = SolidColor(colours.accentLine), keyboardActions = KeyboardActions { onDone() }, keyboardOptions = KeyboardOptions.Default,
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) { if (value.text.isEmpty()) Words(hint, color = colours.muted); inner() } }
+        )
+        end()
+    }
+}
+
 @Composable
 fun Tick(text: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val colours = LocalColours.current

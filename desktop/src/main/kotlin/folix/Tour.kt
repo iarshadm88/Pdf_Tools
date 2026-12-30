@@ -107,6 +107,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         desk.chooser = object : Chooser {
             override suspend fun open(title: String, kinds: List<String>, many: Boolean) = openThis?.let(::listOf)
             override suspend fun save(title: String, folder: File?, name: String) = saveTo
+            override suspend fun saveAny(title: String, folder: File?, name: String) = saveTo
             override suspend fun folder(title: String): File? = null
         }
         desk.store.change { it.copy(outFolder = File(folder, "made").apply { deleteRecursively(); mkdirs() }.path) }
@@ -563,6 +564,128 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             for (tab in desk.tabs.toList()) desk.closeNow(tab)
             desk.store.change { it.copy(folders = it.folders - folder.path, recents = it.recents.filter { recent -> !recent.path.startsWith(folder.path) }) }
             folder.deleteRecursively()
+        }
+        val dressed = File(files, "Dressed.pdf")
+        suspend fun typeName(name: String) { until("the question") { desk.ask is Ask.Name }; delay(200); type(name) }
+        suspend fun answer(button: Int?) { until("the question") { desk.ask is Ask.Choice }; (desk.ask as Ask.Choice).answer.complete(button?.let { it to false }); delay(100) }
+        step("Contents list, attached files, marks as text") {
+            while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            PDDocument.load(lease).use { document ->
+                fun file(name: String, bytes: ByteArray) = org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification().apply {
+                    file = name; fileUnicode = name; embeddedFile = org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile(document, bytes.inputStream()).apply { size = bytes.size }
+                }
+                document.documentCatalog.names = org.apache.pdfbox.pdmodel.PDDocumentNameDictionary(document.documentCatalog).apply {
+                    embeddedFiles = org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode().apply { names = mapOf("a" to file("Orchard plan.pdf", File(files, "Orchard plan.pdf").readBytes()), "b" to file("setup.exe", byteArrayOf(77, 90)), "c" to file("Water levels.csv", "a;b".toByteArray())) }
+                }
+                document.save(dressed)
+            }
+            desk.open(dressed).join()
+            val tab = desk.tab!!
+            until("the files in it") { tab.attached.size == 3 && tab.lines.size == 4 }
+            desk.store.change { it.copy(sidebar = true) }
+            tab.go(8); delay(400)
+            // Contents is the second heading of the sidebar.
+            click(90 * desk.density to (if (desk.tabsInTitle) 40 else 40) * desk.density + (52 + 8 + 17) * desk.density)
+            photo("contents", 500)
+            desk.addLine(tab)
+            typeName("Garden")
+            photo("contents-name", 300)
+            press(KeyEvent.VK_ENTER)
+            until("the new line") { tab.lines.map { it.title }.getOrNull(2) == "Garden" }
+            desk.renameLine(tab, 0)
+            typeName("Home"); press(KeyEvent.VK_ENTER)
+            until("the other name") { tab.lines[0].title == "Home" }
+            desk.removeLine(tab, 4)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Z)
+            require(tab.lines.size == 5) { "Undo did not bring the line back" }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Y)
+            require(tab.lines.size == 4)
+            // Marks as text.
+            tab.add(tab.content.pages[3], folix.doc.Mark(MarkKind.HIGHLIGHT, 0xFFEE00, boxes = Tab.lines(tab.content.pages[3], tab.content.pages[3].source!!.text(3).text.indexOf("page").let { it until it + 4 })))
+            val notes = File(files, "notes.txt")
+            saveTo = notes
+            desk.saveNotes(tab).join()
+            require("Page 4" in notes.readText() && "- Highlight: page" in notes.readText()) { notes.readText() }
+            desk.store.change { it.copy(replaceQuietly = true) }
+            desk.save(tab).join()
+            until("the saved contents") { desk.busy == null && !tab.isChanged && tab.chapters.map { it.title } == listOf("Home", "2. Rent and costs", "Garden", "3. Repairs") }
+            PDDocument.load(dressed).use { require(it.documentCatalog.documentOutline.children().first().title == "Home") }
+            until("the files again") { tab.attached.size == 3 }
+            photo("contents-saved", 300)
+            // Files: a PDF opens here, a program is only offered to be saved, and the rest comes out whole.
+            desk.openAttached(tab, tab.attached.first { it.name == "setup.exe" })
+            photo("attached-program", 500)
+            answer(null)
+            val out = File(files, "levels.csv")
+            saveTo = out
+            desk.saveAttached(tab, tab.attached.first { it.name.endsWith(".csv") }).join()
+            require(out.readText() == "a;b")
+            if (AppFiles.isWindows) require("ZoneId=3" in File(out.path + ":Zone.Identifier").readText()) { "Windows would not know where it came from" }
+            desk.openAttached(tab, tab.attached.first { it.name == "Orchard plan.pdf" }).join()
+            until("the PDF from inside") { desk.tab?.name == "Orchard plan.pdf" && desk.busy == null }
+            require(desk.store.settings.recents.none { "attached-" in it.path }) { "A copy of ours is in the list" }
+            desk.closeNow(desk.tab!!)
+        }
+        step("Rename, Recycle Bin") {
+            val tab = desk.tabs.single()
+            tab.go(5); delay(300)
+            desk.rename(dressed)
+            typeName("Lease agreement")
+            require((desk.ask as Ask.Name).problem("Lease agreement") != null && (desk.ask as Ask.Name).problem("a/b") != null && (desk.ask as Ask.Name).problem("CON") != null) { "A name that is taken or impossible has to be refused" }
+            press(KeyEvent.VK_ENTER)
+            require(desk.ask is Ask.Name) { "It went on with a name that is taken" }
+            photo("rename-taken", 200)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_A)
+            type("Dressed up"); press(KeyEvent.VK_ENTER)
+            val now = File(files, "Dressed up.pdf")
+            until("the new name") { now.exists() && !dressed.exists() && tab.name == now.name && desk.busy == null }
+            require(tab.file == now.absoluteFile && tab.page == 5 && desk.store.recent(now) != null && desk.store.recent(dressed) == null)
+            // It goes on as before under its new name.
+            desk.turn(tab, setOf(tab.content.pages[0].id), 1)
+            desk.save(tab).join()
+            until("saving under the new name") { desk.busy == null && !tab.isChanged }
+            // Only the case of a letter.
+            desk.rename(now); typeName("dressed Up"); press(KeyEvent.VK_ENTER)
+            until("small letters") { files.list().orEmpty().any { it == "dressed Up.pdf" } && desk.busy == null }
+            val last = File(files, "dressed Up.pdf")
+            if (!AppFiles.isWindows) desk.bin = { file -> file.renameTo(File(folder, "bin.pdf")) }
+            desk.throwAway(last)
+            photo("bin", 500)
+            answer(null)
+            require(last.exists() && desk.tabs.size == 1)
+            desk.throwAway(last)
+            answer(0)
+            until("the bin") { !last.exists() && desk.tabs.isEmpty() && desk.busy == null }
+            require(desk.store.recent(last) == null)
+        }
+        step("The tabs of last time") {
+            val three = listOf(survey, lease, File(files, "Orchard plan.pdf"))
+            three.forEach { desk.open(it).join() }
+            desk.show(desk.tabs[1])
+            desk.rememberSession()
+            require(desk.closeAll() && desk.store.settings.session == three.map { it.absolutePath } && desk.store.settings.sessionFront == lease.absolutePath) { "${desk.store.settings.session}" }
+            desk.lastSession = desk.store.settings.session
+            desk.show(null)
+            photo("session", 700)
+            desk.openLastSession().join()
+            until("all three") { desk.tabs.size == 3 && desk.tab?.file == lease.absoluteFile || desk.tabs.size == 3 && desk.busy == null }
+            require(desk.lastSession.isEmpty())
+        }
+        step("Full screen") {
+            desk.show(desk.tabs[0]); delay(500)
+            val before = java.awt.Rectangle(window.bounds)
+            press(KeyEvent.VK_F11)
+            delay(1500)
+            val screen = window.graphicsConfiguration.bounds
+            photo("full", 200)
+            require(desk.full && window.width >= screen.width && window.height >= screen.height) { "${window.bounds} on $screen" }
+            val page = desk.tab!!.page
+            press(KeyEvent.VK_PAGE_DOWN); delay(500)
+            require(desk.tab!!.page > page) { "The keyboard does not turn the pages" }
+            press(KeyEvent.VK_ESCAPE); delay(1200)
+            require(!desk.full && kotlin.math.abs(window.width - before.width) < 3 && kotlin.math.abs(window.height - before.height) < 3) { "${window.bounds} was $before" }
+            photo("full-back", 300)
         }
         step("Forty tabs, and a title bar to hold") {
             while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
@@ -1027,7 +1150,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             delay(1500)
             robot.mouseWheel(0)
             val at = tool.at((line.left + line.right) / 2, (line.top + line.bottom) / 2, a4)
-            if (at.second < window.contentPane.height * desk.density - 60) click(at) else tool.marks += desk.tools.marksOn(tool.items.single(), tool.page).first { "example.com" in it.title }.key
+            if (at.second < window.contentPane.height * desk.density - 60 * desk.density) click(at) else tool.marks += desk.tools.marksOn(tool.items.single(), tool.page).first { "example.com" in it.title }.key
             until("two marks") { tool.marks.size == 2 }
             photo("tool-unmark", 1500)
             val made = words(done(tool).made.single().file)

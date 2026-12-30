@@ -49,6 +49,10 @@ object Writer {
                         if (page.id in content.marks || removed.isNotEmpty()) writer.write(pages[i], content.marks(page), removed, page.turn)
                     }
                     writer.finish()
+                    content.lines?.let { lines ->
+                        val places = content.pages.withIndex().associate { it.value.id to it.index }
+                        Contents.write(document, lines) { id -> places[id]?.let(pages::get) }
+                    }
                     protect(document, password)
                     document.save(file)
                 }
@@ -58,7 +62,7 @@ object Writer {
         }
     }
 
-    fun isUntouched(content: Content) = content.marks.isEmpty() && content.removed.isEmpty()
+    fun isUntouched(content: Content) = content.marks.isEmpty() && content.removed.isEmpty() && content.lines == null
 
     /** A locked PDF stays locked, with the password it was opened with. */
     internal fun protect(document: PDDocument, password: String?) {

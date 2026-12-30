@@ -58,6 +58,14 @@ fun Reader(desk: Desk, tab: Tab, speaker: Speaker, onMenu: (PageMenu) -> Unit) =
     val width = maxWidth
     val wide = width > 1500.dp
     val settings = desk.store.settings
+    if (desk.full) {
+        if (settings.layout == Layout.FIT) FitPages(desk, tab, onMenu) else ScrollingPages(desk, tab, onMenu)
+        var hint by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(3500); hint = false }
+        val said = desk.busy?.let { "$it…" } ?: "F11 or Esc brings everything back".takeIf { hint } ?: desk.message
+        if (said != null) Card(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), 0.dp) { Words(said, Modifier.padding(horizontal = 18.dp, vertical = 11.dp), lines = 3) }
+        return@BoxWithConstraints
+    }
     Column(Modifier.fillMaxSize()) {
         ReaderBar(desk, tab, width.value)
         if (tab.mode == Mode.ANNOTATE) PenBar(desk, tab, width.value)
@@ -246,6 +254,7 @@ private fun FootBar(desk: Desk, tab: Tab, speaker: Speaker) {
         Line(Modifier.padding(horizontal = 6.dp).size(1.dp, 18.dp))
         IconPress(LightboxIcons.Invert, "${settings.tint.title}. Press for the next colour", chosen = settings.tint != PageTint.WHITE, width = 32.dp, height = 28.dp, sign = 15.dp) { desk.store.change { it.copy(tint = PageTint.entries[(it.tint.ordinal + 1) % PageTint.entries.size]) } }
         IconPress(LightboxIcons.Speak, if (speaker.isOn) "Stop reading aloud" else "Read aloud from this page", chosen = speaker.isOn, width = 32.dp, height = 28.dp, sign = 15.dp) { if (speaker.isOn) speaker.stop() else speaker.start(desk, tab) }
+        IconPress(FullIcon, "Full screen", "F11", width = 32.dp, height = 28.dp, sign = 15.dp) { desk.fullScreen(true) }
         Line(Modifier.padding(horizontal = 6.dp).size(1.dp, 18.dp))
         if (settings.layout == Layout.SCROLL) {
             IconPress(LightboxIcons.Minus, "Smaller", "Ctrl −", width = 28.dp, height = 28.dp, sign = 14.dp) { zoomBy(desk, 1 / 1.2f) }
@@ -374,7 +383,7 @@ fun bars() = LocalColours.current.let { ScrollbarStyle(48.dp, 10.dp, RoundedCorn
 
 // region Beside the pages
 
-private enum class Side(val title: String) { PAGES("Pages"), CONTENTS("Contents"), BOOKMARKS("Bookmarks") }
+private enum class Side(val title: String) { PAGES("Pages"), CONTENTS("Contents"), BOOKMARKS("Bookmarks"), FILES("Files") }
 
 @Composable
 private fun Sidebar(desk: Desk, tab: Tab) {
@@ -386,17 +395,19 @@ private fun Sidebar(desk: Desk, tab: Tab) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             val search = tab.search
             if (search != null) SearchResults(desk, tab, search) else {
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp)) {
-                    Side.entries.forEach { one ->
+                Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp)) {
+                    val tight = tab.attached.isNotEmpty() && width < 280
+                    Side.entries.filter { it != Side.FILES || tab.attached.isNotEmpty() }.forEach { one ->
                         val on = side == one
                         Box(Modifier.weight(one.title.length + 3f).height(34.dp).pressable(radius = 6.dp) { side = one }.semantics { selected = on }.drawBehind { if (on) drawRect(colours.accentLine, Offset(0f, size.height - 2.dp.toPx())) }, Alignment.Center) {
-                            Words(one.title, color = if (on) colours.ink else colours.muted, weight = FontWeight.SemiBold)
+                            Words(one.title, color = if (on) colours.ink else colours.muted, weight = FontWeight.SemiBold, size = if (tight) 12 else 13)
                         }
                     }
                 }
                 when (side) {
                     Side.PAGES -> Thumbs(tab, width)
-                    Side.CONTENTS -> Contents(tab)
+                    Side.CONTENTS -> Contents(desk, tab)
+                    Side.FILES -> Files(desk, tab)
                     Side.BOOKMARKS -> Bookmarks(desk, tab)
                 }
             }
@@ -427,17 +438,58 @@ private fun Thumbs(tab: Tab, width: Float) {
 }
 
 @Composable
-private fun Contents(tab: Tab) {
-    val chapters = tab.chapters
-    if (chapters.isEmpty()) return Quiet("This PDF has no contents list.")
+private fun Contents(desk: Desk, tab: Tab) {
+    val lines = tab.lines
     val pages = tab.content.pages
-    val places = remember(chapters, pages) { chapters.map { chapter -> chapter.page?.let { to -> pages.indexOfFirst { it.source === tab.source && it.index == to } } ?: -1 } }
+    val numbers = remember(pages) { pages.withIndex().associate { it.value.id to it.index } }
+    val places = remember(lines, numbers) { lines.map { line -> line.page?.let(numbers::get) ?: -1 } }
     val now = places.indexOfLast { it >= 0 && it <= tab.page }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-        itemsIndexed(chapters) { i, chapter ->
-            Row(Modifier.fillMaxWidth().pressable(enabled = places[i] >= 0) { tab.go(places[i]) }.padding(start = (8 + chapter.depth * 16).dp, end = 8.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(8.dp)) {
-                Words(chapter.title, Modifier.weight(1f), weight = if (i == now) FontWeight.Bold else FontWeight.Normal, lines = 3)
-                if (places[i] >= 0) Words("${places[i] + 1}", color = LocalColours.current.muted)
+    val state = rememberLazyListState((now - 3).coerceAtLeast(0))
+    var menu by remember(tab) { mutableStateOf<Int?>(null) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        Box(Modifier.padding(top = 8.dp)) { Press("Add page ${tab.page + 1}", icon = LightboxIcons.Plus) { desk.addLine(tab) } }
+        if (lines.isEmpty()) Quiet("This PDF has no contents list. Go to where a chapter begins and add it. The list is saved in the PDF.")
+        Box(Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(vertical = 6.dp)) {
+                itemsIndexed(lines) { i, line ->
+                    Box {
+                        Row(
+                            Modifier.fillMaxWidth().onRightClick(i) { menu = i }.pressable(radius = 6.dp) { if (places[i] >= 0) tab.go(places[i]) }.padding(start = (8 + line.depth * 16).dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+                            Arrangement.spacedBy(8.dp)
+                        ) {
+                            Words(line.title, Modifier.weight(1f), if (places[i] >= 0) LocalColours.current.ink else LocalColours.current.muted, if (i == now) FontWeight.Bold else FontWeight.Normal, lines = 3)
+                            if (places[i] >= 0) Words("${places[i] + 1}", color = LocalColours.current.muted)
+                        }
+                        if (menu == i) Popover({ menu = null }) {
+                            Card(Modifier.width(250.dp)) {
+                                val below = lines.drop(i + 1).takeWhile { it.depth > line.depth }.size
+                                MenuItem("Rename", icon = LightboxIcons.EditText) { menu = null; desk.renameLine(tab, i) }
+                                MenuItem(if (below == 0) "Remove" else "Remove, with $below below it", icon = LightboxIcons.Delete) { menu = null; desk.removeLine(tab, i) }
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bars())
+        }
+        if (lines.isNotEmpty()) Words("Right-click a line to rename or remove it.", Modifier.padding(8.dp), LocalColours.current.muted, lines = 2)
+    }
+}
+
+/** What is attached to the PDF. */
+@Composable
+private fun Files(desk: Desk, tab: Tab) = Column(Modifier.fillMaxSize().padding(8.dp)) {
+    val colours = LocalColours.current
+    Quiet("These files are inside this PDF. Only open them if you trust where it came from.")
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(tab.attached) { file ->
+            Row(Modifier.fillMaxWidth().pressable(radius = 8.dp) { desk.openAttached(tab, file) }.padding(start = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Sign(LightboxIcons.Document, 18.dp, colours.muted)
+                Column(Modifier.weight(1f)) {
+                    Words(file.name, lines = 2)
+                    Words(size(file.size) + (file.page?.let { ", page ${it + 1}" } ?: ""), color = colours.muted)
+                }
+                IconPress(LightboxIcons.Save, "Save ${file.name}", width = 32.dp, height = 32.dp, sign = 16.dp) { desk.saveAttached(tab, file) }
             }
         }
     }
@@ -449,7 +501,8 @@ private fun Bookmarks(desk: Desk, tab: Tab) {
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Press(if (tab.page in marked) "Take the bookmark off page ${tab.page + 1}" else "Bookmark page ${tab.page + 1}", icon = if (tab.page in marked) LightboxIcons.Bookmarked else LightboxIcons.Bookmark) { desk.bookmark(tab, tab.page) }
         marked.filter { it < tab.content.pages.size }.forEach { page ->
-            val title = tab.chapters.lastOrNull { it.page != null && it.page <= page }?.title
+            val here = tab.content.pages.withIndex().associate { it.value.id to it.index }
+            val title = tab.lines.lastOrNull { line -> line.page?.let(here::get)?.let { it <= page } == true }?.title
             Row(Modifier.fillMaxWidth().pressable { tab.go(page) }.padding(10.dp), Arrangement.spacedBy(8.dp)) { Words("Page ${page + 1}", weight = FontWeight.SemiBold); Words(title.orEmpty(), Modifier.weight(1f), LocalColours.current.muted) }
         }
         if (marked.isEmpty()) Quiet("Bookmarks stay on this computer. They do not change the PDF.")
@@ -483,21 +536,19 @@ private fun SearchResults(desk: Desk, tab: Tab, search: Search) {
     }
 }
 
-private val KINDS_ELSEWHERE = mapOf(1 to "Note", 3 to "Text", 4 to "Line", 5 to "Rectangle", 6 to "Circle", 9 to "Highlight", 10 to "Underline", 12 to "Strikethrough", 13 to "Stamp", 15 to "Drawing")
 
 @Composable
 private fun MarksPanel(desk: Desk, tab: Tab) {
     val colours = LocalColours.current
-    class Entry(val page: Int, val ref: PageRef, val icon: androidx.compose.ui.graphics.vector.ImageVector, val text: String, val id: String?)
     val content = tab.content
-    val entries = content.pages.flatMapIndexed { i, page ->
-        content.marks(page).map { mark ->
-            val words = when { mark.text.isNotBlank() -> mark.text.replace('\n', ' '); mark.kind.isOnText -> remember(mark) { words(page, mark) }.ifEmpty { mark.kind.title }; else -> mark.kind.title }
-            Entry(i, page, iconOf(mark.kind), words, mark.id)
-        } + content.others(page).filter { it.subtype != 14 }.map { Entry(i, page, if (it.subtype == 1) LightboxIcons.Note else LightboxIcons.Annotate, it.contents.ifBlank { KINDS_ELSEWHERE[it.subtype] ?: "Mark" }.replace('\r', ' ').replace('\n', ' '), null) }
-    }
+    // Words are read once for each mark.
+    val known = remember(tab) { HashMap<String, String>() }
+    val entries = content.pages.flatMapIndexed { i, page -> Notes.of(i, page, content, known) }
     Column(Modifier.width(300.dp).fillMaxHeight().background(colours.surface).padding(horizontal = 10.dp, vertical = 14.dp)) {
-        Words("Marks in this PDF", Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp), size = 18, weight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Words("Marks in this PDF", Modifier.weight(1f), size = 18, weight = FontWeight.SemiBold)
+            if (entries.isNotEmpty()) IconPress(LightboxIcons.Save, "Save this list as text", width = 32.dp, height = 32.dp, sign = 16.dp) { desk.saveNotes(tab) }
+        }
         if (entries.isEmpty()) Quiet("Nothing is marked yet. Choose a pen above and draw, or pull over words to highlight them.")
         LazyColumn(Modifier.fillMaxSize()) {
             items(entries) { entry ->
@@ -506,23 +557,13 @@ private fun MarksPanel(desk: Desk, tab: Tab) {
                     tab.go(entry.page)
                     entry.id?.let { tab.mode = Mode.ANNOTATE; tab.picked = entry.ref.id to it }
                 }.padding(10.dp), Arrangement.spacedBy(12.dp)) {
-                    Sign(entry.icon, 18.dp, colours.muted)
+                    Sign(entry.kind?.let(::iconOf) ?: if (entry.isNote) LightboxIcons.Note else LightboxIcons.Annotate, 18.dp, colours.muted)
                     Column(Modifier.weight(1f)) { Words(entry.text, lines = 3); Words("Page ${entry.page + 1}", color = colours.muted) }
                 }
             }
         }
     }
 }
-
-private fun words(page: PageRef, mark: folix.doc.Mark): String = runCatching {
-    val text = page.source!!.text(page.index)
-    val out = StringBuilder()
-    mark.boxes.forEach { box ->
-        val letters = text.text.indices.filter { i -> text.isDrawn(i) && text.box(i).middle in box }
-        if (letters.isNotEmpty()) out.append(text.text.substring(letters.first(), letters.last() + 1)).append(' ')
-    }
-    out.toString().replace(Regex("\\s+"), " ").trim()
-}.getOrDefault("")
 
 fun iconOf(kind: MarkKind) = when (kind) {
     MarkKind.PEN -> LightboxIcons.Annotate; MarkKind.HIGHLIGHT, MarkKind.HIGHLIGHTER -> LightboxIcons.Highlighter; MarkKind.UNDERLINE -> LightboxIcons.Underline

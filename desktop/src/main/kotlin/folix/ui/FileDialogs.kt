@@ -63,7 +63,7 @@ internal object FileDialogs {
     }
 
     suspend fun save(owner: Pointer?, title: String, folder: File?, name: String, filter: Filter) = shown(owner, true, title, FORCE_FILES or ASK_REPLACE, listOf(filter), {
-        check(it.call(SET_EXTENSION, WString(filter.kinds.first())))
+        if (filter.kinds.first() != "*") check(it.call(SET_EXTENSION, WString(filter.kinds.first())))
         check(it.call(SET_NAME, WString(name)))
         if (folder?.isDirectory == true) {
             val result = PointerByReference()

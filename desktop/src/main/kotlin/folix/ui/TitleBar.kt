@@ -60,6 +60,14 @@ class Chrome(private val window: ComposeWindow) {
     /** The room that Windows needs for its three buttons. */
     val right: Float get() = bar?.rightInset ?: 0f
 
+    /** A window that fills the screen has no bar to hold, and no buttons over its page. */
+    fun full(on: Boolean) {
+        runCatching {
+            bar?.height = if (on) 1f else HEIGHT
+            bar?.putProperty("controls.visible", !on)
+        }
+    }
+
     fun dark(on: Boolean) { runCatching { bar?.putProperty("controls.dark", on) } }
 
     /** Says whether the mouse is on something of ours, or on the empty bar, which moves the window. */

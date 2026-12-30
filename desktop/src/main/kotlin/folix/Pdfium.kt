@@ -64,6 +64,11 @@ private interface PdfiumLibrary : Library {
     fun FPDFAction_GetDest(document: Pointer, action: Pointer): Pointer?
     fun FPDFAction_GetURIPath(document: Pointer, action: Pointer, buffer: Pointer?, size: NativeLong): NativeLong
     fun FPDFDest_GetDestPageIndex(document: Pointer, destination: Pointer): Int
+    fun FPDFDoc_GetAttachmentCount(document: Pointer): Int
+    fun FPDFDoc_GetAttachment(document: Pointer, index: Int): Pointer?
+    fun FPDFAnnot_GetFileAttachment(annotation: Pointer): Pointer?
+    fun FPDFAttachment_GetName(attachment: Pointer, buffer: Pointer?, size: NativeLong): NativeLong
+    fun FPDFAttachment_GetFile(attachment: Pointer, buffer: Pointer?, size: NativeLong, needed: com.sun.jna.ptr.NativeLongByReference): Int
     fun FPDFBookmark_GetFirstChild(document: Pointer, bookmark: Pointer?): Pointer?
     fun FPDFBookmark_GetNextSibling(document: Pointer, bookmark: Pointer): Pointer?
     fun FPDFBookmark_GetTitle(bookmark: Pointer, buffer: Pointer?, size: NativeLong): NativeLong
@@ -91,6 +96,24 @@ class PageText(val text: String, private val boxes: FloatArray) {
 
 /** Leads to a page of the same file, counted from 0, or to an address. */
 class PageLink(val box: Box, val page: Int?, val address: String?)
+
+/** A file inside the PDF: number [at] of its list, or, on [page], of the annotations there. */
+class Attached(val name: String, val size: Long, val page: Int?, val at: Int) {
+    companion object {
+        /** The kind of annotation that holds a file. */
+        const val PINNED = 17
+
+        /** Only a name, whatever the PDF says: no folders, nothing that Windows would stumble over. */
+        fun plain(name: String): String = name.replace('\\', '/').substringAfterLast('/')
+            .map { if (it in ":*?\"<>|" || it.isISOControl() || it.category == CharCategory.FORMAT) ' ' else it }.joinToString("")
+            .replace(Regex("\\s+"), " ").trim().trim('.', ' ').let { clean ->
+                val end = clean.substringAfterLast('.', "").takeIf { it.length in 1..10 && clean.length > it.length + 1 }
+                val base = (if (end == null) clean else clean.dropLast(end.length + 1)).trim().take(120)
+                (if (base.isEmpty() || base.uppercase() in RESERVED) "file $base".trim() else base) + (end?.let { ".$it" } ?: "")
+            }
+        private val RESERVED = setOf("CON", "PRN", "AUX", "NUL") + (1..9).flatMap { listOf("COM$it", "LPT$it") }
+    }
+}
 
 class Chapter(val title: String, val page: Int?, val depth: Int)
 
@@ -291,11 +314,15 @@ object Pdfium {
         /** Quarter turns clockwise that the file itself asks for. */
         fun rotation(index: Int): Int = onPage(index) { library.FPDFPage_GetRotation(it) } ?: 0
 
+        /** The annotations with a file, by page, of the pages looked at so far. */
+        private val pinned = java.util.concurrent.ConcurrentSkipListMap<Int, java.util.SortedSet<Int>>()
+
         fun annotations(index: Int): List<FileAnnotation> = onPage(index) { page ->
             val place = Place(page)
             val found = mutableListOf<FileAnnotation>()
             for (i in 0 until library.FPDFPage_GetAnnotCount(page)) onAnnotation(page, i) { annotation ->
                 val subtype = library.FPDFAnnot_GetSubtype(annotation)
+                if (subtype == Attached.PINNED) pinned.merge(index, sortedSetOf(i)) { old, new -> java.util.TreeSet(old + new) }
                 val rectangle = Memory(16)
                 if (subtype !in MARKS || library.FPDFAnnot_GetRect(annotation, rectangle) == 0) return@onAnnotation
                 fun value(key: String) = string(library.FPDFAnnot_GetStringValue(annotation, key, null, NativeLong(0))) { buffer, size -> library.FPDFAnnot_GetStringValue(annotation, key, buffer, size) }
@@ -341,6 +368,45 @@ object Pdfium {
             }
             walk(library.FPDFBookmark_GetFirstChild(pointer, null), 0)
             found
+        }
+
+        /** Those in the list of the PDF, and those pinned to the pages looked at so far. A file that is both in the list and on a page is given once. */
+        fun attachments(): List<Attached> = synchronized(lock) {
+            if (closed) return emptyList()
+            val found = (0 until library.FPDFDoc_GetAttachmentCount(pointer).coerceIn(0, 1000)).mapNotNull { at ->
+                library.FPDFDoc_GetAttachment(pointer, at)?.let { Attached(attachmentName(it), attachmentSize(it), null, at) }
+            }.toMutableList()
+            pinned.forEach { (page, all) ->
+                onPage(page) { opened ->
+                    all.forEach { at -> onAttachment(opened, at) { file -> Attached(attachmentName(file), attachmentSize(file), page, at) }?.takeIf { one -> found.none { it.name == one.name && it.size == one.size } }?.let(found::add) }
+                }
+            }
+            found.filter { it.size > 0 }
+        }
+
+        fun attachment(which: Attached): ByteArray? = synchronized(lock) {
+            if (closed) return null
+            fun read(file: Pointer): ByteArray? {
+                val size = attachmentSize(file)
+                if (size !in 1..Int.MAX_VALUE.toLong()) return null
+                val buffer = Memory(size)
+                val written = com.sun.jna.ptr.NativeLongByReference()
+                return if (library.FPDFAttachment_GetFile(file, buffer, NativeLong(size), written) != 0 && written.value.toLong() == size) buffer.getByteArray(0, size.toInt()) else null
+            }
+            if (which.page == null) library.FPDFDoc_GetAttachment(pointer, which.at)?.let(::read)
+            else onPage(which.page) { page -> onAttachment(page, which.at, ::read) }
+        }
+
+        private fun <T> onAttachment(page: Pointer, at: Int, use: (Pointer) -> T?): T? {
+            val annotation = library.FPDFPage_GetAnnot(page, at) ?: return null
+            return try { library.FPDFAnnot_GetFileAttachment(annotation)?.let(use) } finally { library.FPDFPage_CloseAnnot(annotation) }
+        }
+
+        private fun attachmentName(file: Pointer) = Attached.plain(string(library.FPDFAttachment_GetName(file, null, NativeLong(0))) { buffer, size -> library.FPDFAttachment_GetName(file, buffer, size) })
+
+        private fun attachmentSize(file: Pointer): Long {
+            val needed = com.sun.jna.ptr.NativeLongByReference()
+            return if (library.FPDFAttachment_GetFile(file, null, NativeLong(0), needed) != 0) needed.value.toLong() else 0
         }
 
         /** What PDFium has understood of the file, written anew. */

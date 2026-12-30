@@ -79,7 +79,7 @@ fun Home(desk: Desk, look: HomeLook) = BoxWithConstraints(Modifier.fillMaxSize()
     val words = look.words
     val entries = look.entries
     val recents = desk.store.settings.recents.filter { !it.left }
-    LaunchedEffect(shelf, words, desk.store.settings.recents) {
+    LaunchedEffect(shelf, words, desk.store.settings.recents, desk.filesChanged) {
         look.complete = false
         val wanted = words.trim().lowercase()
         if (wanted.isNotEmpty()) delay(200)
@@ -144,6 +144,7 @@ fun Home(desk: Desk, look: HomeLook) = BoxWithConstraints(Modifier.fillMaxSize()
                 Words(if (strip) "Keep reading" else when (val now = shelf) { Shelf.Recents -> "Recent"; Shelf.Pinned -> "Pinned"; Shelf.Made -> "Made by Folix"; is Shelf.Folder -> File(now.path).name }, Modifier.weight(1f), size = 22, weight = FontWeight.Bold)
                 Field(words, look::search, "Search your PDFs", Modifier.width(if (big) 360.dp else 260.dp), LightboxIcons.Search, back = colours.surface) { if (words.isNotEmpty()) IconPress(LightboxIcons.Close, "Clear", width = 24.dp, height = 24.dp, sign = 11.dp) { look.search("") } }
             }
+            if (desk.lastSession.isNotEmpty()) LastSession(desk)
             if (strip) KeepReading(desk, reading, if (big) 7 else 4)
             FileTable(desk, entries, look.list, Modifier.weight(1f), if (words.isNotBlank()) "No PDF of that name was found in your folders." else when (shelf) {
                 Shelf.Recents -> "PDFs you open show up here. Drop one anywhere in this window to begin."
@@ -183,6 +184,21 @@ private fun Cover(desk: Desk, recent: Recent, width: Dp) {
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         else Sign(if (recent.locked) LightboxIcons.Lock else LightboxIcons.Document, 28.dp, LocalColours.current.muted)
     }
+}
+
+/** The way back to what was open when Folix was closed. */
+@Composable
+private fun LastSession(desk: Desk) = Row(
+    Modifier.fillMaxWidth().padding(bottom = 18.dp).background(LocalColours.current.surface, RoundedCornerShape(10.dp)).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterVertically
+) {
+    val files = desk.lastSession
+    Column(Modifier.weight(1f)) {
+        Words(if (files.size == 1) "One PDF was open last time" else "${files.size} PDFs were open last time", weight = FontWeight.SemiBold)
+        Words(files.joinToString(", ") { File(it).name.removeSuffix(".pdf") }, color = LocalColours.current.muted)
+    }
+    Press(if (files.size == 1) "Open it again" else "Open them again", Kind.MAIN) { desk.openLastSession() }
+    IconPress(LightboxIcons.Close, "Not now", width = 32.dp, height = 32.dp, sign = 12.dp) { desk.lastSession = emptyList() }
 }
 
 @Composable
@@ -248,7 +264,10 @@ private fun FileMenu(desk: Desk, entry: Entry, at: Offset, onClose: () -> Unit) 
             MenuItem("Open") { onClose(); desk.open(entry.file) }
             MenuItem("Show it in its folder") { onClose(); Sharing.show(desk, entry.file) }
             MenuItem(if (entry.pinned) "Take the pin out" else "Pin") { onClose(); desk.store.remember(entry.file) { it.copy(pinned = !it.pinned, left = false, size = entry.size, opened = if (it.opened == 0L) entry.opened else it.opened) } }
+            MenuItem("Rename") { onClose(); desk.rename(entry.file) }
             if (entry.recent != null && !entry.recent.left) MenuItem("Take off this list") { onClose(); desk.store.remember(entry.file) { it.copy(left = true, pinned = false, made = false) } }
+            MenuLine()
+            MenuItem("Delete", danger = true) { onClose(); desk.throwAway(entry.file) }
         }
     }
 }

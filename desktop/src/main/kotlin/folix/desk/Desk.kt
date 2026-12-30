@@ -38,6 +38,8 @@ sealed interface Ask {
     /** Answers with the number of the button, or null if it was closed. The first button is the main one. */
     class Choice(val title: String, val text: String, val buttons: List<String>, val remember: String? = null, val answer: CompletableDeferred<Pair<Int, Boolean>?>) : Ask
     class Print(val tab: Tab) : Ask
+    /** A name to type. [problem] says what is wrong with one, or null. */
+    class Name(val title: String, val text: String, val first: String, val hint: String, val button: String, val problem: (String) -> String?, val answer: CompletableDeferred<String?>) : Ask
     /** To draw a signature, or to type it. */
     class Pad(val tool: ToolTab, val draws: Boolean) : Ask
     class Text(val title: String, val text: String) : Ask
@@ -190,6 +192,12 @@ class Desk(val store: Store) {
         return try { answer.await() } finally { ask = before }
     }
 
+    private suspend fun name(title: String, text: String, first: String, hint: String, button: String, problem: (String) -> String? = { null }): String? {
+        val answer = CompletableDeferred<String?>()
+        ask = Ask.Name(title, text, first, hint, button, problem, answer)
+        return try { answer.await() } finally { ask = null }
+    }
+
     private suspend fun password(name: String, wrong: Boolean): String? {
         val answer = CompletableDeferred<String?>()
         ask = Ask.Password(name, wrong, answer)
@@ -264,7 +272,7 @@ class Desk(val store: Store) {
         closed.removeAll { it.file == path }
         tabs += made
         show(made)
-        store.remember(path) { it.copy(opened = System.currentTimeMillis(), pages = source.sizes.size, size = path.length(), locked = source.password != null, left = false) }
+        if (!isCopy(path)) store.remember(path) { it.copy(opened = System.currentTimeMillis(), pages = source.sizes.size, size = path.length(), locked = source.password != null, left = false) }
         look(made)
     }
 
@@ -275,6 +283,8 @@ class Desk(val store: Store) {
         val source = tab.source ?: return@launch
         val chapters = withContext(Dispatchers.IO) { runCatching { source.document.chapters() }.getOrDefault(emptyList()) }
         tab.chapters = chapters
+        // Those pinned to pages come when all pages have been looked at.
+        tab.attached = withContext(Dispatchers.IO) { runCatching { source.attachments() }.getOrDefault(emptyList()) }
         withContext(Dispatchers.IO) {
             val recent = store.recent(source.file) ?: return@withContext
             val cover = store.cover(recent)
@@ -295,6 +305,7 @@ class Desk(val store: Store) {
                 if (i % 8 == 7) delay(4)
             }
         }
+        if (tab in tabs && tab.source === source) tab.attached = withContext(Dispatchers.IO) { runCatching { source.attachments() }.getOrDefault(emptyList()) }
     }
 
     fun showTool(to: ToolTab) {
@@ -348,6 +359,7 @@ class Desk(val store: Store) {
         val source = tab.source ?: return saveAsNow(tab)
         if (!tab.isChanged) { message = "There is nothing new to save"; return true }
         val file = source.file
+        if (isCopy(file)) return saveAsNow(tab)
         if (file.exists() && Source.stampOf(file) != source.stamp) {
             val answer = choose("${file.name} was changed by another app", "If you replace it, what the other app did is lost.", "Save a copy", "Replace it")
             when (answer?.first) { 0 -> return saveAsNow(tab); 1 -> Unit; else -> return false }
@@ -360,7 +372,8 @@ class Desk(val store: Store) {
             when (answer?.first) { 0 -> if (answer.second) store.change { it.copy(replaceQuietly = true) }; 1 -> return saveAsNow(tab); else -> return false }
         }
         val content = tab.content
-        val same = content.isWhole(source) && content.removed.isEmpty()
+        // Another contents list numbers its lines anew, so this too is a new beginning.
+        val same = content.isWhole(source) && content.removed.isEmpty() && content.lines == null
         letGo(source, except = tab)
         try {
             withContext(Dispatchers.IO) { Writer.save(source, content, file, before = source::release) }
@@ -376,8 +389,8 @@ class Desk(val store: Store) {
     }
 
     private suspend fun saveAsNow(tab: Tab): Boolean {
-        val suggestion = tab.file ?: File(System.getProperty("user.home") + "/Documents", tab.name.removeSuffix(".pdf") + ".pdf")
-        val target = dialogs.save("Save a copy", suggestion.parentFile, if (tab.file == null) suggestion.name else suggestion.nameWithoutExtension + " copy.pdf") ?: return false
+        val suggestion = tab.file?.takeIf { !isCopy(it) } ?: File(System.getProperty("user.home") + "/Documents", tab.name.removeSuffix(".pdf") + ".pdf")
+        val target = dialogs.save("Save a copy", suggestion.parentFile, if (tab.file == null || isCopy(tab.file!!)) suggestion.name else suggestion.nameWithoutExtension + " copy.pdf") ?: return false
         if (tab.source?.file == target.absoluteFile) return saveNow(tab)
         if (tabs.any { it.file == target.absoluteFile }) { message = "${target.name} is open. Choose another name."; return false }
         val source = tab.source
@@ -440,7 +453,7 @@ class Desk(val store: Store) {
             }
         }
         remember(tab)
-        tab.file?.takeIf { tab.source != null }?.let { file ->
+        tab.file?.takeIf { tab.source != null && !isCopy(it) }?.let { file ->
             closed += Closed(file.absoluteFile, tab.page, tab.seat)
             if (closed.size > 30) closed.removeAt(0)
         }
@@ -453,13 +466,18 @@ class Desk(val store: Store) {
         return true
     }
 
-    private fun remember(tab: Tab) { tab.file?.let { file -> if (tab.source != null) store.remember(file) { it.copy(page = tab.page) } } }
+    /** A PDF out of another PDF is only a copy of ours, and goes when Folix does. */
+    private fun isCopy(file: File) = file.path.startsWith(copies.path + File.separator)
+
+    private fun remember(tab: Tab) { tab.file?.let { file -> if (tab.source != null && !isCopy(file)) store.remember(file) { it.copy(page = tab.page) } } }
 
     /** True once every tab may be closed. */
     suspend fun closeAll(): Boolean {
         while (busy != null) delay(20)
-        for (tab in tabs.toList()) if (!closeNow(tab)) return false
-        for (tool in tools.open.toList()) if (!tools.close(tool)) return false
+        rememberSession()
+        leaving = true
+        for (tab in tabs.toList()) if (!closeNow(tab)) { leaving = false; return false }
+        for (tool in tools.open.toList()) if (!tools.close(tool)) { leaving = false; return false }
         copies.deleteRecursively()
         return true
     }
@@ -486,12 +504,14 @@ class Desk(val store: Store) {
                 val pages = content.pages.map { page ->
                     Rescue.Page(page.source?.let(sources::indexOf), page.index, page.turn, page.flat.width, page.flat.height, content.marks[page.id], content.removed.filter { it.page == page.id }.map { it.index })
                 }
+                val places = content.pages.withIndex().associate { it.value.id to it.index }
+                val lines = content.lines?.map { Rescue.Line(it.title, it.page?.let(places::get), it.depth, it.was) }
                 val pictures = content.marks.values.flatten().mapNotNull { it.picture }.distinct()
                 store.recovery.mkdirs()
                 pictures.forEach { picture -> File(store.recovery, "$picture.picture").let { if (!it.exists()) it.writeBytes(folix.Vault.sealed(Pictures[picture]!!.bytes)) } }
                 val from = sources.map { Rescue.From(it.file.path, it.stamp.first, it.stamp.second, it.password != null) }
                 val temp = File(file.path + ".new")
-                temp.writeBytes(folix.Vault.sealed(json.encodeToString(Rescue.serializer(), Rescue(name, source?.let(sources::indexOf), from, pages, pictures, System.currentTimeMillis())).toByteArray()))
+                temp.writeBytes(folix.Vault.sealed(json.encodeToString(Rescue.serializer(), Rescue(name, source?.let(sources::indexOf), from, pages, pictures, System.currentTimeMillis(), lines)).toByteArray()))
                 java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
         }
@@ -546,7 +566,7 @@ class Desk(val store: Store) {
         val base = rescue.base?.let(sources::get)
         val first = if (base != null) Content(List(base.sizes.size) { PageRef(base, it) }) else Content(pages)
         val tab = Tab(base, first, rescue.name)
-        tab.change(Content(pages, marks, removed))
+        tab.change(Content(pages, marks, removed, rescue.lines?.map { folix.doc.ContentsLine(it.title, it.page?.let(pages::getOrNull)?.id, it.depth, it.was) }))
         tab.markUnsaved()
         tab.seat = seat()
         tabs += tab
@@ -640,6 +660,171 @@ class Desk(val store: Store) {
         }
     }
 
+    // region The contents list, notes and attached files
+
+    fun addLine(tab: Tab) = scope.launch {
+        val page = tab.content.pages[tab.page]
+        val title = name("Add page ${tab.page + 1} to the contents", "The list is saved in the PDF.", "", "Chapter title", "Add") ?: return@launch
+        val places = tab.content.pages.withIndex().associate { it.value.id to it.index }
+        tab.changeLines(folix.doc.Contents.with(tab.lines, folix.doc.Contents.clean(title), page.id) { places[it] ?: -1 })
+    }
+
+    fun renameLine(tab: Tab, at: Int) = scope.launch {
+        val line = tab.lines.getOrNull(at) ?: return@launch
+        val title = folix.doc.Contents.clean(name("Rename this chapter", "The new name is saved in the PDF.", line.title, "Chapter title", "Rename") ?: return@launch)
+        if (title != line.title) tab.changeLines(tab.lines.toMutableList().also { it[at] = line.copy(title = title) })
+    }
+
+    fun removeLine(tab: Tab, at: Int) = tab.changeLines(folix.doc.Contents.without(tab.lines, at))
+
+    /** Everything that is marked, as text to keep or send. */
+    fun saveNotes(tab: Tab) = work("Saving") {
+        val target = dialogs.saveAny("Save the notes", tab.file?.parentFile, tab.name.removeSuffix(".pdf") + ", notes.txt") ?: return@work
+        withContext(Dispatchers.IO) {
+            tab.content.pages.forEach { page -> page.source?.read(page.index) }
+            replaceWith(target, Notes.text(tab).toByteArray())
+        }
+        message = "Saved as ${target.name}"
+    }
+
+    private fun replaceWith(target: File, bytes: ByteArray) {
+        val temp = File(target.parentFile, ".${target.name}.${System.nanoTime()}.new")
+        try {
+            temp.writeBytes(bytes)
+            java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
+    }
+
+    private suspend fun bytesOf(tab: Tab, file: folix.Attached) = withContext(Dispatchers.IO) { tab.source?.document?.attachment(file) } ?: throw java.io.IOException("${file.name} could not be read from the PDF")
+
+    /** Windows warns about files from outside. One from a PDF is no better than one from a mail. */
+    private fun fromOutside(file: File) { if (folix.AppFiles.isWindows) runCatching { File(file.path + ":Zone.Identifier").writeText("[ZoneTransfer]\r\nZoneId=3\r\n") } }
+
+    fun saveAttached(tab: Tab, file: folix.Attached) = work("Saving") {
+        val target = dialogs.saveAny("Save the attached file", tab.file?.parentFile, file.name) ?: return@work
+        if (tabs.any { it.file == target.absoluteFile }) { message = "${target.name} is open. Choose another name."; return@work }
+        val bytes = bytesOf(tab, file)
+        withContext(Dispatchers.IO) { replaceWith(target, bytes); fromOutside(target) }
+        message = "Saved as ${target.name}"
+    }
+
+    /** Opens it here if it is a PDF or a picture, or in the app for it. Programs and the like are only ever saved. */
+    fun openAttached(tab: Tab, file: folix.Attached) = scope.launch {
+        val kind = file.name.substringAfterLast('.', "").lowercase()
+        if (kind != "pdf" && kind !in OPENED_ELSEWHERE) {
+            val answer = choose("Folix does not open this kind of file", "${file.name} could do something on your computer. Save it only if you trust where the PDF came from.", "Save it", "Cancel")
+            if (answer?.first == 0) saveAttached(tab, file)
+            return@launch
+        }
+        try {
+            val bytes = bytesOf(tab, file)
+            val copy = withContext(Dispatchers.IO) { File(copies, "attached-${System.nanoTime()}").apply { mkdirs() }.let { File(it, file.name) }.apply { writeBytes(bytes); fromOutside(this) } }
+            if (kind == "pdf") open(copy) else withContext(Dispatchers.IO) { java.awt.Desktop.getDesktop().open(copy) }
+        } catch (e: Exception) { fail("Opening ${file.name}", e) }
+    }
+
+    // endregion
+
+    // region Files on the disk
+
+    /** Goes up when files were renamed or thrown away, for lists that look at folders. */
+    var filesChanged by mutableStateOf(0); private set
+
+    fun rename(file: File) = scope.launch {
+        val ending = file.extension.let { if (it.isEmpty()) "" else ".$it" }
+        fun full(typed: String) = File(file.parentFile, typed.trim().let { if (ending.isNotEmpty() && it.endsWith(ending, true)) it.dropLast(ending.length).trim() else it } + ending)
+        val typed = name("Rename this file", "In the folder “${file.parentFile?.name}”", file.nameWithoutExtension, "File name", "Rename") { typed ->
+            val base = full(typed).name.removeSuffix(ending)
+            when {
+                typed.any { it in "\\/:*?\"<>|" || it.isISOControl() } -> "A name cannot contain \\ / : * ? \" < > or |"
+                base.isBlank() || base.endsWith(".") || folix.Attached.plain(base + ending) != base + ending -> "Windows does not take this name"
+                full(typed).exists() && !full(typed).name.equals(file.name, true) -> "There is already a file of this name"
+                else -> null
+            }
+        } ?: return@launch
+        val target = full(typed)
+        if (target.name == file.name) return@launch
+        work("Renaming") {
+            // An open PDF is held by Folix itself.
+            val mine = (tabs.flatMap { it.sources() }).filter { it.file == file.absoluteFile }.toSet()
+            val done = withContext(Dispatchers.IO) {
+                mine.forEach { it.release() }
+                val done = !(target.exists() && !target.name.equals(file.name, true)) && file.renameTo(target)
+                mine.forEach { source -> runCatching { source.reopen((if (done) target else file).absoluteFile) } }
+                done
+            }
+            tabs.forEach { tab -> if (tab.source in mine) { if (done) tab.name = target.name; tab.redraw++ } }
+            if (!done) throw java.io.IOException("${file.name} could not be renamed. Another app may be using it.")
+            store.moved(file, target)
+            for (i in closed.indices) if (closed[i].file == file.absoluteFile) closed[i] = Closed(target.absoluteFile, closed[i].page, closed[i].seat)
+            filesChanged++
+        }
+    }
+
+    /** Puts a file into the Recycle Bin. Replaced for trying it out. */
+    internal var bin: (File) -> Boolean = { java.awt.Desktop.getDesktop().moveToTrash(it) }
+
+    fun throwAway(file: File) = scope.launch {
+        val hasBin = withContext(Dispatchers.IO) { folix.AppFiles.hasBin(file) }
+        val answer = if (hasBin) choose("Move ${file.name} to the Recycle Bin?", "It is in the folder “${file.parentFile?.name}”. You can get it back from the Recycle Bin.", "Move it there", "Cancel")
+        else choose("Delete ${file.name} for good?", "It is on a drive without a Recycle Bin, so it cannot be brought back.", "Delete it", "Cancel")
+        if (answer?.first != 0) return@launch
+        tabs.filter { it.file == file.absoluteFile }.forEach { if (!closeNow(it)) return@launch }
+        work("Deleting") {
+            letGoOf(file)
+            val done = withContext(Dispatchers.IO) { runCatching { if (hasBin) bin(file) else file.delete() }.getOrDefault(false) && !file.exists() }
+            if (!done) throw java.io.IOException("${file.name} could not be deleted. Another app may be using it.")
+            store.gone(file)
+            closed.removeAll { it.file == file.absoluteFile }
+            filesChanged++
+            message = if (hasBin) "${file.name} is in the Recycle Bin" else "${file.name} was deleted"
+        }
+    }
+
+    /** Pages of [file] that were put into other PDFs go on from a copy. */
+    private suspend fun letGoOf(file: File) {
+        val source = tabs.flatMap { it.sources() }.firstOrNull { it.file == file.absoluteFile } ?: return
+        val copy = withContext(Dispatchers.IO) { File(copies, "${System.nanoTime()}.pdf").let { file.copyTo(it); Source.open(it, source.password) } }
+        tabs.filter { it.uses(source) }.forEach { it.replaceSource(source, copy) }
+        withContext(Dispatchers.IO) { source.release() }
+    }
+
+    // endregion
+
+    // region The tabs of last time
+
+    /** What was open when Folix was closed, until it is opened again or waved away. */
+    var lastSession by mutableStateOf(store.settings.session)
+    private val lastFront = store.settings.sessionFront
+    /** Everything is being closed. That is not what should be remembered. */
+    private var leaving = false
+
+    fun rememberSession() {
+        if (leaving) return
+        val open = row.filterIsInstance<Tab>().mapNotNull { it.file?.path }.filter { !isCopy(File(it)) }
+        store.change { it.copy(session = open, sessionFront = tab?.file?.path ?: it.sessionFront?.takeIf(open::contains)) }
+    }
+
+    fun openLastSession() = scope.launch {
+        val files = lastSession.map(::File)
+        lastSession = emptyList()
+        val (there, gone) = files.partition { it.exists() }
+        there.forEach { open(it).join() }
+        tabs.firstOrNull { it.file?.path == lastFront }?.let(::show)
+        if (gone.isNotEmpty()) message = if (gone.size == 1) "${gone[0].name} is not there any more" else "${gone.size} of the files are not there any more"
+    }
+
+    // endregion
+
+    /** Only the page, without anything around it. */
+    var full by mutableStateOf(false)
+    fun fullScreen(on: Boolean) {
+        val now = tab
+        if (on && now == null) return
+        if (on && now!!.mode != Mode.READ) now.mode = Mode.READ
+        full = on
+    }
+
     // region Pages
 
     /** Copies [pages] of [from] into [to], before the page at [at]. */
@@ -647,7 +832,7 @@ class Desk(val store: Store) {
         val copies = pages.map { it.copied() }
         val marks = to.content.marks + copies.zip(pages).mapNotNull { (copy, page) -> from.content.marks[page.id]?.let { copy.id to it } }
         val removed = to.content.removed + copies.zip(pages).flatMap { (copy, page) -> from.content.removed.filter { it.page == page.id }.map { folix.doc.Removed(copy.id, it.index) } }
-        to.change(Content(to.content.pages.toMutableList().apply { addAll(at.coerceIn(0, size), copies) }, marks, removed))
+        to.change(Content(to.content.pages.toMutableList().apply { addAll(at.coerceIn(0, size), copies) }, marks, removed, to.content.lines))
         to.pages = copies.map { it.id }.toSet()
         if (move) drop(from, pages.map { it.id }.toSet())
     }
@@ -742,7 +927,7 @@ class Desk(val store: Store) {
 
     fun forgetFiles() = scope.launch {
         val answer = choose("Forget all files?", "The list of files, pins, bookmarks and the pages you were on are cleared. The PDFs themselves stay.", "Forget them", "Cancel")
-        if (answer?.first == 0) { store.change { it.copy(recents = emptyList()) }; withContext(Dispatchers.IO) { store.coverFolder().listFiles().orEmpty().forEach { it.delete() } } }
+        if (answer?.first == 0) { store.change { it.copy(recents = emptyList(), session = emptyList(), sessionFront = null) }; lastSession = emptyList(); withContext(Dispatchers.IO) { store.coverFolder().listFiles().orEmpty().forEach { it.delete() } } }
     }
 
     fun showLicences() = scope.launch {
@@ -771,6 +956,9 @@ class Desk(val store: Store) {
     // endregion
 
     companion object {
+        /** Kinds of attached files that other apps may open. Nothing that can run by itself. */
+        val OPENED_ELSEWHERE = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "txt", "csv", "xml", "json", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "mp3", "wav", "mp4", "zip")
+
         /** What can be opened. */
         val KINDS = listOf("pdf", "docx") + folix.tools.Images.KINDS + listOf("html", "htm")
 
@@ -816,6 +1004,8 @@ interface Chooser {
     suspend fun open(title: String, kinds: List<String>, many: Boolean = false): List<File>?
     /** A name that is taken has been asked about already. */
     suspend fun save(title: String, folder: File?, name: String): File?
+    /** The same for a file that is no PDF. */
+    suspend fun saveAny(title: String, folder: File?, name: String): File? = null
     suspend fun folder(title: String): File?
 
     object None : Chooser {

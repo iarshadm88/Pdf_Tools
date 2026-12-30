@@ -65,6 +65,9 @@ class Source(file: File, document: Pdfium.Document, val password: String?) {
     private val links = HashMap<Int, List<PageLink>>()
     fun links(page: Int): List<PageLink> = synchronized(links) { links.getOrPut(page) { document.links(page) } }
 
+    /** The files inside this PDF: those in its list, and those pinned to the pages looked at so far. */
+    fun attachments(): List<folix.Attached> = document.attachments()
+
     /** Lets go of the file, so that it can be replaced. */
     fun release() = document.close()
 
@@ -134,13 +137,15 @@ data class Removed(val page: Long, val index: Int)
  * goes back to an old one.
  *
  * @property marks of the pages on which something changed. All others have what their file says.
+ * @property lines the contents list, once it was changed. Until then it is the one in the file.
  */
-class Content(val pages: List<PageRef>, val marks: Map<Long, List<Mark>> = emptyMap(), val removed: Set<Removed> = emptySet()) {
+class Content(val pages: List<PageRef>, val marks: Map<Long, List<Mark>> = emptyMap(), val removed: Set<Removed> = emptySet(), val lines: List<ContentsLine>? = null) {
     fun marks(page: PageRef): List<Mark> = marks[page.id] ?: page.source?.marks(page.index).orEmpty()
     fun others(page: PageRef): List<FileAnnotation> = page.source?.others(page.index).orEmpty().filter { Removed(page.id, it.index) !in removed }
-    fun with(page: PageRef, marks: List<Mark>) = Content(pages, this.marks + (page.id to marks), removed)
-    fun without(page: PageRef, annotation: Int) = Content(pages, marks, removed + Removed(page.id, annotation))
-    fun with(pages: List<PageRef>, marks: Map<Long, List<Mark>> = this.marks) = Content(pages, marks, removed)
+    fun with(page: PageRef, marks: List<Mark>) = Content(pages, this.marks + (page.id to marks), removed, lines)
+    fun without(page: PageRef, annotation: Int) = Content(pages, marks, removed + Removed(page.id, annotation), lines)
+    fun with(pages: List<PageRef>, marks: Map<Long, List<Mark>> = this.marks) = Content(pages, marks, removed, lines)
+    fun with(lines: List<ContentsLine>) = Content(pages, marks, removed, lines)
 
     /** Whether the pages are those of [source], in its order and as it has them. */
     fun isWhole(source: Source) = pages.size == source.sizes.size && pages.indices.all { pages[it].source === source && pages[it].index == it && pages[it].turn == 0 }

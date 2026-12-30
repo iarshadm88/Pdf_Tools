@@ -66,6 +66,19 @@ fun Questions(desk: Desk) {
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp), Arrangement.spacedBy(8.dp, Alignment.End)) { Press("Cancel") { ask.answer.complete(null) }; Press("Open", Kind.MAIN, typed.isNotEmpty()) { ask.answer.complete(typed) } }
             }
         }
+        is Ask.Name -> Front({ ask.answer.complete(null) }) {
+            var typed by remember(ask) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(ask.first, androidx.compose.ui.text.TextRange(0, ask.first.length))) }
+            val focus = remember(ask) { FocusRequester() }
+            val problem = typed.text.takeIf { it.isNotBlank() && it != ask.first }?.let(ask.problem)
+            val good = typed.text.isNotBlank() && problem == null
+            LaunchedEffect(ask) { focus.requestFocus() }
+            Card(Modifier.width(440.dp).onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key in listOf(Key.Enter, Key.NumPadEnter)) { if (good) ask.answer.complete(typed.text.trim()); true } else false }, 24.dp) {
+                Words(ask.title, size = 18, weight = FontWeight.Bold, lines = 2)
+                Words(problem ?: ask.text, Modifier.padding(top = 8.dp, bottom = 14.dp), if (problem != null) LocalColours.current.danger else LocalColours.current.muted, size = 14, lines = 3)
+                Field(typed, { typed = it }, ask.hint, Modifier.fillMaxWidth(), focus = focus)
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp), Arrangement.spacedBy(8.dp, Alignment.End)) { Press("Cancel") { ask.answer.complete(null) }; Press(ask.button, Kind.MAIN, good) { ask.answer.complete(typed.text.trim()) } }
+            }
+        }
         is Ask.Text -> Front({ desk.ask = null }) {
             Card(Modifier.width(560.dp).heightIn(max = 560.dp), 24.dp) {
                 Words(ask.title, size = 18, weight = FontWeight.Bold)
@@ -91,6 +104,8 @@ private fun SettingsWindow(desk: Desk) = Card(Modifier.width(520.dp), 24.dp) {
     Words("Look", Modifier.padding(top = 18.dp, bottom = 6.dp), weight = FontWeight.SemiBold)
     Choose(Theme.entries.map { it to it.title }, settings.theme) { theme -> desk.store.change { it.copy(theme = theme) } }
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Words("Size of letters", Modifier.padding(end = 10.dp)); Choose(listOf(1f to "Normal", 1.15f to "Large", 1.3f to "Larger"), settings.letters) { size -> desk.store.change { it.copy(letters = size) } } }
+    Words("When Folix starts", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
+    Tick("Open the tabs of last time again", settings.sessionReturns) { on -> desk.store.change { it.copy(sessionReturns = on) } }
     Words("Saving", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
     Tick("Ask before the opened file is replaced", !settings.replaceQuietly) { on -> desk.store.change { it.copy(replaceQuietly = !on) } }
     if (AppFiles.isWindows) {

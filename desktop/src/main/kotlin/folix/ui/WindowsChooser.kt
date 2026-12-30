@@ -42,6 +42,17 @@ class WindowsChooser(private val window: ComposeWindow, private val desk: Desk) 
         if (full.exists() && desk.choose("Replace ${full.name}?", "There is already a file of that name in ${full.parentFile.name}.", "Replace", "Cancel")?.first != 0) null else full
     }
 
+    override suspend fun saveAny(title: String, folder: File?, name: String): File? {
+        val kind = name.substringAfterLast('.', "").lowercase().ifEmpty { "*" }
+        return first({ FileDialogs.save(owner, title, folder, name, Filter(if (kind == "txt") "Text" else if (kind == "*") "All files" else kind.uppercase(), listOf(kind))) }) {
+            val dialog = FileDialog(window, title, FileDialog.SAVE)
+            if (folder?.isDirectory == true) dialog.directory = folder.path
+            dialog.file = name
+            dialog.isVisible = true
+            dialog.directory?.let { place -> dialog.file?.let { File(place, it) } }
+        }
+    }
+
     override suspend fun folder(title: String): File? = first({ FileDialogs.folder(owner, title) }) {
         val dialog = JFileChooser(System.getProperty("user.home")).apply { dialogTitle = title; fileSelectionMode = JFileChooser.DIRECTORIES_ONLY }
         if (dialog.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) dialog.selectedFile else null

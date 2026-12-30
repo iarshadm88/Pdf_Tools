@@ -91,7 +91,7 @@ class Tab(source: Source?, content: Content, name: String) {
     /** After saving marks, with the same pages: the steps before it stay, each knowing what the file said then. */
     fun savedInPlace(before: Map<Long, List<Mark>>) {
         val now = content
-        for (i in steps.indices) steps[i] = steps[i].let { old -> if (old === now) now else Content(old.pages, before + old.marks, old.removed) }
+        for (i in steps.indices) steps[i] = steps[i].let { old -> if (old === now) now else Content(old.pages, before + old.marks, old.removed, old.lines) }
         saved = steps[at]
         redraw++
     }
@@ -117,7 +117,7 @@ class Tab(source: Source?, content: Content, name: String) {
         for (i in steps.indices) {
             val step = steps[i]
             if (step.pages.none { it.source === old }) continue
-            val swapped = Content(step.pages.map { if (it.source === old) it.from(next, it.index) else it }, step.marks, step.removed)
+            val swapped = Content(step.pages.map { if (it.source === old) it.from(next, it.index) else it }, step.marks, step.removed, step.lines)
             if (saved === step) saved = swapped
             steps[i] = swapped
         }
@@ -155,6 +155,23 @@ class Tab(source: Source?, content: Content, name: String) {
     /** Pages looked at before a jump. */
     val back = mutableStateListOf<Int>()
     var chapters by mutableStateOf(emptyList<Chapter>())
+    /** The files inside it. */
+    var attached by mutableStateOf(emptyList<folix.Attached>())
+
+    private var made: Triple<Content, List<Chapter>, List<folix.doc.ContentsLine>>? = null
+
+    /** The contents list as it is now, changed or not. */
+    val lines: List<folix.doc.ContentsLine> get() {
+        val now = content
+        now.lines?.let { return it }
+        val all = chapters
+        made?.let { (content, chapters, lines) -> if (content === now && chapters === all) return lines }
+        val ids = HashMap<Int, Long>()
+        now.pages.forEach { if (it.source === source) ids.putIfAbsent(it.index, it.id) }
+        return all.mapIndexed { i, chapter -> folix.doc.ContentsLine(chapter.title, chapter.page?.let(ids::get), chapter.depth, i) }.also { made = Triple(now, all, it) }
+    }
+
+    fun changeLines(next: List<folix.doc.ContentsLine>) = change(content.with(next))
     var chosen by mutableStateOf<Chosen?>(null)
     /** The mark that is picked, by page and id. */
     var picked by mutableStateOf<Pair<Long, String>?>(null)
