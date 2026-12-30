@@ -687,6 +687,17 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             press(KeyEvent.VK_ESCAPE); delay(1200)
             require(!desk.full && kotlin.math.abs(window.width - before.width) < 3 && kotlin.math.abs(window.height - before.height) < 3) { "${window.bounds} was $before" }
             photo("full-back", 300)
+            if (AppFiles.isWindows) {
+                window.extendedState = java.awt.Frame.MAXIMIZED_BOTH; delay(1200)
+                val large = java.awt.Rectangle(window.bounds)
+                press(KeyEvent.VK_F11); delay(1200)
+                require(desk.full && window.height >= screen.height) { "${window.bounds} on $screen" }
+                press(KeyEvent.VK_F11); delay(1200)
+                photo("full-large", 200)
+                require(!desk.full && window.extendedState == java.awt.Frame.MAXIMIZED_BOTH && kotlin.math.abs(window.height - large.height) < 3) { "${window.bounds} was $large, state ${window.extendedState}" }
+                window.extendedState = java.awt.Frame.NORMAL; delay(1200)
+                require(kotlin.math.abs(window.width - before.width) < 3) { "${window.bounds} was $before" }
+            }
         }
         step("Forty tabs, and a title bar to hold") {
             while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
@@ -703,7 +714,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             suspend fun slideTo(x: Float) { move(x, y); delay(80); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(5500); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(200) }
             photo("tabs-40", 300)
             val free = window.contentPane.width * d - desk.stripEnd
-            require(free >= 79 * d) { "Only $free dots are left to hold the window by" }
+            require(free >= (if (AppFiles.isWindows && desk.tabsInTitle) 79 + 120 else 79) * d) { "Only $free dots are left to hold the window by" }
             require(name() == "140")
             // The arrows: held to the start, then two clicks, then held to the end.
             slideTo(65 * d)

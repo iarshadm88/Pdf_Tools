@@ -102,9 +102,9 @@ private fun window(store: Store, one: OneFolix, files: List<File>, tour: File?) 
                 if (!desk.full && state.placement == WindowPlacement.Floating && at.isSpecified) store.change { it.copy(window = listOf(at.x.value, at.y.value, size.width.value, size.height.value).map(Float::toInt)) }
             }
         }
-        val full by lazy { FullWindow(com.sun.jna.Native.getWindowPointer(window)) }
+        val full = remember { lazy { FullWindow(com.sun.jna.Native.getWindowPointer(window)) } }
         LaunchedEffect(desk.full) {
-            if (AppFiles.isWindows) { if (desk.full) full.enter() else full.leave() }
+            if (AppFiles.isWindows) { if (desk.full) full.value.enter() else full.value.leave() }
             else if (desk.full) { before = state.placement; state.placement = WindowPlacement.Fullscreen }
             else if (state.placement == WindowPlacement.Fullscreen) state.placement = before
         }

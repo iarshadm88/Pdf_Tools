@@ -57,8 +57,9 @@ class Chrome(private val window: ComposeWindow) {
     } catch (e: Throwable) { null }
 
     val isOurs get() = bar != null
-    /** The room that Windows needs for its three buttons. */
-    val right: Float get() = bar?.rightInset ?: 0f
+    private var widest = 0f
+    /** The room that Windows needs for its three buttons. Right after full screen they are not there yet, but they will be. */
+    val right: Float get() { widest = maxOf(widest, bar?.rightInset ?: 0f); return widest }
 
     /** A window that fills the screen has no bar to hold, and no buttons over its page. */
     fun full(on: Boolean) {
