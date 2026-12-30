@@ -114,7 +114,9 @@ data class PagePlacement(
     val scaleY: Float = 1f,
     val cropBox: NormalizedCropBox? = null,
     val isFlippedHorizontally: Boolean = false,
-    val isFlippedVertically: Boolean = false
+    val isFlippedVertically: Boolean = false,
+    /** The page covers all of this room, and what does not go into it is cut off. */
+    val fills: Boolean = false
 )
 
 /**

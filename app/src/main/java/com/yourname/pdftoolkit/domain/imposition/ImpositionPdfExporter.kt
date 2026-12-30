@@ -139,8 +139,9 @@ object ImpositionPdfExporter {
         var width = (if (sideways) placement.heightPt else placement.widthPt) * dpiScale
         var height = (if (sideways) placement.widthPt else placement.heightPt) * dpiScale
         // The room has the shape of the first page. Pages of another shape are fitted into it, unless stretching was asked for.
+        // To fill it, they are made as large as it takes, and cut off at its edges.
         if (placement.scaleX == placement.scaleY) {
-            val scale = minOf(width / part.width(), height / part.height())
+            val scale = if (placement.fills) maxOf(width / part.width(), height / part.height()) else minOf(width / part.width(), height / part.height())
             width = part.width() * scale
             height = part.height() * scale
         }
@@ -148,6 +149,10 @@ object ImpositionPdfExporter {
         val centerX = (placement.xPt + placement.widthPt / 2f) * dpiScale
         val centerY = (placement.yPt + placement.heightPt / 2f) * dpiScale
         canvas.save()
+        if (placement.fills) canvas.clipRect(
+            placement.xPt * dpiScale, placement.yPt * dpiScale,
+            (placement.xPt + placement.widthPt) * dpiScale, (placement.yPt + placement.heightPt) * dpiScale
+        )
         canvas.rotate(placement.rotationDegrees, centerX, centerY)
         canvas.drawBitmap(
             pageBitmap, part,

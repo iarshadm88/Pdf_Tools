@@ -110,4 +110,35 @@ class PagesOnSheetsTest {
         val sheet = sheet(595, 842, ImpositionConfig(mode = ImpositionToolMode.CROP_RESIZE, cropBox = crop))
         check(sheet, sheet.placements[0], page(595, 842))
     }
+
+    @Test
+    fun fillingCoversItsRoomAndNeverTheNext() {
+        val wholePage = ImpositionConfig(fitMode = FitMode.FILL, marginTopMm = 10f, marginBottomMm = 10f, marginLeftMm = 10f, marginRightMm = 10f, gutterXMm = 5f, gutterYMm = 5f)
+        val configs = listOf(
+            wholePage.copy(mode = ImpositionToolMode.N_UP, gridRows = 2, gridCols = 1),
+            wholePage.copy(mode = ImpositionToolMode.N_UP, gridRows = 1, gridCols = 2),
+            wholePage.copy(mode = ImpositionToolMode.BOOKLET),
+            wholePage.copy(mode = ImpositionToolMode.CROP_RESIZE, isLandscape = true)
+        ) + CardMode.entries.map { wholePage.copy(mode = ImpositionToolMode.CARDS, cardMode = it, gridRows = 2, gridCols = 2) }
+        for (config in configs) for (sheet in ImpositionEngine.calculateLayout(8, 595f, 842f, config).take(2)) {
+            val places = sheet.placements
+            for ((n, a) in places.withIndex()) {
+                assertTrue("${config.mode}: $a leaves the margins", a.xPt >= sheet.marginLeftPt - 0.5f && a.yPt >= sheet.marginTopPt - 0.5f &&
+                    a.xPt + a.widthPt <= sheet.widthPt - sheet.marginRightPt + 0.5f && a.yPt + a.heightPt <= sheet.heightPt - sheet.marginBottomPt + 0.5f)
+                for (b in places.drop(n + 1)) assertTrue("${config.mode}: $a is over $b",
+                    a.xPt + a.widthPt <= b.xPt + 0.5f || b.xPt + b.widthPt <= a.xPt + 0.5f || a.yPt + a.heightPt <= b.yPt + 0.5f || b.yPt + b.heightPt <= a.yPt + 0.5f)
+                if (a.sourcePageIndex < 0) continue
+                // Also for pages of another shape than the first.
+                for (page in listOf(page(595, 842), page(842, 595), page(400, 400))) {
+                    val made = drawn(sheet, a, page)
+                    val all = made.where { it != Color.WHITE }
+                    val circle = made.where { it == Color.RED }
+                    // What reaches beyond the room is cut off, and the circle with it.
+                    if (circle.width < a.widthPt - 3 && circle.height < a.heightPt - 3) assertEquals("${config.mode}: the circle is stretched", circle.width.toFloat(), circle.height.toFloat(), 3f)
+                    assertEquals("${config.mode}: it covers its room", a.widthPt, all.width.toFloat(), 3f)
+                    assertEquals("${config.mode}: it covers its room", a.heightPt, all.height.toFloat(), 3f)
+                }
+            }
+        }
+    }
 }

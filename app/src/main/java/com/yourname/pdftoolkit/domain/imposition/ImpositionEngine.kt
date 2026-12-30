@@ -123,7 +123,8 @@ object ImpositionEngine {
                             heightPt = transform.renderHeight,
                             rotationDegrees = if (rotateToFit) 90f else 0f,
                             scaleX = transform.scaleX,
-                            scaleY = transform.scaleY
+                            scaleY = transform.scaleY,
+                            fills = config.fitMode == FitMode.FILL
                         )
                     )
 
@@ -330,7 +331,8 @@ object ImpositionEngine {
                     widthPt = transform.renderWidth,
                     heightPt = transform.renderHeight,
                     scaleX = transform.scaleX,
-                    scaleY = transform.scaleY
+                    scaleY = transform.scaleY,
+                    fills = config.fitMode == FitMode.FILL
                 )
             )
         }
@@ -355,7 +357,8 @@ object ImpositionEngine {
                     widthPt = transform.renderWidth,
                     heightPt = transform.renderHeight,
                     scaleX = transform.scaleX,
-                    scaleY = transform.scaleY
+                    scaleY = transform.scaleY,
+                    fills = config.fitMode == FitMode.FILL
                 )
             )
         }
@@ -433,7 +436,8 @@ object ImpositionEngine {
                                     widthPt = transform.renderWidth,
                                     heightPt = transform.renderHeight,
                                     scaleX = transform.scaleX,
-                                    scaleY = transform.scaleY
+                                    scaleY = transform.scaleY,
+                                    fills = config.fitMode == FitMode.FILL
                                 )
                             )
                         }
@@ -491,7 +495,8 @@ object ImpositionEngine {
                                         widthPt = transform.renderWidth,
                                         heightPt = transform.renderHeight,
                                         scaleX = transform.scaleX,
-                                        scaleY = transform.scaleY
+                                        scaleY = transform.scaleY,
+                                        fills = config.fitMode == FitMode.FILL
                                     )
                                 )
                             }
@@ -539,7 +544,8 @@ object ImpositionEngine {
                                         widthPt = transform.renderWidth,
                                         heightPt = transform.renderHeight,
                                         scaleX = transform.scaleX,
-                                        scaleY = transform.scaleY
+                                        scaleY = transform.scaleY,
+                                        fills = config.fitMode == FitMode.FILL
                                     )
                                 )
                             }
@@ -666,7 +672,8 @@ object ImpositionEngine {
                             heightPt = transform.renderHeight,
                             scaleX = transform.scaleX,
                             scaleY = transform.scaleY,
-                            cropBox = crop
+                            cropBox = crop,
+                            fills = config.fitMode == FitMode.FILL
                         )
                     ),
                     bleedPt = bleedPt,
@@ -877,10 +884,11 @@ object ImpositionEngine {
             }
 
             FitMode.FILL -> {
+                // The room is the whole cell and nothing beyond it, or the page would lie over the next one.
                 val scale = maxOf(scaleXFit, scaleYFit)
                 PlacementTransform(
-                    renderWidth = sourceWidth * scale,
-                    renderHeight = sourceHeight * scale,
+                    renderWidth = cellWidth,
+                    renderHeight = cellHeight,
                     scaleX = scale,
                     scaleY = scale
                 )
