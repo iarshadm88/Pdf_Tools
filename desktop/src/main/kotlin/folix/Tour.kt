@@ -621,7 +621,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             saveTo = out
             desk.saveAttached(tab, tab.attached.first { it.name.endsWith(".csv") }).join()
             require(out.readText() == "a;b")
-            if (AppFiles.isWindows) require("ZoneId=3" in File(out.path + ":Zone.Identifier").readText()) { "Windows would not know where it came from" }
+            if (AppFiles.isWindows) require("ZoneId=3" in AppFiles.beside(out, "Zone.Identifier").orEmpty()) { "Windows would not know where it came from" }
             desk.openAttached(tab, tab.attached.first { it.name == "Orchard plan.pdf" }).join()
             until("the PDF from inside") { desk.tab?.name == "Orchard plan.pdf" && desk.busy == null }
             require(desk.store.settings.recents.none { "attached-" in it.path }) { "A copy of ours is in the list" }

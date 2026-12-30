@@ -698,7 +698,7 @@ class Desk(val store: Store) {
     private suspend fun bytesOf(tab: Tab, file: folix.Attached) = withContext(Dispatchers.IO) { tab.source?.document?.attachment(file) } ?: throw java.io.IOException("${file.name} could not be read from the PDF")
 
     /** Windows warns about files from outside. One from a PDF is no better than one from a mail. */
-    private fun fromOutside(file: File) { if (folix.AppFiles.isWindows) runCatching { File(file.path + ":Zone.Identifier").writeText("[ZoneTransfer]\r\nZoneId=3\r\n") } }
+    private fun fromOutside(file: File) { if (folix.AppFiles.isWindows) runCatching { folix.AppFiles.beside(file, "Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n") } }
 
     fun saveAttached(tab: Tab, file: folix.Attached) = work("Saving") {
         val target = dialogs.saveAny("Save the attached file", tab.file?.parentFile, file.name) ?: return@work
@@ -749,7 +749,7 @@ class Desk(val store: Store) {
             val mine = (tabs.flatMap { it.sources() }).filter { it.file == file.absoluteFile }.toSet()
             val done = withContext(Dispatchers.IO) {
                 mine.forEach { it.release() }
-                val done = !(target.exists() && !target.name.equals(file.name, true)) && file.renameTo(target)
+                val done = !(target.exists() && !target.name.equals(file.name, true)) && folix.AppFiles.rename(file, target)
                 mine.forEach { source -> runCatching { source.reopen((if (done) target else file).absoluteFile) } }
                 done
             }
