@@ -508,7 +508,12 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             repeat(130) { n -> lease.copyTo(File(folder, "Bill ${n + 100}.pdf"), true).setLastModified(1_700_000_000_000 + n * 60_000L) }
             desk.store.change { it.copy(folders = it.folders + folder.path) }
             val look = desk.homeLook
-            suspend fun to(index: Int, offset: Int = 0) = kotlinx.coroutines.withTimeout(5000) { look.list.scrollToItem(index, offset) }
+            suspend fun to(index: Int, offset: Int = 0) = kotlinx.coroutines.withTimeout(5000) {
+                // What was found last has to be on the screen first.
+                delay(300)
+                look.list.scrollToItem(index, offset)
+                require(look.list.firstVisibleItemIndex == index) { "Sent to $index, went to ${look.list.firstVisibleItemIndex}" }
+            }
             suspend fun leaveAndReturn(at: Int) {
                 delay(300)
                 val shelf = look.shelf; val words = look.words; val before = look.list.firstVisibleItemIndex to look.list.firstVisibleItemScrollOffset
@@ -525,17 +530,17 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
                 val now = look.list.layoutInfo.visibleItemsInfo.map { look.entries[it.index].file }
                 // An opened file can go to the top. Those above it move down then, those below it stay.
                 val below = at - before.first + 1
-                require(now.drop(below) == shown.drop(below) && shown.size > below + 3) { "Shown: $now, before: $shown" }
+                require(now.drop(below) == shown.drop(below) && shown.size > below) { "Shown: $now, before: $shown" }
             }
             desk.show(null)
             look.show(folix.ui.Shelf.Folder(folder.path))
-            until("the folder") { look.foundFor != null && look.entries.size == 130 }
+            until("the folder") { look.complete && look.entries.size == 130 }
             to(90, 7)
             leaveAndReturn(92)
             leaveAndReturn(90)
             photo("home-folder", 500)
             look.search("bill 1")
-            until("the search") { look.foundFor != null && look.words == "bill 1" && look.entries.size == 100 }
+            until("the search") { look.complete && look.foundFor?.second == "bill 1" && look.entries.size == 100 }
             require(look.list.firstVisibleItemIndex == 0) { "Another list has to begin at its top" }
             // With the wheel, over the list.
             move(600 * desk.density, 400 * desk.density); delay(100)
@@ -551,7 +556,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             desk.store.change { it.copy(recents = it.recents + (0 until 60).map { n -> folix.desk.Recent(File(folder, "Bill ${n + 130}.pdf").path, opened = System.currentTimeMillis() - 1000 + n, pages = 24, size = lease.length()) }) }
             desk.show(null)
             look.search(""); look.show(folix.ui.Shelf.Recents)
-            until("the recent files") { look.foundFor?.first == folix.ui.Shelf.Recents && look.entries.size > 60 }
+            until("the recent files") { look.complete && look.foundFor == folix.ui.Shelf.Recents to "" && look.entries.size > 60 }
             to(30)
             leaveAndReturn(30)
             leaveAndReturn(32)

@@ -58,8 +58,10 @@ class HomeLook {
     internal var shelf by mutableStateOf<Shelf>(Shelf.Recents); private set
     internal var words by mutableStateOf(""); private set
     internal var entries by mutableStateOf(emptyList<Entry>())
-    /** The shelf and the words that [entries] were found for. */
+    /** The shelf and the words that [entries] are for, also when the search was not over yet. */
     internal var foundFor: Pair<Shelf, String>? = null
+    /** Whether all of them were found. */
+    internal var complete = false
     /** Another list begins at its top. */
     internal var list by mutableStateOf(LazyListState()); private set
     internal val folders = ScrollState(0)
@@ -78,6 +80,7 @@ fun Home(desk: Desk, look: HomeLook) = BoxWithConstraints(Modifier.fillMaxSize()
     val entries = look.entries
     val recents = desk.store.settings.recents.filter { !it.left }
     LaunchedEffect(shelf, words, desk.store.settings.recents) {
+        look.complete = false
         val wanted = words.trim().lowercase()
         if (wanted.isNotEmpty()) delay(200)
         val first = when (val now = shelf) {
@@ -90,8 +93,9 @@ fun Home(desk: Desk, look: HomeLook) = BoxWithConstraints(Modifier.fillMaxSize()
         val folder = shelf as? Shelf.Folder
         // Looking again must not make the list shorter meanwhile, or it loses its place.
         val again = look.foundFor == shelf to wanted
-        if (wanted.isEmpty() && folder == null) { look.foundFor = shelf to wanted; return@LaunchedEffect }
-        if (!again) { look.foundFor = null; if (folder != null) look.entries = emptyList() }
+        look.foundFor = shelf to wanted
+        if (wanted.isEmpty() && folder == null) { look.complete = true; return@LaunchedEffect }
+        if (!again && folder != null) look.entries = emptyList()
         val known = desk.store.settings.recents.associateBy { it.path }
         withContext(Dispatchers.IO) {
             val found = mutableListOf<Entry>()
@@ -104,13 +108,13 @@ fun Home(desk: Desk, look: HomeLook) = BoxWithConstraints(Modifier.fillMaxSize()
                     if (file.isFile && file.extension.equals("pdf", true) && (wanted.isEmpty() || wanted in file.name.lowercase()) && seen.add(file.path)) {
                         val recent = known[file.path]
                         found += Entry(file, file.lastModified(), file.length(), recent?.pinned == true, recent)
-                        if (!again && found.size % 50 == 0) publish()
+                        if (found.size % 50 == 0 && (!again || found.size > look.entries.size)) publish()
                     }
                 }
             }
             publish()
         }
-        look.foundFor = shelf to wanted
+        look.complete = true
     }
     Row(Modifier.fillMaxSize()) {
         // Where to look.
