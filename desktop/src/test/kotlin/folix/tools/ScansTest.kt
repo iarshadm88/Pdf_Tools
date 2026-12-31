@@ -373,7 +373,7 @@ class ScansTest {
         val box = found.new.single().boxes.single()
         assertEquals(200f / 595, box.left, 0.03f); assertEquals(1 - 90f / 842, box.top, 0.03f)
         // Two scans of the same sheet, the second a little beside the first.
-        for (face in listOf(Font.SANS_SERIF, Font.SERIF, Font.MONOSPACED, "Liberation Sans", "Arial")) {
+        for (face in listOf(Font.SANS_SERIF, Font.SERIF, Font.MONOSPACED, "Liberation Sans", "FreeMono", "FreeSerif", "Arial", "Courier New", "Segoe UI Light", "Times New Roman")) {
             val one = pdfOf("s1.pdf", scene(turned(0.0, 800f, 1131f, 450f, 620f), Color.WHITE, seed = 3, face = face))
             for ((degrees, x, y) in listOf(Triple(0.0, 454f, 623f), Triple(0.12, 447.4f, 618.3f), Triple(-0.1, 451.5f, 625.7f))) {
                 val two = pdfOf("s2.pdf", scene(turned(degrees, 800f, 1131f, x, y), Color.WHITE, seed = 3, face = face))

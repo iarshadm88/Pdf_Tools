@@ -244,6 +244,7 @@ object Comparer {
         for (v in -1..1) for (u in -1..1) sum += light[(cy + v) * WIDE + cx + u].toInt() and 255
         (sum / 9).toByte()
     }
+    private const val PALE = 20
     private const val CELL = 10
 
     private fun different(old: Pdfium.Document, p: Int, new: Pdfium.Document, q: Int): List<PageBox> {
@@ -265,7 +266,7 @@ object Comparer {
             for (dy in -8..8) for (dx in -8..8) { var sum = 0L; for (j in 12 until high - 12 step 7) for (i in 12 until WIDE - 12 step 7) sum += abs(dot(x, i + dx, j + dy) - dot(y, i, j)); if (sum < best || sum == best && abs(dx) + abs(dy) < abs(shiftX) + abs(shiftY)) { best = sum; shiftX = dx; shiftY = dy } }
         }
         /** How far a dot is from everything near its place in the other picture. */
-        fun away(one: ByteArray, i: Int, j: Int, other: ByteArray, dx: Int, dy: Int): Int {
+        fun away(one: ByteArray, i: Int, j: Int, other: ByteArray, dx: Int, dy: Int, reach: Int): Int {
             val here = dot(one, i, j)
             var low = 255; var top = 0
             for (v in -reach..reach) for (u in -reach..reach) { val there = dot(other, i + dx + u, j + dy + v); if (there < low) low = there; if (there > top) top = there }
@@ -274,9 +275,15 @@ object Comparer {
         val columns = WIDE / CELL; val rows = high / CELL
         val marked = BooleanArray(columns * rows) { cell ->
             val left = cell % columns * CELL; val top = cell / columns * CELL
-            var sum = 0
-            for (j in top until top + CELL) for (i in left until left + CELL) sum += maxOf(away(y, i, j, x, shiftX, shiftY), away(x, i + shiftX, j + shiftY, y, -shiftX, -shiftY)).let { if (it > least) it else 0 }
-            sum > least * (if (isScan) 14 else 9)
+            var sum = 0; var pale = 0
+            for (j in top until top + CELL) for (i in left until left + CELL) {
+                fun most(reach: Int) = maxOf(away(y, i, j, x, shiftX, shiftY, reach), away(x, i + shiftX, j + shiftY, y, -shiftX, -shiftY, reach))
+                val near = most(reach)
+                if (near > least) sum += near
+                // Thin or pale writing where there was only paper: weak, but with nothing like it anywhere near.
+                if (isScan && near > PALE) most(5).let { if (it > PALE) pale += it }
+            }
+            sum > least * (if (isScan) 14 else 9) || pale > PALE * 55
         }
         if (marked.count { it } > marked.size * 0.4f) return listOf(PageBox(0f, 0f, 1f, 1f))
         // Cells next to each other are one change.
