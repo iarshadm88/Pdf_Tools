@@ -265,6 +265,8 @@ class ScreenshotTest {
             app.shoot("$theme-6-tools")
             tap(R.string.tool_compress_pdf)
             // The turned page is written into a file first.
+            waitFor(R.string.apply)
+            tap(R.string.apply_new_file)
             waitFor(R.string.save_choose_place)
             app.shoot("$theme-7-compress")
             try {
