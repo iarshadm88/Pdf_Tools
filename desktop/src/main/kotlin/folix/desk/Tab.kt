@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import folix.Chapter
 import folix.doc.Box
+import folix.doc.Base
 import folix.doc.Content
 import folix.doc.Mark
 import folix.doc.MarkKind
@@ -38,13 +39,14 @@ class Search(val words: String) {
     var done by mutableStateOf(0f)
 }
 
-/** One open PDF. [source] is null for one put together here and not saved yet. */
+/** One open PDF. [source] is the file it is saved to, or null for one put together here and not saved yet. */
 class Tab(source: Source?, content: Content, name: String) {
-    var source by mutableStateOf(source)
+    var source by mutableStateOf(source); private set
+    private var own by mutableStateOf(source?.let(::Base))
     var name by mutableStateOf(name)
     val file: File? get() = source?.file
     /** Its place in the row of tabs. */
-    internal var seat = 0L
+    internal var seat by androidx.compose.runtime.mutableLongStateOf(0L)
 
     // region Changes
 
@@ -52,6 +54,9 @@ class Tab(source: Source?, content: Content, name: String) {
     private var at by mutableIntStateOf(0)
     private var saved by mutableStateOf<Content?>(content)
     val content: Content get() = steps[at]
+    /** What the pages stand on now: the file, or what the last tool has made of it. */
+    val based: Base? get() = content.base ?: own
+    val base: Source? get() = based?.source
     val isChanged by derivedStateOf { steps[at] !== saved }
     val canUndo by derivedStateOf { at > 0 }
     val canRedo by derivedStateOf { at < steps.lastIndex }
@@ -63,6 +68,32 @@ class Tab(source: Source?, content: Content, name: String) {
         refresh()
     }
 
+    /** What a tool has made of all this takes its place, as one step. */
+    fun apply(next: Source, done: String) {
+        val old = content
+        // The same pages keep their numbers, so that nothing jumps.
+        val same = old.pages.size == next.sizes.size
+        change(Content(List(next.sizes.size) { PageRef(next, it, id = if (same) old.pages[it].id else PageRef(null, 0).id) }, base = Base(next), done = old.done + done))
+    }
+
+    /** What the tools did, each with the step before it, or -1 if that is not kept any more. */
+    val done: List<Pair<String, Int>> get() {
+        val said = content.done
+        return said.mapIndexed { i, what -> what to ((at downTo 0).firstOrNull { steps[it].done.size <= i } ?: -1) }
+    }
+
+    /** As it was at an earlier [step]. Everything after it can be brought back. */
+    fun backTo(step: Int) { at = step.coerceIn(0, at); refresh() }
+
+    /** Lets go of the oldest steps while there are more than [most] versions of the whole PDF, or they are larger than [bytes] together. */
+    fun thin(most: Int = 12, bytes: Long = 3_000_000_000) {
+        while (at > 0) {
+            val versions = steps.mapNotNull { it.base?.source }.distinct()
+            if (versions.size <= most && versions.sumOf { it.file.length() } <= bytes || versions.size < 2) return
+            steps.removeAt(0); at--
+        }
+    }
+
     /** For what goes on while the mouse is held down: only the end of it is a step. */
     fun adjust(next: Content) { steps[at] = next; refresh() }
 
@@ -72,7 +103,15 @@ class Tab(source: Source?, content: Content, name: String) {
     /** A PDF that was never saved, or was brought back, counts as changed. */
     fun markUnsaved() { saved = null }
 
+    private var stood = own
+
     private fun refresh() {
+        if (based !== stood) {
+            // Letters and marks have other numbers in another version.
+            stood = based
+            chosen = null; picked = null; typing = null; search = null; spoken = null
+            wanted = page.coerceIn(0, content.pages.lastIndex)
+        }
         content.pages.forEach { page ->
             val removed = content.removed.filter { it.page == page.id }.map { it.index }.toSet()
             if (removed.isNotEmpty() || page.id in hidden) {
@@ -91,7 +130,7 @@ class Tab(source: Source?, content: Content, name: String) {
     /** After saving marks, with the same pages: the steps before it stay, each knowing what the file said then. */
     fun savedInPlace(before: Map<Long, List<Mark>>) {
         val now = content
-        for (i in steps.indices) steps[i] = steps[i].let { old -> if (old === now) now else Content(old.pages, before + old.marks, old.removed, old.lines) }
+        for (i in steps.indices) steps[i] = steps[i].let { old -> if (old === now) now else Content(old.pages, before + old.marks, old.removed, old.lines, old.base, old.done) }
         saved = steps[at]
         redraw++
     }
@@ -99,6 +138,8 @@ class Tab(source: Source?, content: Content, name: String) {
     /** After saving other pages: a new beginning. */
     fun startOver(source: Source, content: Content, name: String) {
         this.source = source
+        own = Base(source)
+        stood = own
         this.name = name
         steps.clear()
         steps += content
@@ -116,8 +157,8 @@ class Tab(source: Source?, content: Content, name: String) {
         val made = HashMap<Long, PageRef>()
         for (i in steps.indices) {
             val step = steps[i]
-            if (step.pages.none { it.source === old }) continue
-            val swapped = Content(step.pages.map { if (it.source === old) it.from(next, it.index) else it }, step.marks, step.removed, step.lines)
+            if (step.pages.none { it.source === old } && step.base?.source !== old) continue
+            val swapped = Content(step.pages.map { if (it.source === old) it.from(next, it.index) else it }, step.marks, step.removed, step.lines, step.base?.let { if (it.source === old) Base(next).also { new -> new.chapters = it.chapters; new.attached = it.attached } else it }, step.done)
             if (saved === step) saved = swapped
             steps[i] = swapped
         }
@@ -125,8 +166,8 @@ class Tab(source: Source?, content: Content, name: String) {
         redraw++
     }
 
-    fun uses(source: Source) = steps.any { step -> step.pages.any { it.source === source } }
-    fun sources(): Set<Source> = steps.flatMap { step -> step.pages.mapNotNull { it.source } }.toSet() + setOfNotNull(source)
+    fun uses(source: Source) = steps.any { step -> step.base?.source === source || step.pages.any { it.source === source } }
+    fun sources(): Set<Source> = steps.flatMap { step -> step.pages.mapNotNull { it.source } + listOfNotNull(step.base?.source) }.toSet() + setOfNotNull(source)
 
     fun marks(page: PageRef) = content.marks(page)
 
@@ -154,9 +195,9 @@ class Tab(source: Source?, content: Content, name: String) {
     var settled: Pair<Int, Int>? = null
     /** Pages looked at before a jump. */
     val back = mutableStateListOf<Int>()
-    var chapters by mutableStateOf(emptyList<Chapter>())
+    var chapters: List<Chapter> get() = based?.chapters.orEmpty(); set(all) { based?.chapters = all }
     /** The files inside it. */
-    var attached by mutableStateOf(emptyList<folix.Attached>())
+    val attached: List<folix.Attached> get() = based?.attached.orEmpty()
 
     private var made: Triple<Content, List<Chapter>, List<folix.doc.ContentsLine>>? = null
 
@@ -167,7 +208,7 @@ class Tab(source: Source?, content: Content, name: String) {
         val all = chapters
         made?.let { (content, chapters, lines) -> if (content === now && chapters === all) return lines }
         val ids = HashMap<Int, Long>()
-        now.pages.forEach { if (it.source === source) ids.putIfAbsent(it.index, it.id) }
+        now.pages.forEach { if (it.source === base) ids.putIfAbsent(it.index, it.id) }
         return all.mapIndexed { i, chapter -> folix.doc.ContentsLine(chapter.title, chapter.page?.let(ids::get), chapter.depth, i) }.also { made = Triple(now, all, it) }
     }
 

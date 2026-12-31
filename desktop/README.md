@@ -1,6 +1,6 @@
 # Folix for Windows
 
-Phase 5: recovery after a crash, large files, screen readers and larger letters, and the last missing pieces. The tools are in `folix/tools`, without anything of the window in them.
+Version 0.6: tools change the open PDF, with one save at the end (`Desk.apply`, `Tab.apply`). The tools are in `folix/tools`, without anything of the window in them.
 
     ./gradlew run                       starts it
     ./gradlew test packageMsi           tests and makes the installer (on Windows)

@@ -125,7 +125,7 @@ data class ToolRescue(
 @Serializable
 data class Rescue(
     val name: String, val base: Int?, val sources: List<From>, val pages: List<Page>, val pictures: List<String> = emptyList(), val time: Long = 0,
-    val lines: List<Line>? = null
+    val lines: List<Line>? = null, /** The file it is saved to, a number in [sources] like [base]. */ val file: Int? = null, /** What tools had done. */ val done: List<String> = emptyList()
 ) {
     /** [changed] and [size] tell whether the file is still the same. [locked] ones ask for their password again. */
     @Serializable data class From(val path: String, val changed: Long, val size: Long, val locked: Boolean)

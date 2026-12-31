@@ -69,7 +69,7 @@ fun Reader(desk: Desk, tab: Tab, speaker: Speaker, onMenu: (PageMenu) -> Unit) =
     Column(Modifier.fillMaxSize()) {
         ReaderBar(desk, tab, width.value)
         if (tab.mode == Mode.ANNOTATE) PenBar(desk, tab, width.value)
-        if (tab.source?.document?.hasForm == true && !tab.formSeen && tab.mode == Mode.READ) Row(Modifier.fillMaxWidth().background(LocalColours.current.hover).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        if (tab.base?.document?.hasForm == true && !tab.formSeen && tab.mode == Mode.READ) Row(Modifier.fillMaxWidth().background(LocalColours.current.hover).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Sign(LightboxIcons.Form, 16.dp)
             Words("There are fields to fill in here.", Modifier.weight(1f))
             Press("Fill them in", height = 28.dp) { desk.tools.start(Tool.FORM, tab) }
@@ -98,11 +98,43 @@ private fun ReaderBar(desk: Desk, tab: Tab, width: Float) {
             Press("Pages") { tab.mode = Mode.PAGES; desk.toolsOpen = false }
             Press("Tools", if (desk.toolsOpen) Kind.CHOSEN else Kind.PLAIN) { desk.toolsOpen = !desk.toolsOpen }
         }
+        if (tab.mode != Mode.ANNOTATE && (tab.canUndo || tab.canRedo)) Row(Modifier.padding(start = 6.dp), Arrangement.spacedBy(2.dp)) {
+            IconPress(LightboxIcons.Undo, "Undo", "Ctrl Z", enabled = tab.canUndo && desk.busy == null) { tab.undo() }
+            IconPress(LightboxIcons.Redo, "Redo", "Ctrl Y", enabled = tab.canRedo && desk.busy == null) { tab.redo() }
+        }
         Spacer(Modifier.weight(1f))
-        SearchField(desk, tab, if (width < 1000) 180f else 250f)
+        if (tab.done.isNotEmpty()) DoneButton(desk, tab, width)
+        SearchField(desk, tab, if (width < 1000) 180f else if (width < 1150 && tab.done.isNotEmpty()) 200f else 250f)
         IconPress(LightboxIcons.Print, "Print", "Ctrl P") { desk.ask = Ask.Print(tab) }
         ShareButton(desk, tab)
         Press("Save", Kind.MAIN, enabled = tab.isChanged && desk.busy == null) { desk.save(tab) }
+    }
+}
+
+/** What tools have done to the PDF since it was saved, and the way back. */
+@Composable
+private fun DoneButton(desk: Desk, tab: Tab, width: Float) {
+    var open by remember { mutableStateOf(false) }
+    val done = tab.done
+    val colours = LocalColours.current
+    Box {
+        Hint("What was done and is not saved yet") { Press(if (width < 900) "${done.size}" else if (done.size == 1) "1 change" else "${done.size} changes", if (open) Kind.CHOSEN else Kind.PLAIN, icon = LightboxIcons.ListRows) { open = !open } }
+        if (open) Popover({ open = false }) {
+            Card(Modifier.width(320.dp)) {
+                Words("Not saved yet", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), weight = FontWeight.SemiBold)
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    done.forEachIndexed { i, (what, before) ->
+                        Row(Modifier.fillMaxWidth().padding(start = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            Words("${i + 1}", color = colours.muted)
+                            Words(what, Modifier.weight(1f), lines = 2)
+                            Hint(if (i == done.lastIndex) "Undo this" else "Undo this and what came after it") { Press("Undo", height = 28.dp, enabled = before >= 0 && desk.busy == null) { open = false; tab.backTo(before) } }
+                        }
+                    }
+                }
+                MenuLine()
+                Words("Your file stays as it was until you press Save. Undo brings back everything until then.", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), colours.muted, lines = 3)
+            }
+        }
     }
 }
 

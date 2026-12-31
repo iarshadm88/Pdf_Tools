@@ -97,33 +97,6 @@ fun Questions(desk: Desk) {
 }
 
 @Composable
-private fun SettingsWindow(desk: Desk) = Card(Modifier.width(520.dp), 24.dp) {
-    val settings = desk.store.settings
-    val colours = LocalColours.current
-    Words("Settings", size = 22, weight = FontWeight.Bold)
-    Words("Look", Modifier.padding(top = 18.dp, bottom = 6.dp), weight = FontWeight.SemiBold)
-    Choose(Theme.entries.map { it to it.title }, settings.theme) { theme -> desk.store.change { it.copy(theme = theme) } }
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Words("Size of letters", Modifier.padding(end = 10.dp)); Choose(listOf(1f to "Normal", 1.15f to "Large", 1.3f to "Larger"), settings.letters) { size -> desk.store.change { it.copy(letters = size) } } }
-    Words("When Folix starts", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
-    Tick("Open the tabs of last time again", settings.sessionReturns) { on -> desk.store.change { it.copy(sessionReturns = on) } }
-    Words("Saving", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
-    Tick("Ask before the opened file is replaced", !settings.replaceQuietly) { on -> desk.store.change { it.copy(replaceQuietly = !on) } }
-    if (AppFiles.isWindows) {
-        Words("Your PDF app", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
-        Words("Only you can choose the app that opens PDFs. Windows shows you where.", Modifier.padding(horizontal = 6.dp), colours.muted, lines = 2)
-        Press("Open the Windows settings") { runCatching { Runtime.getRuntime().exec(arrayOf("explorer.exe", "ms-settings:defaultapps")) } }
-    }
-    Words("What Folix remembers", Modifier.padding(top = 18.dp, bottom = 2.dp), weight = FontWeight.SemiBold)
-    Words("The files you opened, the page you were on, pins and bookmarks. Only on this computer, and never a password.", Modifier.padding(horizontal = 6.dp), colours.muted, lines = 3)
-    Press("Forget the files", Kind.DANGER) { desk.forgetFiles() }
-    Row(Modifier.fillMaxWidth().padding(top = 18.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Words("Folix ${System.getProperty("jpackage.app-version") ?: ""}".trim(), color = colours.muted); Words("An App by Mohammed Arshadullah", color = colours.muted) }
-        Press("Licences") { desk.showLicences() }
-        Press("Done", Kind.MAIN) { desk.settingsOpen = false }
-    }
-}
-
-@Composable
 private fun PrintWindow(desk: Desk, tab: Tab) {
     val colours = LocalColours.current
     val pages = tab.content.pages

@@ -78,7 +78,7 @@ private fun Tool(desk: Desk, tool: ToolTab, low: Boolean) = Row(Modifier.fillMax
             Press(if (tool.tool.isPictures) "Choose pictures" else if (tool.tool.many) "Choose files" else "Choose a PDF", Kind.MAIN) { desk.tools.pick(tool) }
         }
     } else {
-        if (tool.tool.many) FileList(desk, tool) else PageStrip(desk, tool)
+        if (tool.tool.many && !tool.applies) FileList(desk, tool) else PageStrip(desk, tool)
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) { Middle(desk, tool) }
     }
     Column(Modifier.width(316.dp * (1 + (desk.store.settings.letters - 1) * 0.6f)).fillMaxHeight().background(colours.surface).padding(horizontal = 20.dp, vertical = 20.dp)) {
@@ -88,7 +88,7 @@ private fun Tool(desk: Desk, tool: ToolTab, low: Boolean) = Row(Modifier.fillMax
         if (outcome != null) Results(desk, tool, outcome) else {
             val scroll = rememberScrollState()
             Box(Modifier.weight(1f)) {
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 10.dp, bottom = 10.dp, end = 2.dp), Arrangement.spacedBy(14.dp)) { ToolSettings(desk, tool); if (low && !tool.isBusy) (tool.current ?: tool.items.firstOrNull())?.let { SaveIn(desk, tool, it) } }
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 10.dp, bottom = 10.dp, end = 2.dp), Arrangement.spacedBy(14.dp)) { ToolSettings(desk, tool); if (low && !tool.isBusy && !tool.applies) (tool.current ?: tool.items.firstOrNull())?.let { SaveIn(desk, tool, it) } }
                 VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight().offset(x = 14.dp), style = bars())
             }
             if (scroll.canScrollForward) Box(Modifier.fillMaxWidth().padding(bottom = 10.dp).height(1.dp).background(colours.line))
@@ -177,14 +177,15 @@ private fun PageStrip(desk: Desk, tool: ToolTab) = Column(Modifier.width(172.dp)
     val item = tool.current ?: return@Column
     val source = tool.blank ?: item.source ?: return@Column
     Hint(item.name) { Words(item.name, Modifier.padding(horizontal = 6.dp), weight = FontWeight.SemiBold) }
-    Press("Another PDF", enabled = !tool.isBusy, height = 28.dp) { desk.tools.pick(tool) }
+    if (tool.on == null) Press("Another PDF", enabled = !tool.isBusy, height = 28.dp) { desk.tools.pick(tool) }
+    else if (tool.tool.many) Hint("Uses the same settings for several files and makes new ones") { Press("Add more files", enabled = !tool.isBusy, height = 28.dp) { desk.tools.pick(tool) } }
     val state = rememberLazyListState()
     LaunchedEffect(tool.page) { if (state.layoutInfo.visibleItemsInfo.none { it.index == tool.page && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) state.scrollToItem((tool.page - 1).coerceAtLeast(0)) }
     Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             itemsIndexed(source.sizes) { i, _ ->
                 val on = tool.page == i
-                val inUse = when (tool.tool) { Tool.EDIT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS -> true; Tool.REDACT -> true; Tool.CROP -> tool.crop?.chosen()?.contains(i) == true; Tool.STRAIGHT -> !tool.cornersOf(i).isWhole; Tool.HALVE -> i in tool.cuts; Tool.SIGN -> tool.chosen(item.pages)?.contains(i) == true; else -> tool.form?.places?.any { it.page == i } == true }
+                val inUse = when (tool.tool) { Tool.EDIT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS -> true; Tool.REDACT -> true; Tool.CROP -> tool.crop?.chosen()?.contains(i) == true; Tool.STRAIGHT -> !tool.cornersOf(i).isWhole; Tool.HALVE -> i in tool.cuts; Tool.SIGN, Tool.WATERMARK -> tool.chosen(item.pages)?.contains(i) == true; Tool.EDGES -> tool.clean || tool.chosen(item.pages)?.contains(i) == true; Tool.FORM -> tool.form?.places?.any { it.page == i } == true; else -> true }
                 Column(Modifier.pressable(radius = 6.dp) { tool.page = i }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SheetPicture(source, i, 104.dp, Modifier.border(if (on) 2.dp else 1.dp, if (on) colours.accentLine else colours.line).graphicsLayer { alpha = if (inUse) 1f else 0.55f })
                     Words("${i + 1}", Modifier.padding(top = 3.dp), if (on) colours.ink else colours.muted, if (on) FontWeight.SemiBold else FontWeight.Normal)
@@ -461,6 +462,7 @@ private fun Start(desk: Desk, tool: ToolTab, low: Boolean) = Column(verticalArra
         return@Column
     }
     if (item == null) return@Column
+    if (tool.applies) return@Column Applying(desk, tool)
     if (!low) SaveIn(desk, tool, item)
     if (tool.items.any { it.source?.document?.isSigned == true }) Words("A signed PDF keeps its digital signature only as it is. It will not be valid in the copy.", color = colours.muted, lines = 3)
     val missing = tool.missing
@@ -476,6 +478,22 @@ private fun Start(desk: Desk, tool: ToolTab, low: Boolean) = Column(verticalArra
         else -> "${tool.tool.action} ${tool.items.size} ${what}s"
     }
     Press(action, Kind.MAIN, missing == null && desk.busy == null, height = 44.dp, modifier = Modifier.fillMaxWidth()) { desk.tools.run(tool) }
+    if (tool.on != null && tool.items.size == 1 && tool.tool.done != null) Press("Change the open PDF instead", modifier = Modifier.fillMaxWidth()) { tool.apart = false }
+}
+
+/** For a tool that changes the open PDF. Nothing is written over yet. */
+@Composable
+private fun Applying(desk: Desk, tool: ToolTab) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val colours = LocalColours.current
+    val missing = tool.missing
+    if (!missing.isNullOrEmpty()) Words(missing, color = colours.danger, lines = 3)
+    val redacted = tool.on?.content?.done.orEmpty().contains(Tool.REDACT.done)
+    if (redacted && (tool.tool == Tool.EDIT || tool.tool == Tool.UNMARK)) Words("Pages you have redacted are pictures now, and nothing in them can be changed. To do that, undo the redacting under “Changes”, do this first, and redact again.", color = colours.danger, lines = 6)
+    else if (tool.tool == Tool.REDACT) Words("Edit text and remove watermarks before this: redacted pages become pictures. Your file stays as it is until you save.", color = colours.muted, lines = 4)
+    else if (missing.isNullOrEmpty()) Words("This changes the PDF in your tab. The file itself stays as it is until you save.", color = colours.muted, lines = 3)
+    Press("Apply", Kind.MAIN, missing == null && desk.busy == null, height = 44.dp, modifier = Modifier.fillMaxWidth()) { desk.tools.run(tool) }
+    Press("Save as a new file", modifier = Modifier.fillMaxWidth(), height = 34.dp) { tool.apart = true }
+    Press("Back without changing", modifier = Modifier.fillMaxWidth(), height = 34.dp) { desk.close(tool) }
 }
 
 @Composable

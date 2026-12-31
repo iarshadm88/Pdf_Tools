@@ -43,6 +43,13 @@ enum class Tool(val title: String, val action: String, val suffix: String, val t
     DETAILS("File details", "Save the details", "", many = false), CLEAN("Remove PDF details", "Clean", "clean");
 
     val isPictures get() = takes == Takes.PICTURES
+
+    /** What is said about a PDF once this was done to it. Null for tools that make other files of it. */
+    val done: String? get() = when (this) {
+        EDIT -> "Text edited"; REDACT -> "Redacted"; UNMARK -> "Watermark removed"; WATERMARK -> "Watermark added"; CROP -> "Cropped"; COMPRESS -> "Compressed"; SIGN -> "Signed"; FORM -> "Form filled in"
+        EDGES -> "Header and footer"; LOCK -> "Locked"; UNLOCK -> "Unlocked"; OCR -> "Scans read"; FLATTEN -> "Flattened"; INVERT -> "Colours inverted"; GREY -> "Black and white"; STRAIGHT -> "Straightened"
+        HALVE -> "Pages halved"; DETAILS -> "File details changed"; CLEAN -> "Details removed"; REPAIR -> "Repaired"; else -> null
+    }
 }
 
 /** A file in a tool. A PDF is open as [source]; a picture has none. [origin] is null for work that was never saved. */
@@ -75,7 +82,7 @@ enum class Pages { ALL, NOT_FIRST, THIS, SOME }
 
 /** A tool, open in a tab of its own, with its files and everything that is set. */
 class ToolTab(val tool: Tool) {
-    internal var seat = 0L
+    internal var seat by androidx.compose.runtime.mutableLongStateOf(0L)
     val title: String get() = if (tool == Tool.PICTURE) items.singleOrNull()?.name ?: tool.title else tool.title
     val items = mutableStateListOf<Item>()
     var current by mutableStateOf<Item?>(null)
@@ -88,6 +95,15 @@ class ToolTab(val tool: Tool) {
     /** Where the page is in the window: left, top, and dots to its width. */
     var sheet: Triple<Float, Float, Float>? = null
     val isBusy get() = going != null
+    /** The open PDF this was started for. Null if it works on files. */
+    var on by mutableStateOf<Tab?>(null)
+    /** How [on] looked when it was brought in here. */
+    internal var seen: folix.doc.Content? = null
+    /** Whether a new file is wanted all the same. */
+    var apart by mutableStateOf(false)
+    /** Whether what it does goes into the open PDF, which is saved later. */
+    val applies: Boolean get() = on != null && !apart && items.size == 1 && tool.done != null
+    internal var isApplied = false
 
     // Split
     var cut by mutableStateOf(CutKind.EACH)
@@ -283,17 +299,21 @@ class Toolbox(private val desk: Desk) {
 
     /** Opens [tool], with the PDF of [tab] as it is shown now. */
     fun start(tool: Tool, tab: Tab? = null, files: List<File> = emptyList()): ToolTab {
-        val found = open.firstOrNull { it.tool == tool && !it.isBusy } ?: ToolTab(tool).also {
+        val on = tab?.takeIf { tool.done != null }
+        // One for each PDF, and one for files.
+        val found = open.firstOrNull { it.tool == tool && !it.isBusy && it.on === on && !it.apart } ?: ToolTab(tool).also {
             it.edges = desk.store.settings.edges
             it.water = desk.store.settings.water
             it.signer = desk.store.settings.signer
-            it.seat = desk.seat()
+            it.seat = on?.let(desk::seatAfter) ?: desk.seat()
+            it.on = on
             open += it
         }
         found.outcome = null
         if (desk.onNewTab) desk.closeNewTab()
+        // Coming back to it takes the PDF in again by itself, unless something would be lost.
         desk.showTool(found)
-        if (tab != null) addTab(found, tab)
+        if (tab != null && (on == null || found.items.isEmpty())) addTab(found, tab)
         if (files.isNotEmpty()) add(found, files)
         return found
     }
@@ -316,17 +336,23 @@ class Toolbox(private val desk: Desk) {
         desk.scope.launch(Dispatchers.IO) { from.closeFiles() }
     }
 
-    private fun addTab(tool: ToolTab, tab: Tab) = desk.work("Opening") {
-        val source = tab.source
+    /** Takes the PDF in again as it is now. What was set stays. */
+    internal fun renew(tool: ToolTab) { tool.on?.let { tab -> tool.seen = tab.content; addTab(tool, tab) } }
+
+    private fun addTab(tool: ToolTab, tab: Tab) = desk.work("Opening") { addTabNow(tool, tab) }
+
+    private suspend fun addTabNow(tool: ToolTab, tab: Tab) {
+        val source = tab.base
         val content = tab.content
-        val input = if (source != null && !tab.isChanged) Input(source.file, tab.name, source.password) else {
+        tool.seen = content
+        val input = if (source != null && content.isWhole(source) && folix.doc.Writer.isUntouched(content)) Input(source.file, tab.name, source.password) else {
             val file = File(temps, "tool-${System.nanoTime()}.pdf")
             withContext(Dispatchers.IO) { folix.doc.Writer.save(source, content, file) }
             Input(file, tab.name, source?.password)
         }
         // Only what was put in for this tab before: it may look different now.
         val opened = withContext(Dispatchers.IO) { Source.open(input.file, input.password) }
-        tool.items.firstOrNull { it.origin != null && it.origin == tab.file }?.let { remove(tool, it) }
+        if (tool.on != null) tool.items.toList().forEach { remove(tool, it) } else tool.items.firstOrNull { it.origin != null && it.origin == tab.file }?.let { remove(tool, it) }
         tool.page = tab.page
         put(tool, Item(input, tab.file, opened), keepPage = true)
     }
@@ -339,6 +365,16 @@ class Toolbox(private val desk: Desk) {
     fun add(tool: ToolTab, files: List<File>) = desk.work("Opening") {
         tool.outcome = null
         val takes = tool.tool.takes
+        // A tool for one PDF works on it where it is open. Several files, or a picture, become new files.
+        val only = files.firstOrNull()?.takeIf { it.extension.equals("pdf", true) && !tool.tool.many && tool.tool.done != null && !tool.apart }
+        if (only != null) {
+            val tab = desk.openNow(only, front = false) ?: return@work
+            if (tool.on !== tab) tool.seat = desk.seatAfter(tab)
+            tool.on = tab
+            addTabNow(tool, tab)
+            return@work
+        }
+        tool.on = null
         for (file in (if (tool.tool.many) files else files.take(1)).map { it.absoluteFile }) {
             if (tool.items.any { it.origin == file } && tool.tool != Tool.MERGE) continue
             when {
@@ -475,14 +511,16 @@ class Toolbox(private val desk: Desk) {
             tool.job?.cancel()
         } else if (tool.isDirty) {
             desk.showTool(tool)
-            when (desk.choose(if (tool.tool == Tool.FORM) "Save the form?" else "Save what you did in “${tool.tool.title}”?", "It is lost otherwise. Your own file stays as it is either way.", tool.tool.action, "Do not save")?.first) {
-                0 -> { run(tool)?.join(); if (tool.outcome?.made.isNullOrEmpty()) return false }
+            val answer = if (tool.applies) desk.choose("Apply what you did in “${tool.tool.title}”?", "It goes into ${tool.on!!.name}, which you can save afterwards. It is lost otherwise.", "Apply", "Do not apply")
+            else desk.choose(if (tool.tool == Tool.FORM) "Save the form?" else "Save what you did in “${tool.tool.title}”?", "It is lost otherwise. Your own file stays as it is either way.", tool.tool.action, "Do not save")
+            when (answer?.first) {
+                0 -> { run(tool)?.join(); if (tool.isApplied) return true; if (tool.outcome?.made.isNullOrEmpty()) return false }
                 1 -> Unit
                 else -> return false
             }
         }
         val was = open.remove(tool)
-        if (desk.toolTab === tool) desk.front(desk.lastTab?.takeIf { it in desk.tabs } ?: desk.row.lastOrNull())
+        if (desk.toolTab === tool) desk.front(tool.on?.takeIf { it in desk.tabs } ?: desk.lastTab?.takeIf { it in desk.tabs } ?: desk.row.lastOrNull())
         if (was) desk.scope.launch(Dispatchers.IO) { tool.closeFiles() }
         return true
     }
@@ -573,6 +611,7 @@ class Toolbox(private val desk: Desk) {
     }
 
     private fun target(tool: ToolTab, item: Item): File {
+        if (tool.applies) return File(temps, "step-${System.nanoTime()}.pdf")
         val folder = folder(item).apply { mkdirs() }
         val single = tool.items.size == 1 || tool.tool == Tool.MERGE || tool.tool == Tool.COMPARE
         return freeName(File(folder, (tidyName(tool.name.takeIf { single && !it.isNullOrBlank() } ?: nameFor(tool, item)).ifEmpty { "Folix" }) + "." + endingFor(tool, item)))
@@ -580,6 +619,7 @@ class Toolbox(private val desk: Desk) {
 
     fun run(tool: ToolTab): Job? {
         if (tool.isBusy || tool.missing != null) return null
+        if (tool.applies) return apply(tool)
         tool.outcome = null
         tool.going = 0f
         val store = desk.store
@@ -631,6 +671,53 @@ class Toolbox(private val desk: Desk) {
                 if (made.isNotEmpty()) tool.outcome = Outcome(made, listOf("Stopped. The other files were not made."))
             } catch (e: Throwable) {
                 tool.outcome = Outcome(made, listOf(e.message ?: "It did not work (${e.javaClass.simpleName})"))
+            } finally { tool.going = null }
+        }.also { tool.job = it }
+    }
+
+    /** Does it to the open PDF itself, and goes back to it. */
+    private fun apply(tool: ToolTab): Job {
+        val tab = tool.on!!
+        val item = tool.items.single()
+        tool.outcome = null
+        return desk.scope.launch {
+            if (tab.content !== tool.seen) {
+                val answer = desk.choose("${tab.name} was changed meanwhile", "This tool still has it as it was before. If you apply it, those changes are gone, but you can undo it.", "Apply it", "Cancel")
+                if (answer?.first != 0) return@launch
+            }
+            val last = tab.content.done.lastOrNull { it == Tool.SIGN.done || it == Tool.LOCK.done }
+            if (last != null && !(last == Tool.LOCK.done && tool.tool == Tool.UNLOCK)) {
+                val answer = if (last == Tool.SIGN.done) desk.choose("You have signed this PDF", "It is better to sign last, when nothing changes any more.", "Go on", "Cancel")
+                else desk.choose("You have locked this PDF", "It stays locked with the same password. A second password for changing it has to be set again, so it is better to lock last.", "Go on", "Cancel")
+                if (answer?.first != 0) return@launch
+            }
+            tool.going = 0f
+            val store = desk.store
+            if (tool.tool == Tool.EDGES && !tool.clean) store.change { it.copy(edges = tool.edges) }
+            if (tool.tool == Tool.WATERMARK) store.change { it.copy(water = tool.water) }
+            if (tool.tool == Tool.SIGN) store.change { it.copy(signer = tool.signer) }
+            try {
+                val before = item.size
+                val (files, note) = one(tool, item, 0)
+                val file = files.single()
+                val password = when (tool.tool) { Tool.LOCK -> tool.password; Tool.UNLOCK -> null; else -> item.input.password }
+                val done = when {
+                    tool.tool == Tool.COMPRESS -> "Compressed, ${folix.ui.size(before)} to ${folix.ui.size(file.length())}"
+                    tool.tool == Tool.EDGES -> if (tool.clean) "Header and footer removed" else "Header and footer added"
+                    else -> tool.tool.done!!
+                }
+                desk.apply(tab, file, password, done)
+                tool.isApplied = true
+                val at = tool.page
+                val same = tab.content.pages.size == item.pages
+                rescueFile(tool).delete()
+                open.remove(tool)
+                if (desk.toolTab === tool) desk.show(tab)
+                if (same) tab.go(at, jump = false)
+                desk.message = listOfNotNull("$done.", note, "Not saved yet.").joinToString(" ")
+                withContext(Dispatchers.IO) { tool.closeFiles() }
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                tool.outcome = Outcome(emptyList(), listOf(e.message ?: "It did not work (${e.javaClass.simpleName})"))
             } finally { tool.going = null }
         }.also { tool.job = it }
     }

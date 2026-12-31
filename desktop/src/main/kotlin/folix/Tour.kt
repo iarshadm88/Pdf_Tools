@@ -427,7 +427,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         size(1280, 800)
         photo("home-dark", 1000)
         desk.settingsOpen = true
-        photo("settings-dark", 500)
+        folix.ui.SettingsPart.entries.forEach { part -> desk.settingsPart = part; photo("settings-${part.name.lowercase()}-dark", 500) }
         desk.settingsOpen = false
         step("A 1,200 page PDF") {
             val large = File(files, "Large.pdf")
@@ -461,7 +461,13 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         return tool.outcome!!.also { outcome -> require(outcome.problems.isEmpty()) { outcome.problems.toString() } }
     }
 
-    private suspend fun open(tool: Tool, vararg files: File, tab: Tab? = null): ToolTab = desk.tools.start(tool, tab, files.toList()).also { opened -> ready(); until("the files") { opened.items.size == maxOf(files.size, if (tab != null) 1 else 0) } }
+    /** A tool that makes new files. Changing the open PDF has steps of its own. */
+    private suspend fun open(tool: Tool, vararg files: File): ToolTab {
+        val single = tool.done != null && !tool.many
+        val opened = if (!single) desk.tools.start(tool, files = files.toList()) else (desk.tools.open.firstOrNull { it.tool == tool && it.apart } ?: desk.tools.start(tool).also { it.apart = true }).also { desk.showTool(it); desk.tools.add(it, files.toList()) }
+        ready(); until("the files") { opened.items.size == files.size }
+        return opened
+    }
 
     /** What a screen reader finds in the window: the role, the name, and where it is. */
     private fun heard(): List<Triple<String, String, Rectangle>> {
@@ -707,6 +713,96 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
                 require(kotlin.math.abs(window.width - before.width) < 3) { "${window.bounds} was $before" }
             }
         }
+        step("Several tools, one PDF, one save") {
+            while (desk.tools.open.isNotEmpty()) { desk.tools.open.last().outcome = Outcome(emptyList(), emptyList()); desk.tools.close(desk.tools.open.last()) }
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            // Left by another test.
+            desk.store.recovery.listFiles().orEmpty().forEach { it.delete() }
+            val file = File(files, "Rent paper.pdf").also(Samples::trial)
+            val first = file.readBytes()
+            desk.open(survey).join()
+            // A tool for one PDF opens it in a tab and works on it there.
+            val redact = desk.tools.start(Tool.REDACT, files = listOf(file))
+            ready(); until("the PDF") { redact.items.size == 1 && redact.applies }
+            val tab = desk.tabs.last()
+            require(tab.file == file && redact.on === tab && desk.toolTab === redact)
+            desk.open(lease).join()
+            require(desk.row == listOf<Any>(desk.tabs[0], tab, redact, desk.tabs[2])) { "The tool is not next to its PDF: ${desk.row}" }
+            desk.showTool(redact)
+            redact.boxes = mapOf(0 to listOf(folix.edit.PageBox(0.05f, 0.06f, 0.95f, 0.14f)))
+            photo("apply-redact", 900)
+            suspend fun apply(tool: ToolTab) {
+                delay(150); press(KeyEvent.VK_CONTROL, KeyEvent.VK_S)
+                until("${tool.tool.title} to be applied. Missing: ${tool.missing}", 60) { tool !in desk.tools.open || tool.outcome != null }
+                require(tool.outcome == null) { tool.outcome!!.problems.toString() }
+                require(desk.tab === tab && desk.toolTab == null && tab.isChanged)
+            }
+            apply(redact)
+            suspend fun use(tool: Tool): ToolTab = desk.tools.start(tool, tab).also { opened -> ready(); until("the PDF in ${tool.title}") { opened.items.size == 1 }; require(opened.applies) }
+            val unmark = use(Tool.UNMARK)
+            until("what repeats", 60) { unmark.finding != null }
+            unmark.marks = unmark.finding!!.items.filter { "PaperMill" in it.title || "example.com" in it.title }.map { it.key }.toSet()
+            apply(unmark)
+            // By hand in between, as always.
+            tab.add(tab.content.pages[2], folix.doc.Mark(MarkKind.LINE, Desk.RED, 2f, listOf(Spot(100f, 100f), Spot(400f, 100f)), id = "between"))
+            val water = use(Tool.WATERMARK)
+            water.water = WaterSettings(text = "FOR ADA")
+            apply(water)
+            require(tab.done.map { it.first } == listOf("Redacted", "Watermark removed", "Watermark added")) { tab.done.toString() }
+            require(tab.marks(tab.content.pages[2]).any { it.id == "between" }) { "What was drawn in between is gone" }
+            require(file.readBytes().contentEquals(first)) { "The file was changed before saving" }
+            tab.go(0); photo("applied", 1200)
+            pressNamed("3 changes"); photo("applied-list", 500); press(KeyEvent.VK_ESCAPE); delay(200)
+            // Back over two tools, and forth again.
+            val now = tab.content
+            tab.backTo(tab.done[1].second)
+            require(tab.done.size == 1 && tab.canRedo)
+            repeat(3) { tab.redo() }
+            require(tab.content === now)
+            // As if the app had stopped here.
+            desk.rescue(tab)
+            until("a rescue file") { desk.store.recovery.listFiles().orEmpty().any { it.extension == "json" } }
+            delay(400)
+            val next = Desk(desk.store)
+            val job = next.recover()
+            until("the question") { next.ask is Ask.Choice }
+            (next.ask as Ask.Choice).answer.complete(0 to false); job.join()
+            val back = next.tabs.single()
+            require(back.file == file && back.done.size == 3 && back.isChanged && back.content.pages.size == 6) { "${back.file} ${back.done}" }
+            back.sources().forEach { it.release() }
+            val quiet = desk.store.settings.replaceQuietly
+            // One save, into the file itself.
+            desk.store.change { it.copy(replaceQuietly = true) }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_S)
+            until("saving", 30) { !tab.isChanged && desk.busy == null }
+            desk.store.change { it.copy(replaceQuietly = quiet) }
+            val said = words(file)
+            require(said.size == 6 && "XXXX" in said[0] && said.none { "PaperMill" in it || "example.com" in it } && said.all { it.filter { c -> !c.isWhitespace() }.contains("FORADA") && "Riverside survey" in it || it === said[0] }) { said.joinToString("\n--\n") { it.take(300) } }
+            require(tab.done.isEmpty() && tab.file == file && tab.marks(tab.content.pages[2]).any { it.id == "between" })
+            until("the versions in between to go") { desk.copies.listFiles().orEmpty().none { it.name.startsWith("step-") } }
+            // Undoing a tool that made more pages, and closing without applying.
+            val halve = use(Tool.HALVE)
+            halve.cuts = mapOf(1 to folix.tools.Halving())
+            apply(halve)
+            require(tab.content.pages.size == 7)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Z); delay(200)
+            require(tab.content.pages.size == 6 && !tab.isChanged)
+            val edges = use(Tool.EDGES)
+            photo("apply-edges", 1200)
+            desk.close(edges).join()
+            require(desk.tab === tab && !tab.isChanged)
+            // Locking, and using what is locked then.
+            val lock = use(Tool.LOCK); lock.password = "garden"; lock.again = "garden"
+            apply(lock)
+            val grey = use(Tool.GREY)
+            delay(150); press(KeyEvent.VK_CONTROL, KeyEvent.VK_S); answer(0)
+            until("the greys", 60) { grey !in desk.tools.open }
+            desk.store.change { it.copy(replaceQuietly = true) }
+            desk.save(tab).join()
+            desk.store.change { it.copy(replaceQuietly = quiet) }
+            require(!tab.isChanged && runCatching { words(file) }.isFailure && words(file, "garden").size == 6) { "It is not locked" }
+            for (one in desk.tabs.toList()) require(desk.closeNow(one))
+        }
         step("Next to the original, folders for pieces") {
             while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
             val before = desk.store.settings
@@ -736,7 +832,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             // Two crooked sheets on a dark lid, as a TIFF with two pages.
             val tiff = File(files, "Office scan.tif")
             Samples.crooked(tiff)
-            val tool = desk.tools.startNew(Tool.STRAIGHT, listOf(tiff))
+            val tool = open(Tool.STRAIGHT, tiff)
             until("both pages looked at") { tool.found.size == 2 }
             require(tool.found.values.all { it != null && it.hasEdges } && kotlin.math.abs(tool.found[0]!!.degrees - 3f) < 0.3f) { "${tool.found.toMap()}" }
             photo("straight", 1200)
@@ -756,7 +852,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             desk.tools.close(tool)
             val book = File(files, "Book.pdf")
             Samples.book(book)
-            val halve = desk.tools.startNew(Tool.HALVE, listOf(book))
+            val halve = open(Tool.HALVE, book)
             until("the folds") { halve.cuts.size == 3 && halve.items[0].share == null }
             require(0 !in halve.cuts && halve.cuts.values.all { it.at in 0.47f..0.55f }) { "${halve.cuts}" }
             photo("halve", 700)
@@ -1014,7 +1110,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         step("Everything has a name for screen readers") {
             suspend fun nameless(where: String) { delay(700); heard().let { all -> require(all.size > 8) { "$where: only ${all.size} things are heard" }; all.filter { it.second.isBlank() && it.third.width > 0 && it.first !in listOf("root pane", "layered pane", "panel") }.let { bad -> require(bad.isEmpty()) { "$where: ${bad.size} of ${all.size} have no name: ${bad.take(6)}" } } } }
             desk.show(null); nameless("Home")
-            desk.settingsOpen = true; nameless("Settings"); desk.settingsOpen = false
+            desk.settingsOpen = true; folix.ui.SettingsPart.entries.forEach { desk.settingsPart = it; nameless("Settings, ${it.title}"); photo("settings-${it.name.lowercase()}", 300) }; desk.settingsPart = folix.ui.SettingsPart.LOOK; desk.settingsOpen = false
             desk.open(lease).join(); desk.tab!!.mode = Mode.ANNOTATE; nameless("Annotate")
             desk.tab!!.mode = Mode.PAGES; nameless("Pages")
             desk.tab!!.mode = Mode.READ
@@ -1175,6 +1271,8 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             photo("read-form", 1000)
             val form = desk.tools.start(Tool.FORM, desk.tab)
             ready()
+            require(form.applies)
+            form.apart = true
             until("the form") { form.form != null && form.sheet != null }
             delay(900)
             val (x, y, wide) = form.sheet!!

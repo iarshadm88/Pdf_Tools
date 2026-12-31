@@ -129,6 +129,12 @@ class PageRef(val source: Source?, val index: Int, val turn: Int = 0, private va
     private companion object { val next = AtomicLong() }
 }
 
+/** A PDF that the rest is built on, and what it says about itself once it was looked at. */
+class Base(val source: Source) {
+    var chapters by mutableStateOf(emptyList<folix.Chapter>())
+    var attached by mutableStateOf(emptyList<folix.Attached>())
+}
+
 /** An annotation of another app that was taken off a page. */
 data class Removed(val page: Long, val index: Int)
 
@@ -138,14 +144,19 @@ data class Removed(val page: Long, val index: Int)
  *
  * @property marks of the pages on which something changed. All others have what their file says.
  * @property lines the contents list, once it was changed. Until then it is the one in the file.
+ * @property base what a tool has made of the PDF. Null until one was used: then it is the file itself.
+ * @property done what the tools did so far, in a few words each
  */
-class Content(val pages: List<PageRef>, val marks: Map<Long, List<Mark>> = emptyMap(), val removed: Set<Removed> = emptySet(), val lines: List<ContentsLine>? = null) {
+class Content(
+    val pages: List<PageRef>, val marks: Map<Long, List<Mark>> = emptyMap(), val removed: Set<Removed> = emptySet(), val lines: List<ContentsLine>? = null,
+    val base: Base? = null, val done: List<String> = emptyList()
+) {
     fun marks(page: PageRef): List<Mark> = marks[page.id] ?: page.source?.marks(page.index).orEmpty()
     fun others(page: PageRef): List<FileAnnotation> = page.source?.others(page.index).orEmpty().filter { Removed(page.id, it.index) !in removed }
-    fun with(page: PageRef, marks: List<Mark>) = Content(pages, this.marks + (page.id to marks), removed, lines)
-    fun without(page: PageRef, annotation: Int) = Content(pages, marks, removed + Removed(page.id, annotation), lines)
-    fun with(pages: List<PageRef>, marks: Map<Long, List<Mark>> = this.marks) = Content(pages, marks, removed, lines)
-    fun with(lines: List<ContentsLine>) = Content(pages, marks, removed, lines)
+    fun with(page: PageRef, marks: List<Mark>) = Content(pages, this.marks + (page.id to marks), removed, lines, base, done)
+    fun without(page: PageRef, annotation: Int) = Content(pages, marks, removed + Removed(page.id, annotation), lines, base, done)
+    fun with(pages: List<PageRef>, marks: Map<Long, List<Mark>> = this.marks) = Content(pages, marks, removed, lines, base, done)
+    fun with(lines: List<ContentsLine>) = Content(pages, marks, removed, lines, base, done)
 
     /** Whether the pages are those of [source], in its order and as it has them. */
     fun isWhole(source: Source) = pages.size == source.sizes.size && pages.indices.all { pages[it].source === source && pages[it].index == it && pages[it].turn == 0 }
