@@ -778,7 +778,9 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             desk.store.change { it.copy(replaceQuietly = quiet) }
             val said = words(file)
             require(said.size == 6 && "XXXX" in said[0] && said.none { "PaperMill" in it || "example.com" in it } && said.all { it.filter { c -> !c.isWhitespace() }.contains("FORADA") && "Riverside survey" in it || it === said[0] }) { said.joinToString("\n--\n") { it.take(300) } }
-            require(tab.done.isEmpty() && tab.file == file && tab.marks(tab.content.pages[2]).any { it.id == "between" })
+            require(tab.done.isEmpty() && tab.file == file)
+            // Marks are read in the background.
+            until("what was drawn in between") { tab.marks(tab.content.pages[2]).any { it.id == "between" } }
             until("the versions in between to go") { desk.copies.listFiles().orEmpty().none { it.name.startsWith("step-") } }
             // Undoing a tool that made more pages, and closing without applying.
             val halve = use(Tool.HALVE)
