@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -198,7 +199,7 @@ internal fun ToolCatalogue(
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (showDescriptions) 300.dp else 152.dp),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("ToolGrid"),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = bottomSpace)
         ) {
             val search = query.trim()

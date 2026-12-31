@@ -86,6 +86,7 @@ private sealed interface Dialog {
     object Unsaved : Dialog
     object SaveFirst : Dialog
     object AboutRedact : Dialog
+    object Changes : Dialog
     data class WhichPage(val left: Int, val degrees: Int) : Dialog
     data class Note(val page: Int, val x: Float, val y: Float, val index: Int?, val text: String) : Dialog
     data class Text(val page: Int, val x: Float, val y: Float, val existing: PdfTextOverlay?) : Dialog
@@ -155,12 +156,23 @@ fun PdfViewerScreen(
     // What cropping, moving or removing pages did, while it is the last thing that was done.
     var lastChange by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toolState, lastTurn, saveState) { if ((toolState !is PdfTool.None && toolState !is PdfTool.Search) || lastTurn != null || saveState is SaveState.Success) lastChange = null }
+    val applied by viewModel.applied.collectAsState()
+    val news by viewModel.news.collectAsState()
+    LaunchedEffect(news) {
+        val said = news ?: return@LaunchedEffect
+        lastTurn = null
+        lastChange = said
+        panel = Panel.NONE
+        viewModel.news.value = null
+    }
     var busy by remember { mutableStateOf<Int?>(null) }
     var busyProgress by remember { mutableStateOf<Float?>(null) }
     var leaveAfterSaving by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var signedAccepted by rememberSaveable { mutableStateOf(false) }
     var lockedAccepted by rememberSaveable { mutableStateOf(false) }
+    var coveredAccepted by rememberSaveable { mutableStateOf(false) }
+    var signingAccepted by rememberSaveable { mutableStateOf(0) }
     var redactExplained by rememberSaveable { mutableStateOf(false) }
 
     var readingMode by remember {
@@ -499,8 +511,18 @@ fun PdfViewerScreen(
             onOpenTool(tool, document.uri)
             return
         }
+        if (tool.id == "unwatermark" && !coveredAccepted && viewModel.hasCoveredPages()) {
+            dialog = Dialog.Risk(R.string.covered_title, R.string.covered_text) { coveredAccepted = true; openTool(tool) }
+            return
+        }
+        // Asked once for each time it was signed.
+        val signings = applied.count { it == context.getString(R.string.done_sign) }
+        if (tool.id !in ViewerTools.readOnly && tool.id != "lock" && signings > signingAccepted) {
+            dialog = Dialog.Risk(R.string.signed_here_title, R.string.signed_here_text) { signingAccepted = signings; openTool(tool) }
+            return
+        }
         afterWarnings(changes = tool.id !in ViewerTools.readOnly, drops = tool.id !in ViewerTools.readOnly && tool.id != "lock") {
-            withCurrentPdf { onOpenTool(tool, OpenDocumentStore.uriFor(context, it)) }
+            withCurrentPdf { withContext(Dispatchers.Main) { onOpenTool(tool, OpenDocumentStore.uriFor(context, it)) } }
         }
     }
 
@@ -828,6 +850,7 @@ fun PdfViewerScreen(
                             trailingIcon = icon?.let { { Icon(it, null) } }
                         )
                         if (unsaved) item(R.string.viewer_save_copy, LightboxIcons.Save) { saveCopy() }
+                        if (applied.isNotEmpty()) item(R.string.applied_title, LightboxIcons.ListRows) { dialog = Dialog.Changes }
                         if (pageCount > 0) {
                             val isMarked = page - 1 in marked
                             item(
@@ -948,6 +971,13 @@ fun PdfViewerScreen(
                     cropped, onUndo = { lastChange = null; viewModel.undoAnnotation() }, onSave = { saveCopy() },
                     Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
                 )
+                // Always in sight, so that nobody forgets to save.
+                if (applied.isNotEmpty() && unsaved && lastChange == null && lastTurn == null && panel == Panel.NONE) FloatingSurface(Modifier.padding(horizontal = 12.dp), CircleShape) {
+                    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        QuietButton(context.resources.getQuantityString(R.plurals.applied_count, applied.size, applied.size), { dialog = Dialog.Changes })
+                        QuietButton(stringResource(R.string.viewer_save_copy), { saveCopy() })
+                    }
+                }
                 ViewerBottomBar(
                     page, pageCount, pageVersions, viewModel::loadThumbnail,
                     onPage = { jumpTo(it + 1) },
@@ -1193,6 +1223,9 @@ fun PdfViewerScreen(
             onDelete = open.existing?.let { item -> { viewModel.changeItem(viewModel.itemById(item.id), null); close() } },
             onDismiss = close
         )
+        is Dialog.Changes -> LightboxDialog(
+            stringResource(R.string.applied_title), close, stringResource(R.string.viewer_save_copy), { close(); saveCopy() }, stringResource(R.string.action_close)
+        ) { AppliedList(applied, unsaved) { close(); lastChange = null; viewModel.undoApplied(it) } }
         is Dialog.Risk -> LightboxDialog(
             stringResource(open.title), close, stringResource(R.string.viewer_continue), { close(); open.go() },
             stringResource(R.string.action_cancel)

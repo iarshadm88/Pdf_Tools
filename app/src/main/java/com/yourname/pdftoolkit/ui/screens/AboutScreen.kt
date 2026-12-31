@@ -35,6 +35,9 @@ import com.yourname.pdftoolkit.ui.theme.Lightbox
 @Composable
 fun AboutScreen(onBack: () -> Unit) = CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink) {
     var licences by remember { mutableStateOf(false) }
+    var news by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Column(
         Modifier.fillMaxSize().background(Lightbox.colors.ground).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -69,11 +72,32 @@ fun AboutScreen(onBack: () -> Unit) = CompositionLocalProvider(LocalContentColor
             ToolCard(stringResource(R.string.about_thanks)) {
                 Text(stringResource(R.string.about_thanks_text), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted)
             }
+            PillButton(LightboxIcons.Info, stringResource(R.string.about_news), { news = true }, Modifier.fillMaxWidth())
             PillButton(LightboxIcons.ListRows, stringResource(R.string.settings_licenses), { licences = true }, Modifier.fillMaxWidth())
+            PillButton(LightboxIcons.Web, stringResource(R.string.about_source), {
+                try {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(SOURCE)))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(context, SOURCE, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }, Modifier.fillMaxWidth())
+            PillButton(LightboxIcons.Copy, stringResource(R.string.about_copy), {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(versionDetails()))
+                android.widget.Toast.makeText(context, R.string.about_copied, android.widget.Toast.LENGTH_SHORT).show()
+            }, Modifier.fillMaxWidth())
+            Text(stringResource(R.string.about_copyright), style = MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted, textAlign = TextAlign.Center)
         }
+    }
+    if (news) com.yourname.pdftoolkit.ui.design.LightboxDialog(stringResource(R.string.about_news_title, BuildConfig.VERSION_NAME), { news = false }, stringResource(R.string.action_close), { news = false }) {
+        Text(stringResource(R.string.about_news_text), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.verticalScroll(rememberScrollState()))
     }
     if (licences) LicensesDialog(onDismiss = { licences = false })
 }
+
+private const val SOURCE = "https://github.com/iarshadm88/Pdf_Tools"
+
+/** Nothing in here says who somebody is or what they opened. */
+internal fun versionDetails() = "Folix ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nAndroid ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
 
 @Composable
 private fun Point(icon: ImageVector, title: Int, text: Int) = Row(

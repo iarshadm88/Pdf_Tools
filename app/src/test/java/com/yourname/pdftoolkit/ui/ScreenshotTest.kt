@@ -843,6 +843,67 @@ class ScreenshotTest {
         ActivityScenario.launch<ViewerActivity>(gone).use { app -> waitFor(R.string.shortcut_gone_title); app.shoot("n-gone") }
     }
 
+    /** What 1.7 brought: tools that change the open PDF. */
+    @Test
+    fun apply() {
+        for (theme in listOf("light", "dark")) {
+            AppCompatDelegate.setDefaultNightMode(if (theme == "dark") AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+            val intent = Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java).setDataAndType(pdf(), "application/pdf")
+            ActivityScenario.launch<ViewerActivity>(intent).use { app ->
+                fun back() { app.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+                fun menu() { compose.onNodeWithContentDescription(context.getString(R.string.cd_more_options)).performClick(); compose.waitForIdle() }
+                fun ready(text: Int) = try {
+                    compose.waitUntil(30_000) { compose.waitForIdle(); compose.onAllNodes(hasText(context.getString(text)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+                } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                    app.shoot("a-stuck")
+                    throw AssertionError(Thread.getAllStackTraces().filterKeys { "Dispatcher" in it.name || "main" in it.name.lowercase() }.entries.joinToString("\n") { (thread, stack) -> thread.name + stack.take(12).joinToString("") { "\n   $it" } }, e)
+                }
+                fun tool(name: Int) {
+                    ready(R.string.viewer_annotate)
+                    tap(R.string.nav_tab_tools)
+                    waitFor(R.string.viewer_find_tool)
+                    compose.onNodeWithTag("ToolGrid", useUnmergedTree = true).performScrollToNode(hasText(context.getString(name)))
+                    tap(name)
+                    compose.waitForIdle()
+                }
+                tool(R.string.tool_grey); ready(R.string.apply); Thread.sleep(2500)
+                app.shoot("a-$theme-1-grey")
+                tap(R.string.apply)
+                ready(R.string.viewer_annotate); Thread.sleep(2500)
+                app.shoot("a-$theme-2-done")
+                tool(R.string.tool_add_watermark); ready(R.string.apply); Thread.sleep(1500)
+                app.shoot("a-$theme-3-watermark")
+                tap(R.string.apply)
+                ready(R.string.viewer_annotate); Thread.sleep(2500)
+                tool(R.string.tool_compress_pdf); waitFor(R.string.apply); Thread.sleep(1000)
+                app.shoot("a-$theme-4-compress")
+                tap(R.string.apply_new_file)
+                compose.waitForIdle()
+                app.shoot("a-$theme-5-apart")
+                back(); ready(R.string.viewer_annotate)
+                tool(R.string.tool_sign_pdf); waitFor(R.string.apply); Thread.sleep(1500)
+                app.shoot("a-$theme-6-sign")
+                back(); ready(R.string.viewer_annotate); Thread.sleep(1500)
+                menu(); app.shoot("a-$theme-7-menu")
+                tap(R.string.applied_title); compose.waitForIdle()
+                app.shoot("a-$theme-8-list", dialog = true)
+                tap(R.string.action_close)
+                // As it is once the message has gone.
+                compose.mainClock.advanceTimeBy(15_000)
+                app.shoot("a-$theme-9-pill")
+            }
+            ActivityScenario.launch(MainActivity::class.java).use { app ->
+                app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = theme == "dark") { com.yourname.pdftoolkit.ui.screens.AboutScreen({}) } } }
+                app.shoot("a-$theme-about")
+                compose.onNodeWithText(context.getString(R.string.about_copyright)).performScrollTo()
+                app.shoot("a-$theme-about-end")
+                compose.onNodeWithText(context.getString(R.string.about_news)).performScrollTo().performClick(); compose.waitForIdle()
+                app.shoot("a-$theme-news", dialog = true)
+            }
+        }
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+    }
+
     @Test
     fun light() = walk("light")
 

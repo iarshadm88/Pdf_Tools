@@ -15,6 +15,9 @@ import com.yourname.pdftoolkit.data.HistoryManager
 import com.yourname.pdftoolkit.data.OperationType
 import com.yourname.pdftoolkit.data.PdfFileInfo
 import com.yourname.pdftoolkit.ui.components.EmptyState
+import com.yourname.pdftoolkit.ui.components.ApplyAction
+import com.yourname.pdftoolkit.ui.components.BackToApplying
+import com.yourname.pdftoolkit.ui.components.LocalOpenPdf
 import com.yourname.pdftoolkit.ui.components.OperationProgress
 import com.yourname.pdftoolkit.ui.components.ResultDialog
 import com.yourname.pdftoolkit.ui.components.SaveLocationSelector
@@ -61,13 +64,14 @@ fun CropPdfScreen(
     var resultUri by remember { mutableStateOf<Uri?>(null) }
 
     // One loader for both ways in: the file picker, and a PDF handed over from elsewhere.
+    val into = LocalOpenPdf.current
     val onPdfPicked: (Uri?) -> Unit = { uri ->
         uri?.let { selectedFile = FileManager.getFileInfo(context, it) }
     }
     LaunchedEffect(initialUri) {
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
-    val pdfPickerLauncher = rememberLauncherForActivityResult(contract = PickFile(), onResult = onPdfPicked)
+    val pdfPickerLauncher = rememberLauncherForActivityResult(contract = PickFile(), onResult = { if (it != null) into?.useOther(); onPdfPicked(it) })
 
     LaunchedEffect(selectedFile?.uri) {
         val file = selectedFile ?: return@LaunchedEffect
@@ -104,6 +108,11 @@ fun CropPdfScreen(
             try {
                 output.parentFile?.mkdirs()
                 val count = work(source, output)
+                val open = into?.takeIf { it.applies }
+                if (open != null) {
+                    open.apply(context, output)
+                    return@launch
+                }
                 val name = "${file.name.removeSuffix(".pdf")}.pdf"
                 val (uri, savedAs) = withContext(Dispatchers.IO) {
                     if (target != null) {
@@ -161,11 +170,13 @@ fun CropPdfScreen(
         top = { ToolFile(chosen.name, chosen.formattedSize) { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) } }
     ) {
         if (isProcessing) OperationProgress(progress, stringResource(R.string.crop_working))
+        else if (into?.applies == true) ApplyAction(into, !nowState.result().isNullOrEmpty()) { crop(null) }
         else {
             SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
             MainButton(stringResource(R.string.tool_crop_pdf), {
                 if (useCustomLocation) saveLauncher.safeLaunch("${chosen.name.removeSuffix(".pdf")}.pdf", context) else crop(null)
             }, enabled = !nowState.result().isNullOrEmpty())
+            BackToApplying()
         }
     }
     else ToolPage(

@@ -35,6 +35,8 @@ object OpenDocumentStore {
     const val DIR = "open_docs"
     private const val SHARED_DIR = "shared_pages"
     val OWN_DIRS = setOf(DIR, SHARED_DIR)
+    /** The note a viewer leaves about changes that are not saved yet. */
+    const val CHANGES = "changes.json"
     private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
     private const val SHARED_MAX_AGE_MS = 24L * 60 * 60 * 1000
 
@@ -202,6 +204,15 @@ object OpenDocumentStore {
             val old = now - newest > MAX_AGE_MS
             val listed = recentUris.any { it.contains("/${entry.name}/") }
             if (old && !listed && !isInUse(entry.name)) entry.deleteRecursively()
+            else if (!isInUse(entry.name)) {
+                // Left by an app that was stopped. Changes can be brought back for a while, an unlocked copy must go.
+                File(entry, "unlocked").deleteRecursively()
+                File(entry, "lines").listFiles()?.forEach { made ->
+                    // Without the note nobody can find them again. A PDF with a password never has one.
+                    val note = File(made, CHANGES)
+                    if (!note.isFile || now - note.lastModified() > MAX_AGE_MS) made.deleteRecursively()
+                }
+            }
         }
         File(context.cacheDir, SHARED_DIR).listFiles()?.forEach { entry ->
             if (now - entry.lastModified() > SHARED_MAX_AGE_MS) entry.deleteRecursively()

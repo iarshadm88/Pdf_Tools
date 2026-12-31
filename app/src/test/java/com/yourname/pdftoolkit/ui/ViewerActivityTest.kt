@@ -170,6 +170,90 @@ class ViewerActivityTest {
     }
 
     @Test
+    fun `tools change the open PDF, one after the other, and the list takes them back`() {
+        fun text(id: Int) = context.getString(id)
+        fun tool(name: Int) {
+            compose.onNodeWithText(text(R.string.nav_tab_tools)).performClick()
+            waitFor(text(R.string.viewer_find_tool))
+            compose.onNodeWithTag("ToolGrid", useUnmergedTree = true).performScrollToNode(hasText(text(name)))
+            compose.onAllNodesWithText(text(name)).onFirst().performClick()
+            compose.waitForIdle()
+        }
+        fun ready(name: Int) = compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodes(hasText(text(name)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        val uri = pdf("Lease.pdf")
+        val before = File(uri.path!!).readBytes()
+        open(uri).use {
+            tool(R.string.tool_grey)
+            ready(R.string.apply)
+            compose.onNodeWithText(text(R.string.apply_note)).assertExists()
+            // The way to a file of its own is still there, and back again.
+            compose.onNodeWithText(text(R.string.apply_new_file)).performClick()
+            compose.onNodeWithText(text(R.string.apply)).assertDoesNotExist()
+            compose.onNodeWithText(text(R.string.apply_instead)).performClick()
+            compose.onNodeWithText(text(R.string.apply)).performClick()
+            waitFor(text(R.string.done_grey))
+            waitFor(text(R.string.viewer_annotate))
+            tool(R.string.tool_flatten_pdf)
+            ready(R.string.apply)
+            compose.onNodeWithText(text(R.string.apply)).performClick()
+            waitFor(text(R.string.done_flatten))
+            compose.onNodeWithContentDescription(text(R.string.cd_more_options)).performClick()
+            compose.onNodeWithText(text(R.string.applied_title)).performClick()
+            waitFor(text(R.string.applied_note))
+            compose.onNodeWithContentDescription(context.getString(R.string.applied_undo, text(R.string.done_flatten))).assertExists()
+            compose.onNodeWithContentDescription(context.getString(R.string.applied_undo, text(R.string.done_grey))).performClick()
+            compose.waitUntil(20_000) { compose.waitForIdle(); compose.onAllNodesWithText(text(R.string.applied_note)).fetchSemanticsNodes().isEmpty() }
+            assertArrayEquals(before, File(uri.path!!).readBytes())
+            // Nothing is left to save, so leaving does not ask.
+            it.back()
+            assertTrue(it.isLeaving())
+        }
+    }
+
+    @Test
+    fun `compressing and signing change the open PDF too`() {
+        fun text(id: Int) = context.getString(id)
+        fun ready(name: Int) = compose.waitUntil(30_000) { compose.waitForIdle(); compose.onAllNodes(hasText(text(name)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        fun tool(name: Int) {
+            ready(R.string.viewer_annotate)
+            compose.onNodeWithText(text(R.string.nav_tab_tools)).performClick()
+            waitFor(text(R.string.viewer_find_tool))
+            compose.onNodeWithTag("ToolGrid", useUnmergedTree = true).performScrollToNode(hasText(text(name)))
+            compose.onAllNodesWithText(text(name)).onFirst().performClick()
+            compose.waitForIdle()
+        }
+        // A picture that is far larger than it has to be.
+        val file = File(context.filesDir, "Large.pdf")
+        PDDocument().use { document ->
+            val page = PDPage().also(document::addPage)
+            val noise = android.graphics.Bitmap.createBitmap(1400, 1400, android.graphics.Bitmap.Config.ARGB_8888)
+            val random = java.util.Random(4)
+            noise.setPixels(IntArray(1400 * 1400) { random.nextInt() or (0xFF shl 24) }, 0, 1400, 0, 0, 1400, 1400)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(document, page).use { it.drawImage(com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document, noise), 50f, 50f, 300f, 300f) }
+            document.save(file)
+        }
+        open(Uri.fromFile(file)).use {
+            tool(R.string.tool_compress_pdf)
+            ready(R.string.apply)
+            compose.onNodeWithText(text(R.string.apply)).performClick()
+            waitFor(text(R.string.viewer_annotate))
+            val said = text(R.string.done_compress_sizes).substringBefore("%")
+            compose.waitUntil(20_000) { compose.onAllNodesWithText(said, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            tool(R.string.tool_sign_pdf)
+            compose.waitForIdle()
+            compose.onNodeWithText(text(R.string.apply)).assertIsNotEnabled()
+            compose.onNodeWithText(text(R.string.sign_here)).performTouchInput { swipe(percentOffset(0f, 0.2f), percentOffset(1f, 0.8f)) }
+            ready(R.string.apply)
+            compose.onNodeWithText(text(R.string.apply)).performClick()
+            waitFor(text(R.string.done_sign))
+            ready(R.string.viewer_annotate)
+            // Anything after that asks first.
+            tool(R.string.tool_grey)
+            waitFor(text(R.string.signed_here_title))
+        }
+    }
+
+    @Test
     fun `a second PDF opens in its own viewer`() {
         open(pdf("First.pdf")).use { first ->
             open(pdf("Second.pdf", pages = 1)).use { second ->
@@ -563,8 +647,8 @@ class ViewerActivityTest {
             fun cell(number: Int) = compose.onAllNodes(hasContentDescription(context.getString(R.string.cd_page_number, number)) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)).onLast()
             fun moved(pages: String) = context.resources.getQuantityString(R.plurals.viewer_pages_moved, 1, pages)
             /** The newest version that was written, by the heights of its pages. */
-            fun order(): List<Int> = context.cacheDir.parentFile!!.walk().filter { f -> f.isFile && f.parentFile?.parentFile?.name == "lines" || f.isFile && f.parentFile?.name == "lines" }
-                .maxByOrNull { f -> f.path.substringAfter("/lines/").takeWhile(Char::isDigit).toIntOrNull() ?: -1 }
+            fun order(): List<Int> = context.cacheDir.parentFile!!.walk().filter { f -> "/lines/" in f.path && f.extension == "pdf" }
+                .maxByOrNull { f -> f.parentFile!!.name.toIntOrNull() ?: -1 }
                 ?.let { f -> runCatching { PDDocument.load(f).use { d -> d.pages.map { page -> ((page.mediaBox.height - 700f) / 50).toInt() } } }.getOrNull() }.orEmpty()
             compose.onNodeWithText(context.getString(R.string.viewer_pages)).performClick()
             compose.waitForIdle()

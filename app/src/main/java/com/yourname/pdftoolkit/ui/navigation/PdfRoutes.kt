@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +34,8 @@ import com.yourname.pdftoolkit.data.SafUriManager
 import com.yourname.pdftoolkit.data.Share
 import com.yourname.pdftoolkit.data.SharedFiles
 import com.yourname.pdftoolkit.data.StoredDocument
+import com.yourname.pdftoolkit.ui.components.LocalOpenPdf
+import com.yourname.pdftoolkit.ui.components.OpenPdf
 import com.yourname.pdftoolkit.ui.screens.*
 import com.yourname.pdftoolkit.ui.screens.imposition.PrintImpositionStudioScreen
 import com.yourname.pdftoolkit.ui.theme.Lightbox
@@ -53,38 +56,46 @@ fun toolRoute(screen: Screen, document: Uri? = null): String =
  * file, and from the viewer with one. Leaving a tool returns to whatever opened it.
  */
 fun NavGraphBuilder.pdfToolScreens(navController: NavHostController) {
-    fun tool(screen: Screen, content: @Composable (back: () -> Unit, uri: Uri?) -> Unit) =
+    /** [done] is what is said about the open PDF afterwards. Without it, the tool makes something else. */
+    fun tool(screen: Screen, done: Int? = null, content: @Composable (back: () -> Unit, uri: Uri?) -> Unit) =
         composable("${screen.route}?uri={uri}", listOf(navArgument("uri", optionalText))) { entry ->
             val uri = entry.arguments?.getString("uri")?.takeIf { it.isNotEmpty() }?.let(Uri::parse)
-            content({ navController.popBackStack() }, uri)
+            val said = done?.let { stringResource(it) }
+            // The viewer is right below, with its PDF still open. After Android has stopped the app it is not, and then a new file is made.
+            val into = remember(entry) {
+                val below = navController.previousBackStackEntry
+                if (said == null || uri == null || below == null) null
+                else androidx.lifecycle.ViewModelProvider(below)[PdfViewerViewModel::class.java].takeIf { it.isOpen }?.let { viewer -> OpenPdf(viewer, said, entry.savedStateHandle) { navController.popBackStack() } }
+            }
+            CompositionLocalProvider(LocalOpenPdf provides into) { content({ navController.popBackStack() }, uri) }
         }
 
     tool(Screen.Merge) { back, uri -> MergeScreen(back, initialUri = uri) }
     tool(Screen.Split) { back, uri -> SplitScreen(back, initialUri = uri) }
-    tool(Screen.Compress) { back, uri -> CompressScreen(back, initialUri = uri) }
+    tool(Screen.Compress, R.string.done_compress) { back, uri -> CompressScreen(back, initialUri = uri) }
     tool(Screen.PdfToImage) { back, uri -> PdfToImageScreen(back, initialUri = uri) }
-    tool(Screen.Reorder) { back, uri -> ReorderScreen(back, initialUri = uri) }
-    tool(Screen.Rotate) { back, uri -> RotateScreen(back, initialUri = uri) }
-    tool(Screen.Organize) { back, uri -> OrganizeScreen(back, initialUri = uri) }
+    tool(Screen.Reorder, R.string.done_reorder) { back, uri -> ReorderScreen(back, initialUri = uri) }
+    tool(Screen.Rotate, R.string.done_rotate) { back, uri -> RotateScreen(back, initialUri = uri) }
+    tool(Screen.Organize, R.string.done_organize) { back, uri -> OrganizeScreen(back, initialUri = uri) }
     tool(Screen.Extract) { back, uri -> ExtractScreen(back, initialUri = uri) }
-    tool(Screen.CropPdf) { back, uri -> CropPdfScreen(back, initialUri = uri) }
+    tool(Screen.CropPdf, R.string.done_crop) { back, uri -> CropPdfScreen(back, initialUri = uri) }
     tool(Screen.PrintStudio) { back, uri -> PrintImpositionStudioScreen(back, initialUri = uri) }
-    if (BuildConfig.HAS_OCR) tool(Screen.Ocr) { back, uri -> OcrScreen(back, initialUri = uri) }
+    if (BuildConfig.HAS_OCR) tool(Screen.Ocr, R.string.done_ocr) { back, uri -> OcrScreen(back, initialUri = uri) }
     tool(Screen.ExtractText) { back, uri -> ExtractTextScreen(back, initialUri = uri) }
     tool(Screen.Security) { back, uri -> SecurityScreen(back, initialUri = uri) }
     tool(Screen.Unlock) { back, uri -> UnlockScreen(back, initialUri = uri) }
-    tool(Screen.Unwatermark) { back, uri -> UnwatermarkScreen(back, initialUri = uri) }
-    tool(Screen.Watermark) { back, uri -> WatermarkScreen(back, initialUri = uri) }
-    tool(Screen.SignPdf) { back, uri -> SignPdfScreen(back, initialUri = uri) }
-    tool(Screen.FillForms) { back, uri -> FillFormsScreen(back, initialUri = uri) }
-    tool(Screen.Flatten) { back, uri -> FlattenScreen(back, initialUri = uri) }
-    tool(Screen.Grey) { back, uri -> GreyScreen(back, initialUri = uri) }
-    tool(Screen.Straighten) { back, uri -> StraightenScreen(back, initialUri = uri) }
-    tool(Screen.Halve) { back, uri -> HalveScreen(back, initialUri = uri) }
-    tool(Screen.InvertPdf) { back, uri -> InvertPdfScreen(back, initialUri = uri) }
-    tool(Screen.PageNumber) { back, uri -> HeaderFooterScreen(back, initialUri = uri) }
-    tool(Screen.Metadata) { back, uri -> MetadataScreen(back, initialUri = uri) }
-    tool(Screen.Repair) { back, uri -> RepairScreen(back, initialUri = uri) }
+    tool(Screen.Unwatermark, R.string.done_unwatermark) { back, uri -> UnwatermarkScreen(back, initialUri = uri) }
+    tool(Screen.Watermark, R.string.done_watermark) { back, uri -> WatermarkScreen(back, initialUri = uri) }
+    tool(Screen.SignPdf, R.string.done_sign) { back, uri -> SignPdfScreen(back, initialUri = uri) }
+    tool(Screen.FillForms, R.string.done_form) { back, uri -> FillFormsScreen(back, initialUri = uri) }
+    tool(Screen.Flatten, R.string.done_flatten) { back, uri -> FlattenScreen(back, initialUri = uri) }
+    tool(Screen.Grey, R.string.done_grey) { back, uri -> GreyScreen(back, initialUri = uri) }
+    tool(Screen.Straighten, R.string.done_straighten) { back, uri -> StraightenScreen(back, initialUri = uri) }
+    tool(Screen.Halve, R.string.done_halve) { back, uri -> HalveScreen(back, initialUri = uri) }
+    tool(Screen.InvertPdf, R.string.done_invert) { back, uri -> InvertPdfScreen(back, initialUri = uri) }
+    tool(Screen.PageNumber, R.string.done_edge) { back, uri -> HeaderFooterScreen(back, initialUri = uri) }
+    tool(Screen.Metadata, R.string.done_details) { back, uri -> MetadataScreen(back, initialUri = uri) }
+    tool(Screen.Repair, R.string.done_repair) { back, uri -> RepairScreen(back, initialUri = uri) }
 }
 
 /** The viewer opened from inside the app. Back returns to the screen it was opened from. */

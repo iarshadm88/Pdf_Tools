@@ -108,12 +108,13 @@ fun CompressScreen(
             selectedFile = FileManager.getFileInfo(context, uri)
         }
     }
+    val into = LocalOpenPdf.current
     LaunchedEffect(initialUri) {
         if (initialUri != null && selectedFile == null) onPdfPicked(initialUri)
     }
     val pickPdfLauncher = rememberLauncherForActivityResult(
         contract = PickFile(),
-        onResult = onPdfPicked
+        onResult = { if (it != null) into?.useOther(); onPdfPicked(it) }
     )
     
     // Save file launcher (for custom location)
@@ -285,6 +286,42 @@ fun CompressScreen(
         }
     }
     
+    /** Puts the smaller version in the place of the PDF in the viewer. */
+    fun compressHere(open: OpenPdf) {
+        val original = selectedFile ?: return
+        if (isProcessing) return
+        val target = if (compressionMode == CompressionMode.TARGET_SIZE) targetSizeBytes else null
+        scope.launch {
+            isProcessing = true
+            progress = 0f
+            val made = java.io.File(context.cacheDir, "tool_output/${System.nanoTime()}.pdf")
+            try {
+                withContext(Dispatchers.IO) {
+                    made.parentFile?.mkdirs()
+                    made.outputStream().use { out ->
+                        if (target != null) pdfCompressor.compressPdfToTargetSize(context, original.uri, out, targetBytes = target, onProgress = { progress = it }).getOrThrow()
+                        else pdfCompressor.compressPdf(context, original.uri, out, level = compressionLevel, qualityPercent = compressionSliderValue.toInt(), onProgress = { progress = it }).getOrThrow()
+                    }
+                }
+                val size = made.length()
+                if (size >= original.size) {
+                    resultSuccess = false
+                    resultMessage = compressReport(context, original.size, size, target)
+                    showResult = true
+                } else open.apply(context, made, context.getString(R.string.done_compress_sizes, FileManager.formatFileSize(original.size), FileManager.formatFileSize(size)))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                resultSuccess = false
+                resultMessage = context.getString(if (e is OutOfMemoryError) R.string.tool_too_large else R.string.viewer_failed)
+                showResult = true
+            } finally {
+                made.delete()
+                isProcessing = false
+            }
+        }
+    }
+
     val file = selectedFile
     // Apart from the rest: this compiler takes the "no file" of one argument for granted in the next ones.
     val shownFile = selectedFile
@@ -302,12 +339,14 @@ fun CompressScreen(
             if (isProcessing) OperationProgress(progress, stringResource(R.string.compress_progress))
             else if (file == null) MainButton(
                 stringResource(R.string.action_select_pdf), { pickPdfLauncher.safeLaunch(arrayOf("application/pdf"), context) }
-            ) else {
+            ) else if (into?.applies == true) ApplyAction(into, targetInputValid) { compressHere(into) }
+            else {
                 SaveLocationSelector(useCustomLocation, { useCustomLocation = it })
                 MainButton(stringResource(R.string.tool_compress_pdf), {
                     if (useCustomLocation) savePdfLauncher.safeLaunch(FileManager.keepName(file.name), context)
                     else compressWithDefaultLocation()
                 }, enabled = targetInputValid)
+                BackToApplying()
             }
         }
     ) {

@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,38 @@ import java.io.IOException
 /** Something went wrong that can be said in a sentence. */
 class ToolProblem(message: String) : Exception(message)
 
+/**
+ * The PDF in the viewer that a tool was opened from. What the tool makes takes its place there, and is saved later.
+ *
+ * @property done what is said about the PDF afterwards
+ */
+@Stable
+class OpenPdf(private val viewer: com.yourname.pdftoolkit.ui.screens.PdfViewerViewModel, val done: String, private val kept: androidx.lifecycle.SavedStateHandle, private val back: () -> Unit) {
+    /** Another PDF was chosen in the tool. */
+    var isOther by mutableStateOf(kept["isOther"] ?: false)
+        private set
+
+    /** Kept with the tool, because some tools remember their PDF longer than the screen lives. */
+    fun useOther() {
+        isOther = true
+        kept["isOther"] = true
+    }
+
+    /** A new file is wanted all the same. */
+    var apart by mutableStateOf(false)
+    val applies get() = !isOther && !apart
+
+    suspend fun apply(context: Context, made: File, said: String = done) {
+        withContext(Dispatchers.Main) {
+            viewer.applyMade(context, made, said)
+            back()
+        }
+    }
+}
+
+/** Null for a tool that was opened by itself, or that makes something else. */
+val LocalOpenPdf = compositionLocalOf<OpenPdf?> { null }
+
 /** The PDF a tool works on, whether it was picked here or handed over by the viewer. */
 @Stable
 class PickedPdf internal constructor() {
@@ -52,7 +85,8 @@ class PickedPdf internal constructor() {
 fun rememberPickedPdf(initialUri: Uri?): PickedPdf {
     val context = LocalContext.current
     val picked = remember { PickedPdf() }
-    val launcher = rememberLauncherForActivityResult(PickFile()) { uri -> if (uri != null) picked.file = FileManager.getFileInfo(context, uri) }
+    val into = LocalOpenPdf.current
+    val launcher = rememberLauncherForActivityResult(PickFile()) { uri -> if (uri != null) into?.useOther(); if (uri != null) picked.file = FileManager.getFileInfo(context, uri) }
     picked.ask = { launcher.safeLaunch(arrayOf("application/pdf"), context) }
     LaunchedEffect(initialUri) { if (initialUri != null && picked.file == null) picked.file = FileManager.getFileInfo(context, initialUri) }
     return picked
@@ -105,6 +139,7 @@ class ToolRun internal constructor(private val context: Context, private val sco
     /** Ask where to save, instead of using the app's folder. */
     var ownPlace by mutableStateOf(false)
     val isBusy get() = progress != null
+    internal var into: OpenPdf? = null
 
     internal var ask: (String) -> Unit = {}
     private var waiting: ((Uri) -> Unit)? = null
@@ -120,10 +155,24 @@ class ToolRun internal constructor(private val context: Context, private val sco
      */
     fun save(name: String, inputName: String, type: OperationType, onDone: () -> Unit = {}, work: suspend (output: File, onProgress: (Float) -> Unit) -> String) {
         if (isBusy) return
-        if (ownPlace) {
+        val open = into?.takeIf { it.applies }
+        if (open != null) apply(open, work)
+        else if (ownPlace) {
             waiting = { target -> write(name, target, inputName, type, onDone, work) }
             ask(name)
         } else write(name, null, inputName, type, onDone, work)
+    }
+
+    /** Puts the result in the place of the PDF in the viewer. */
+    private fun apply(open: OpenPdf, work: suspend (File, (Float) -> Unit) -> String) = start {
+        val made = File(File(context.cacheDir, "tool_output").apply { mkdirs() }, "${System.nanoTime()}.pdf")
+        try {
+            work(made) { progress = it }
+            open.apply(context, made)
+            null
+        } finally {
+            made.delete()
+        }
     }
 
     private fun write(name: String, target: Uri?, inputName: String, type: OperationType, onDone: () -> Unit, work: suspend (File, (Float) -> Unit) -> String) = start {
@@ -186,6 +235,7 @@ fun rememberToolRun(): ToolRun {
     val run = remember { ToolRun(context.applicationContext, scope) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf"), run::placeChosen)
     run.ask = { launcher.safeLaunch(it, context) }
+    run.into = LocalOpenPdf.current
     return run
 }
 
@@ -193,11 +243,32 @@ fun rememberToolRun(): ToolRun {
 @Composable
 fun ToolAction(run: ToolRun, text: String, working: String, enabled: Boolean = true, choosePlace: Boolean = true, onClick: () -> Unit) {
     val progress = run.progress
+    val into = LocalOpenPdf.current
     if (progress != null) OperationProgress(progress, working)
+    else if (choosePlace && into?.applies == true) ApplyAction(into, enabled, onClick)
     else {
         if (choosePlace) SaveLocationSelector(run.ownPlace, { run.ownPlace = it })
         MainButton(text, onClick, enabled = enabled)
+        if (choosePlace) BackToApplying()
     }
+}
+
+/** The main action of a tool that changes the PDF in the viewer. */
+@Composable
+fun ApplyAction(into: OpenPdf, enabled: Boolean, onApply: () -> Unit) {
+    Text(
+        stringResource(R.string.apply_note), style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = Lightbox.colors.muted,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+    MainButton(stringResource(R.string.apply), onApply, enabled = enabled)
+    com.yourname.pdftoolkit.ui.design.QuietButton(stringResource(R.string.apply_new_file), { into.apart = true }, Modifier.fillMaxWidth())
+}
+
+/** Under the button that saves a new file, if the open PDF could be changed instead. */
+@Composable
+fun BackToApplying() {
+    val into = LocalOpenPdf.current ?: return
+    if (into.apart && !into.isOther) com.yourname.pdftoolkit.ui.design.QuietButton(stringResource(R.string.apply_instead), { into.apart = false }, Modifier.fillMaxWidth())
 }
 
 @Composable

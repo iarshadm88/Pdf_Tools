@@ -310,3 +310,20 @@ internal fun OwnFontDialog(
         } else Explanation(stringResource(R.string.viewer_font_letters_note))
     }
 }
+
+/** What tools did to the PDF, each with a way back to before it. */
+@Composable
+internal fun AppliedList(applied: List<String>, unsaved: Boolean, onUndo: (Int) -> Unit) = Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+    applied.forEachIndexed { index, what ->
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Text("${index + 1}", Modifier.widthIn(min = 20.dp), style = MaterialTheme.typography.bodyLarge, color = Lightbox.colors.muted)
+            Text(what, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            val words = stringResource(R.string.applied_undo, what)
+            QuietButton(stringResource(R.string.pdf_undo), { onUndo(index) }, Modifier.semantics { contentDescription = words })
+        }
+    }
+    Text(
+        stringResource(if (unsaved) R.string.applied_note else R.string.applied_note_saved), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted,
+        modifier = Modifier.padding(top = 10.dp)
+    )
+}

@@ -1587,4 +1587,51 @@
         <item quantity="one">%d page looks like an open book. Make two pages of it?</item>
         <item quantity="other">%d pages look like an open book. Make two pages of each?</item>
     </plurals>
+
+    <!-- Tools change the open PDF -->
+    <string name="apply">Apply</string>
+    <string name="apply_note">This changes the PDF in the viewer, not your file. Save it there when you are done.</string>
+    <string name="apply_new_file">Save as a new file</string>
+    <string name="apply_instead">Change the open PDF instead</string>
+    <string name="applied_title">Changes</string>
+    <plurals name="applied_count">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
+    <string name="applied_undo">Undo: %1$s</string>
+    <string name="applied_note">Undo also takes back what came after it. Your own file stays as it was. Save a copy when you are done.</string>
+    <string name="applied_note_saved">Undo also takes back what came after it. The copy you saved has all of this in it.</string>
+    <string name="applied_before">Changes from last time</string>
+    <string name="applied_back">Your changes from last time are back.</string>
+    <string name="covered_title">Remove the watermark first</string>
+    <string name="covered_text">Pages with something covered become pictures, and a watermark cannot be taken out of a picture. Undo the covering, remove the watermark, and cover it again afterwards. If you continue, the watermark stays on those pages.</string>
+    <string name="signed_here_title">You have signed this PDF</string>
+    <string name="signed_here_text">It is better to sign last, when nothing changes any more.</string>
+    <string name="done_compress_sizes">Compressed, %1$s to %2$s</string>
+    <string name="done_compress">Compressed</string>
+    <string name="done_reorder">Pages reordered</string>
+    <string name="done_rotate">Pages turned</string>
+    <string name="done_organize">Pages changed</string>
+    <string name="done_crop">Cropped</string>
+    <string name="done_ocr">Made searchable</string>
+    <string name="done_unwatermark">Watermark removed</string>
+    <string name="done_watermark">Watermark added</string>
+    <string name="done_sign">Signed</string>
+    <string name="done_form">Form filled in</string>
+    <string name="done_flatten">Flattened</string>
+    <string name="done_grey">Made black and white</string>
+    <string name="done_straighten">Straightened</string>
+    <string name="done_halve">Pages halved</string>
+    <string name="done_invert">Colours inverted</string>
+    <string name="done_edge">Header and footer changed</string>
+    <string name="done_details">Details changed</string>
+    <string name="done_repair">Repaired</string>
+
+    <string name="about_news">What is new</string>
+    <string name="about_news_title">New in Folix %1$s</string>
+    <string name="about_news_text">Tools change the open PDF. Open a PDF, use one tool after the other with \u201cApply\u201d, and save once at the end. No more copies of copies.\n\n\u201cChanges\u201d shows what was done and takes back any of it.\n\nIf Android closes Folix in between, your changes are back when you open the PDF again.\n\n\u201cSave as a new file\u201d in each tool does what it did before.\n\nIcons on the home screen show the first page much larger.</string>
+    <string name="about_source">Source code on GitHub</string>
+    <string name="about_copy">Copy version details</string>
+    <string name="about_copied">Copied</string>
+    <string name="about_copyright">\u00A9 2026 Mohammed Arshadullah</string>
 </resources>

@@ -4,6 +4,10 @@ import com.yourname.pdftoolkit.ui.design.LightboxIcons
 import com.yourname.pdftoolkit.ui.design.PillButton
 import com.yourname.pdftoolkit.ui.design.MainButton
 import com.yourname.pdftoolkit.ui.components.EmptyState
+import com.yourname.pdftoolkit.ui.components.ApplyAction
+import com.yourname.pdftoolkit.ui.components.BackToApplying
+import com.yourname.pdftoolkit.ui.components.LocalOpenPdf
+import com.yourname.pdftoolkit.ui.components.OpenPdf
 import com.yourname.pdftoolkit.ui.components.OperationProgress
 import com.yourname.pdftoolkit.ui.components.ChoicePills
 import com.yourname.pdftoolkit.ui.components.ToolNote
@@ -123,7 +127,9 @@ class WatermarkViewModel : ViewModel() {
     
     fun addWatermark(
         context: android.content.Context,
-        outputUri: Uri
+        outputUri: Uri,
+        /** Takes the result instead of a new file. */
+        onMade: (suspend () -> Unit)? = null
     ) {
         val currentState = _state.value
         val sourceUri = currentState.sourceUri ?: return
@@ -146,6 +152,18 @@ class WatermarkViewModel : ViewModel() {
                 }
             )
             
+            if (onMade != null) {
+                var problem = result.errorMessage
+                if (result.success) try {
+                    onMade()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    problem = context.getString(R.string.viewer_failed)
+                }
+                _state.value = _state.value.copy(isProcessing = false, error = problem)
+                return@launch
+            }
             // Record in history
             if (result.success) {
                 HistoryManager.recordSuccess(
@@ -254,6 +272,11 @@ fun WatermarkScreen(
     }
     
     // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val into = LocalOpenPdf.current
+    fun applyHere(open: OpenPdf) {
+        val made = java.io.File(context.cacheDir, "tool_output/${System.nanoTime()}.pdf").apply { parentFile?.mkdirs() }
+        viewModel.addWatermark(context, Uri.fromFile(made)) { try { open.apply(context, made) } finally { made.delete() } }
+    }
     val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
@@ -269,7 +292,7 @@ fun WatermarkScreen(
     }
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = PickFile(),
-        onResult = onPdfPicked
+        onResult = { if (it != null) into?.useOther(); onPdfPicked(it) }
     )
     
     val imagePickerLauncher = com.yourname.pdftoolkit.ui.picker.rememberPicturePicker { uri ->
@@ -297,10 +320,14 @@ fun WatermarkScreen(
             if (state.isProcessing) OperationProgress(state.progress / 100f, stringResource(R.string.watermark_working))
             else if (source == null) MainButton(
                 stringResource(R.string.action_select_pdf), { pdfPickerLauncher.safeLaunch(arrayOf("application/pdf"), context) }
-            ) else MainButton(
-                stringResource(R.string.tool_add_watermark),
-                { saveDocumentLauncher.safeLaunch(FileManager.keepName(state.sourceName), context) }, enabled = state.isReady
-            )
+            ) else if (into?.applies == true) ApplyAction(into, state.isReady) { applyHere(into) }
+            else {
+                MainButton(
+                    stringResource(R.string.tool_add_watermark),
+                    { saveDocumentLauncher.safeLaunch(FileManager.keepName(state.sourceName), context) }, enabled = state.isReady
+                )
+                BackToApplying()
+            }
         }
     ) {
         if (source == null) {

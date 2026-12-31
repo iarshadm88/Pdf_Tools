@@ -1,5 +1,9 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.components.ApplyAction
+import com.yourname.pdftoolkit.ui.components.BackToApplying
+import com.yourname.pdftoolkit.ui.components.LocalOpenPdf
+import com.yourname.pdftoolkit.ui.components.OpenPdf
 import com.yourname.pdftoolkit.ui.components.OperationProgress
 import com.yourname.pdftoolkit.ui.components.EmptyState
 import com.yourname.pdftoolkit.ui.components.ChoicePills
@@ -230,7 +234,9 @@ class SignPdfViewModel : ViewModel() {
     
     fun signPdf(
         context: android.content.Context,
-        outputUri: Uri
+        outputUri: Uri,
+        /** Takes the result instead of a new file. */
+        onMade: (suspend () -> Unit)? = null
     ) {
         val currentState = _state.value
         val sourceUri = currentState.sourceUri ?: return
@@ -300,6 +306,18 @@ class SignPdfViewModel : ViewModel() {
                 )
             }
             
+            if (onMade != null) {
+                var problem = result.errorMessage
+                if (result.success) try {
+                    onMade()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    problem = context.getString(R.string.viewer_failed)
+                }
+                _state.value = _state.value.copy(isProcessing = false, error = problem)
+                return@launch
+            }
             _state.value = _state.value.copy(
                 isProcessing = false,
                 isComplete = result.success,
@@ -466,6 +484,11 @@ fun SignPdfScreen(
     val latestPagePreview by rememberUpdatedState(pagePreview)
     
     // One loader for both ways in: the file picker, and a PDF handed over by the viewer.
+    val into = LocalOpenPdf.current
+    fun applyHere(open: OpenPdf) {
+        val made = java.io.File(context.cacheDir, "tool_output/${System.nanoTime()}.pdf").apply { parentFile?.mkdirs() }
+        viewModel.signPdf(context, Uri.fromFile(made)) { try { open.apply(context, made) } finally { made.delete() } }
+    }
     val onPdfPicked: (android.net.Uri?) -> Unit = { uri ->
         uri?.let {
             val name = context.contentResolver.query(it, null, null, null, null)?.use { cursor ->
@@ -481,7 +504,7 @@ fun SignPdfScreen(
     }
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = PickFile(),
-        onResult = onPdfPicked
+        onResult = { if (it != null) into?.useOther(); onPdfPicked(it) }
     )
     
     val saveDocumentLauncher = rememberLauncherForActivityResult(
@@ -526,10 +549,14 @@ fun SignPdfScreen(
         bottom = {
             if (state.isProcessing) OperationProgress(state.progress / 100f, stringResource(R.string.sign_working))
             else if (source == null) MainButton(stringResource(R.string.action_select_pdf), pickPdf)
-            else MainButton(
-                stringResource(R.string.tool_sign_pdf),
-                { saveDocumentLauncher.safeLaunch(FileManager.keepName(state.sourceName), context) }, enabled = hasSignature
-            )
+            else if (into?.applies == true) ApplyAction(into, hasSignature) { applyHere(into) }
+            else {
+                MainButton(
+                    stringResource(R.string.tool_sign_pdf),
+                    { saveDocumentLauncher.safeLaunch(FileManager.keepName(state.sourceName), context) }, enabled = hasSignature
+                )
+                BackToApplying()
+            }
         }
     ) {
         if (source == null) {

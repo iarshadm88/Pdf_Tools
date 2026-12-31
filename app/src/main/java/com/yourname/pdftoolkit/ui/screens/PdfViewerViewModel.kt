@@ -229,6 +229,9 @@ open class PdfViewerViewModel : ViewModel() {
         private const val MAX_RENDER_WIDTH_PX = 1440
         private const val MAX_RENDER_DIMENSION_PX = 2048
         private const val THUMBNAIL_PX = 320f
+        private const val NOTE = OpenDocumentStore.CHANGES
+        private const val MOST_VERSIONS = 10
+        private const val MOST_BYTES = 1_000_000_000L
     }
 
     private val _uiState = MutableStateFlow<PdfViewerUiState>(PdfViewerUiState.Idle)
@@ -280,7 +283,19 @@ open class PdfViewerViewModel : ViewModel() {
             val before: File?, val after: File?, val order: List<Int>, val dropped: PdfEdits,
             val droppedNotes: Map<Int, List<TextNote>>, val origins: List<Int>
         ) : EditHistoryEntry()
+        /** Tools made another PDF of it. [said] is what each of them did. */
+        class Applied(val before: Look, val after: Look, val said: List<String>) : EditHistoryEntry()
     }
+
+    /** All that makes up what is shown. */
+    private class Look(val edits: PdfEdits, val originalNotes: Map<Int, List<TextNote>>, val origins: List<Int>?, val pages: Int)
+
+    private val _applied = MutableStateFlow<List<String>>(emptyList())
+    /** What tools did to the PDF, in this order. */
+    val applied: StateFlow<List<String>> = _applied.asStateFlow()
+
+    /** What a tool has just done, or that changes are back from last time. To be said once. */
+    val news = MutableStateFlow<String?>(null)
 
     private val _origins = MutableStateFlow<List<Int>?>(null)
     /** Which page of the opened PDF each page is, from 0. Null while all are where they were. */
@@ -298,6 +313,8 @@ open class PdfViewerViewModel : ViewModel() {
     private fun syncUndoRedoFlags() {
         _canUndo.value = undoStack.isNotEmpty()
         _canRedo.value = redoStack.isNotEmpty()
+        _applied.value = undoStack.filterIsInstance<EditHistoryEntry.Applied>().flatMap { it.said }
+        keepNote()
     }
 
     // Stroke width configurations for each drawing tool
@@ -450,6 +467,8 @@ open class PdfViewerViewModel : ViewModel() {
     fun open(context: Context, stored: StoredDocument, savedPage: Int = 0) {
         if (this.stored?.uri == stored.uri && (loadJob?.isActive == true || document != null)) return
         this.stored?.let { OpenDocumentStore.release(it.key) }
+        // Only what nobody else has open can be left over from last time.
+        isAlone = !OpenDocumentStore.isInUse(stored.key)
         OpenDocumentStore.acquire(stored.key)
         this.stored = stored
         load(context.applicationContext, stored, "", savedPage)
@@ -523,11 +542,19 @@ open class PdfViewerViewModel : ViewModel() {
                     _lastSaved.value = currentEdits()
                     _currentPage = savedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
                     _uiState.value = PdfViewerUiState.Loaded(pageCount)
+                    if (isAlone && !locked) try {
+                        bringBack(context, stored)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("PdfViewerVM", "What was changed last time is not there any more: ${e.javaClass.simpleName}")
+                    }
+                    isAlone = false
                     // After the pages: a long contents list must not hold them up.
                     documentMutex.withLock {
-                        if (document === doc) {
-                            _chapters.value = Chapters.read(doc)
-                            _attachments.value = Attachments.list(doc)
+                        document?.let { now ->
+                            _chapters.value = Chapters.read(now)
+                            _attachments.value = Attachments.list(now)
                         }
                     }
                 }
@@ -667,6 +694,8 @@ open class PdfViewerViewModel : ViewModel() {
             for (i in steps.indices.reversed()) {
                 val at = number ?: return
                 val step = steps[i]
+                // What was there before a tool is kept with it, as it was.
+                if (step is EditHistoryEntry.Applied) return
                 if (step is EditHistoryEntry.Arrange) number = across(step, at) else steps[i] = turn(step, at)
             }
         }
@@ -711,6 +740,8 @@ open class PdfViewerViewModel : ViewModel() {
                     out.use { file.inputStream().use { input -> input.copyTo(it) } }
                 }
                 _lastSaved.value = edits
+                // What is saved needs no bringing back.
+                linesFolder?.let { File(it, NOTE).delete() }
                 _saveState.value = SaveState.Success(outputUri)
             } catch (e: CancellationException) {
                 throw e
@@ -825,6 +856,165 @@ open class PdfViewerViewModel : ViewModel() {
         syncUndoRedoFlags()
     }
 
+    // region What tools made of it
+
+    private var isAlone = false
+    /** Several viewers may have the same PDF open. */
+    private var ownFolder = "lines/${System.nanoTime()}"
+
+    private fun newVersion(context: Context, stored: StoredDocument): File =
+        OpenDocumentStore.versionFile(context, stored, "$ownFolder/${rewrittenCount++}").also { linesFolder = it.parentFile?.parentFile }
+
+    /** Whether there is a PDF whose place something can take. */
+    val isOpen get() = stored != null && _uiState.value is PdfViewerUiState.Loaded
+
+    private fun look() = Look(currentEdits(), originalNotes, _origins.value, (_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: 0)
+
+    /** How a [file] looks that nothing was done to yet. Fails if it does not open. */
+    private suspend fun freshLook(file: File): Look = withContext(Dispatchers.IO) {
+        PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            val count = doc.numberOfPages
+            check(count > 0) { "No pages" }
+            val notes = readNotes(doc, count)
+            Look(PdfEdits(notes = notes, rewritten = file), notes, null, count)
+        }
+    }
+
+    /**
+     * Takes [made], which a tool has made of [currentFile], in the place of the PDF. One undo brings back all as it was before.
+     * The PDF that was opened is not touched, and nothing is saved.
+     */
+    suspend fun applyMade(context: Context, made: File, said: String) {
+        val stored = checkNotNull(stored) { "No document" }
+        val target = newVersion(context, stored)
+        val before = look()
+        val after = try {
+            withContext(Dispatchers.IO) { if (!made.renameTo(target)) made.copyTo(target, overwrite = true) }
+            // With as many pages, they are still the same ones, for bookmarks and the last page.
+            freshLook(target).let { if (it.pages == before.pages) Look(it.edits, it.originalNotes, before.origins, it.pages) else it }
+        } catch (e: Throwable) {
+            target.parentFile?.deleteRecursively()
+            throw e
+        }
+        // From here on it is done as a whole, also if the tool is left meanwhile.
+        withContext(NonCancellable) {
+            undoStack.add(EditHistoryEntry.Applied(before, after, listOf(said)))
+            redoStack.clear()
+            show(after)
+            thin()
+            syncUndoRedoFlags()
+            news.value = said
+        }
+    }
+
+    private suspend fun show(look: Look) {
+        clearSearch()
+        _annotations.value = look.edits.strokes
+        _textNotes.value = look.edits.notes
+        _textOverlays.value = look.edits.texts
+        _imageOverlays.value = look.edits.images
+        _redactions.value = look.edits.redactions
+        _rotations.value = look.edits.rotations
+        originalNotes = look.originalNotes
+        _origins.value = look.origins
+        _selectedItem.value = null
+        // Never more pages on the screen than there are in the PDF.
+        val shrinks = look.pages < ((_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: 0)
+        if (shrinks) _uiState.value = PdfViewerUiState.Loaded(look.pages)
+        showVersion(look.edits.rewritten, 0, everywhere = true)
+        if (!shrinks) _uiState.value = PdfViewerUiState.Loaded(look.pages)
+    }
+
+    private fun showSoon(look: Look) {
+        // At once, so that saving starts from the right one.
+        _rewritten.value = look.edits.rewritten
+        viewModelScope.launch {
+            try {
+                show(look)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PdfViewerVM", "The other version cannot be shown", e)
+            }
+        }
+    }
+
+    /** Takes back what is at [index] in [applied], and all that came after it. One redo brings all of that back. */
+    fun undoApplied(index: Int) {
+        var seen = 0
+        val at = undoStack.indexOfFirst { step -> step is EditHistoryEntry.Applied && run { seen += step.said.size; seen > index } }
+        val step = undoStack.getOrNull(at) as? EditHistoryEntry.Applied ?: return
+        val gone = undoStack.subList(at, undoStack.size)
+        val again = EditHistoryEntry.Applied(step.before, look(), gone.filterIsInstance<EditHistoryEntry.Applied>().flatMap { it.said })
+        gone.clear()
+        redoStack.clear()
+        redoStack.add(again)
+        showSoon(step.before)
+        syncUndoRedoFlags()
+    }
+
+    /** True if pages were covered for good, or are about to be. Those are pictures then. */
+    fun hasCoveredPages() = _redactions.value.isNotEmpty() || undoStack.any { it is EditHistoryEntry.Applied && it.before.edits.redactions.isNotEmpty() }
+
+    /** Lets go of the oldest steps when there are many versions, or very large ones. */
+    private fun thin() {
+        fun tools() = undoStack.count { it is EditHistoryEntry.Applied }
+        fun bytes() = versions().sumOf { it.length() }
+        while (tools() > 1 && (tools() > MOST_VERSIONS || bytes() > MOST_BYTES)) {
+            while (undoStack.removeAt(0) !is EditHistoryEntry.Applied) Unit
+        }
+        val kept = versions()
+        linesFolder?.listFiles()?.filter { it.isDirectory && kept.none { file -> file.parentFile == it } }?.forEach { it.deleteRecursively() }
+    }
+
+    private fun versions(): Set<File> = (undoStack + redoStack).flatMap {
+        when (it) {
+            is EditHistoryEntry.Line -> listOf(it.before, it.after)
+            is EditHistoryEntry.Arrange -> listOf(it.before, it.after)
+            is EditHistoryEntry.Applied -> listOf(it.before.edits.rewritten, it.after.edits.rewritten)
+            else -> emptyList()
+        }
+    }.plus(_rewritten.value).filterNotNull().toSet()
+
+    /** Android may stop the app at any time. With this note the changed version is found again. Never for a PDF with a password. */
+    private fun keepNote() {
+        val folder = linesFolder ?: return
+        val now = _rewritten.value
+        val note = File(folder, NOTE)
+        try {
+            if (now == null || now == _lastSaved.value.rewritten || _isLocked.value) { note.delete(); return }
+            val said = org.json.JSONObject().put("version", now.parentFile?.name).put("said", org.json.JSONArray(_applied.value))
+            _origins.value?.let { said.put("origins", org.json.JSONArray(it)) }
+            val fresh = File(folder, "$NOTE.new")
+            fresh.writeText(said.toString())
+            fresh.renameTo(note)
+        } catch (e: java.io.IOException) {
+            Log.w("PdfViewerVM", "No note of the changes: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun bringBack(context: Context, stored: StoredDocument) {
+        val all = File(stored.file.parentFile, "lines").listFiles().orEmpty().filter { it.isDirectory }
+        val folder = all.filter { File(it, NOTE).isFile }.maxByOrNull { File(it, NOTE).lastModified() }
+        all.forEach { if (it != folder) it.deleteRecursively() }
+        if (folder == null) return
+        val note = org.json.JSONObject(File(folder, NOTE).readText())
+        val file = File(File(folder, note.getString("version")), stored.file.name)
+        if (!file.isFile) { folder.deleteRecursively(); return }
+        val said = note.getJSONArray("said").let { list -> List(list.length()) { list.getString(it) } }.ifEmpty { listOf(context.getString(com.yourname.pdftoolkit.R.string.applied_before)) }
+        val before = look()
+        val after = freshLook(file).let { Look(it.edits, it.originalNotes, note.optJSONArray("origins")?.let { list -> List(list.length()) { i -> list.getInt(i) } }?.takeIf { from -> from.size == it.pages }, it.pages) }
+        ownFolder = "lines/${folder.name}"
+        linesFolder = folder
+        rewrittenCount = (folder.listFiles().orEmpty().mapNotNull { it.name.toIntOrNull() }.maxOrNull() ?: 0) + 1
+        undoStack.add(EditHistoryEntry.Applied(before, after, said))
+        show(after)
+        syncUndoRedoFlags()
+        news.value = context.getString(com.yourname.pdftoolkit.R.string.applied_back)
+    }
+
+    // endregion
+
     // region The page's own text
 
     private var linesFolder: File? = null
@@ -878,10 +1068,9 @@ open class PdfViewerViewModel : ViewModel() {
     internal suspend fun rewriteText(context: Context, page: Int, changes: List<LineChange>, more: List<String> = emptyList(), hold: Hold? = null) {
         val stored = checkNotNull(stored) { "No document" }
         val before = _rewritten.value
-        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
+        val target = newVersion(context, stored)
         var everywhere = false
         withContext(Dispatchers.IO) {
-            linesFolder = target.parentFile?.parentFile
             val own = OwnFonts.of(context)
             var source = before ?: unlockedFile ?: stored.file
             val withFont = File(target.parentFile, "with_font.pdf")
@@ -930,8 +1119,7 @@ open class PdfViewerViewModel : ViewModel() {
         val stored = checkNotNull(stored) { "No document" }
         val before = _rewritten.value
         val source = checkNotNull(currentFile())
-        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
-        linesFolder = target.parentFile?.parentFile
+        val target = newVersion(context, stored)
         try {
             work(source, target)
         } catch (e: Throwable) {
@@ -954,8 +1142,7 @@ open class PdfViewerViewModel : ViewModel() {
         val count = (_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: return
         if (order == (0 until count).toList()) return
         val before = _rewritten.value
-        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
-        linesFolder = target.parentFile?.parentFile
+        val target = newVersion(context, stored)
         try {
             PageArranger.arrange(checkNotNull(currentFile()), target, order)
         } catch (e: Throwable) {
@@ -1090,8 +1277,7 @@ open class PdfViewerViewModel : ViewModel() {
         val stored = checkNotNull(stored) { "No document" }
         val before = _rewritten.value
         val source = checkNotNull(currentFile())
-        val target = OpenDocumentStore.versionFile(context, stored, "lines/${rewrittenCount++}")
-        linesFolder = target.parentFile?.parentFile
+        val target = newVersion(context, stored)
         try {
             withContext(Dispatchers.IO) {
                 PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
@@ -1234,8 +1420,9 @@ open class PdfViewerViewModel : ViewModel() {
     fun undoAnnotation() {
         if (undoStack.isNotEmpty()) {
             val entry = undoStack.removeAt(undoStack.lastIndex)
-            redoStack.add(entry)
+            redoStack.add(if (entry is EditHistoryEntry.Applied) EditHistoryEntry.Applied(entry.before, look(), entry.said) else entry)
             when (entry) {
+                is EditHistoryEntry.Applied -> showSoon(entry.before)
                 is EditHistoryEntry.Stroke -> {
                     val list = _annotations.value.toMutableList()
                     val idx = list.lastIndexOf(entry.stroke)
@@ -1280,6 +1467,7 @@ open class PdfViewerViewModel : ViewModel() {
             is EditHistoryEntry.Placed -> show(entry.before, entry.after)
             is EditHistoryEntry.Line -> goTo(entry.after, entry.page, entry.everywhere)
             is EditHistoryEntry.Arrange -> arrangeAgain(entry, forward = true)
+            is EditHistoryEntry.Applied -> showSoon(entry.after)
             is EditHistoryEntry.RedactItem -> _redactions.value = _redactions.value + entry.item
         }
         syncUndoRedoFlags()

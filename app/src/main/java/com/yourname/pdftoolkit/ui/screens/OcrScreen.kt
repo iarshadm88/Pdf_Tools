@@ -68,8 +68,9 @@ fun OcrScreen(onNavigateBack: () -> Unit, initialUri: Uri? = null, initialPictur
         source = Source(uri, nameOf(uri), isPicture)
         found = null
     }
-    val pdfs = rememberLauncherForActivityResult(PickFile()) { use(it, false) }
-    val pictures = rememberPicturePicker { use(it, true) }
+    val into = LocalOpenPdf.current
+    val pdfs = rememberLauncherForActivityResult(PickFile()) { if (it != null) into?.useOther(); use(it, false) }
+    val pictures = rememberPicturePicker { if (it != null) into?.useOther(); use(it, true) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { target ->
         val text = found
         if (target != null && text != null) run.start {
