@@ -31,13 +31,14 @@ class ScansTest {
     private fun file(name: String) = File(folder.root, name)
 
     /** A sheet with text and a picture, lying on a scanner or a table. [corners] are its corners in the scan, in dots. */
-    private fun scene(corners: Corners, back: Color, wide: Int = 900, high: Int = 1240, paper: Color = Color(245, 244, 240), seed: Int = 1, photo: Boolean = true, shadow: Boolean = false, text: Boolean = true): BufferedImage {
+    private fun scene(corners: Corners, back: Color, wide: Int = 900, high: Int = 1240, paper: Color = Color(245, 244, 240), seed: Int = 1, photo: Boolean = true, shadow: Boolean = false, text: Boolean = true, face: String = Font.SANS_SERIF, extra: String? = null): BufferedImage {
         val sheet = BufferedImage(1000, 1414, BufferedImage.TYPE_INT_RGB)
         val random = Random(seed.toLong())
         sheet.createGraphics().apply {
             setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
             color = paper; fillRect(0, 0, 1000, 1414)
-            color = Color(40, 40, 45); font = Font(Font.SANS_SERIF, Font.PLAIN, 22)
+            color = Color(40, 40, 45); font = Font(face, Font.PLAIN, 22)
+            if (extra != null) drawString(extra, 300, 1340)
             if (text) for (line in 0 until 34) if (line % 9 != 8 && !(photo && line in 10..18)) drawString((0..12).joinToString(" ") { "abcdefghijklmnop".substring(0, 2 + random.nextInt(8)) }.take(66 - if (line % 9 == 7) 30 else 0), 110, 130 + line * 36)
             if (photo) { paint = GradientPaint(150f, 480f, Color(60, 90, 140), 850f, 800f, Color(210, 170, 90)); fillRect(150, 470, 700, 320) }
             dispose()
@@ -372,10 +373,18 @@ class ScansTest {
         val box = found.new.single().boxes.single()
         assertEquals(200f / 595, box.left, 0.03f); assertEquals(1 - 90f / 842, box.top, 0.03f)
         // Two scans of the same sheet, the second a little beside the first.
-        val one = pdfOf("s1.pdf", scene(turned(0.0, 800f, 1131f, 450f, 620f), Color.WHITE, seed = 3)); val two = pdfOf("s2.pdf", scene(turned(0.0, 800f, 1131f, 454f, 623f), Color.WHITE, seed = 3))
-        val scans = compare(one, two)
-        assertEquals(1, scans.unread)
-        assertTrue(scans.changes.joinToString { it.new.toString() }, scans.changes.isEmpty())
+        for (face in listOf(Font.SANS_SERIF, Font.SERIF, Font.MONOSPACED, "Liberation Sans", "Arial")) {
+            val one = pdfOf("s1.pdf", scene(turned(0.0, 800f, 1131f, 450f, 620f), Color.WHITE, seed = 3, face = face))
+            for ((degrees, x, y) in listOf(Triple(0.0, 454f, 623f), Triple(0.12, 447.4f, 618.3f), Triple(-0.1, 451.5f, 625.7f))) {
+                val two = pdfOf("s2.pdf", scene(turned(degrees, 800f, 1131f, x, y), Color.WHITE, seed = 3, face = face))
+                val scans = compare(one, two)
+                assertEquals(1, scans.unread)
+                assertTrue("$face at $degrees: " + scans.changes.joinToString { change -> change.new.joinToString { where -> where.boxes.toString() } }, scans.changes.isEmpty())
+                // But three words more are seen.
+                val other = compare(one, pdfOf("s3.pdf", scene(turned(degrees, 800f, 1131f, x, y), Color.WHITE, seed = 3, face = face, extra = "paid in full"))).changes.single()
+                assertTrue("$face: ${other.new.single().boxes}", other.new.single().boxes.all { it.top > 0.88f })
+            }
+        }
     }
 
     @Test

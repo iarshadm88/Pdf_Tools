@@ -236,34 +236,47 @@ object Comparer {
     }
 
     private const val WIDE = 620
+
+    /** Each dot as the middle of those around it, so that thin edges do not stand out. */
+    private fun soft(light: ByteArray, high: Int) = ByteArray(light.size) { i ->
+        val cx = (i % WIDE).coerceIn(1, WIDE - 2); val cy = (i / WIDE).coerceIn(1, high - 2)
+        var sum = 0
+        for (v in -1..1) for (u in -1..1) sum += light[(cy + v) * WIDE + cx + u].toInt() and 255
+        (sum / 9).toByte()
+    }
     private const val CELL = 10
 
     private fun different(old: Pdfium.Document, p: Int, new: Pdfium.Document, q: Int): List<PageBox> {
         val a = old.size(p); val b = new.size(q)
         val high = (WIDE * b.height / b.width).roundToInt().coerceIn(20, 2400)
         if (abs(a.width / a.height - b.width / b.height) > 0.03f) return listOf(PageBox(0f, 0f, 1f, 1f))
-        val x = Straightener.light(old.image(p, WIDE, high, printing = true)); val y = Straightener.light(new.image(q, WIDE, high, printing = true))
+        var x = Straightener.light(old.image(p, WIDE, high, printing = true)); var y = Straightener.light(new.image(q, WIDE, high, printing = true))
         if (x.contentEquals(y)) return emptyList()
+        // Paper is never scanned twice in the same way: grain, and lines that are a hair higher or lower, do not count.
+        val isScan = old.words(p).isBlank() && new.words(q).isBlank()
+        val reach = if (isScan) 2 else 1
+        val least = if (isScan) 60 else 40
+        if (isScan) { x = soft(x, high); y = soft(y, high) }
         fun dot(of: ByteArray, i: Int, j: Int) = if (i < 0 || j < 0 || i >= WIDE || j >= high) 255 else of[j * WIDE + i].toInt() and 255
         // A second scan never lies exactly like the first.
         var shiftX = 0; var shiftY = 0
-        if (old.words(p).isBlank()) {
-            var least = Long.MAX_VALUE
-            for (dy in -8..8) for (dx in -8..8) { var sum = 0L; for (j in 12 until high - 12 step 7) for (i in 12 until WIDE - 12 step 7) sum += abs(dot(x, i + dx, j + dy) - dot(y, i, j)); if (sum < least || sum == least && abs(dx) + abs(dy) < abs(shiftX) + abs(shiftY)) { least = sum; shiftX = dx; shiftY = dy } }
+        if (isScan) {
+            var best = Long.MAX_VALUE
+            for (dy in -8..8) for (dx in -8..8) { var sum = 0L; for (j in 12 until high - 12 step 7) for (i in 12 until WIDE - 12 step 7) sum += abs(dot(x, i + dx, j + dy) - dot(y, i, j)); if (sum < best || sum == best && abs(dx) + abs(dy) < abs(shiftX) + abs(shiftY)) { best = sum; shiftX = dx; shiftY = dy } }
         }
         /** How far a dot is from everything near its place in the other picture. */
         fun away(one: ByteArray, i: Int, j: Int, other: ByteArray, dx: Int, dy: Int): Int {
             val here = dot(one, i, j)
             var low = 255; var top = 0
-            for (v in -1..1) for (u in -1..1) { val there = dot(other, i + dx + u, j + dy + v); if (there < low) low = there; if (there > top) top = there }
+            for (v in -reach..reach) for (u in -reach..reach) { val there = dot(other, i + dx + u, j + dy + v); if (there < low) low = there; if (there > top) top = there }
             return if (here < low) low - here else if (here > top) here - top else 0
         }
         val columns = WIDE / CELL; val rows = high / CELL
         val marked = BooleanArray(columns * rows) { cell ->
             val left = cell % columns * CELL; val top = cell / columns * CELL
             var sum = 0
-            for (j in top until top + CELL) for (i in left until left + CELL) sum += maxOf(away(y, i, j, x, shiftX, shiftY), away(x, i + shiftX, j + shiftY, y, -shiftX, -shiftY)).let { if (it > 40) it else 0 }
-            sum > 40 * 9
+            for (j in top until top + CELL) for (i in left until left + CELL) sum += maxOf(away(y, i, j, x, shiftX, shiftY), away(x, i + shiftX, j + shiftY, y, -shiftX, -shiftY)).let { if (it > least) it else 0 }
+            sum > least * (if (isScan) 14 else 9)
         }
         if (marked.count { it } > marked.size * 0.4f) return listOf(PageBox(0f, 0f, 1f, 1f))
         // Cells next to each other are one change.
