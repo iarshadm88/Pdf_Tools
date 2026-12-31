@@ -124,8 +124,34 @@ class HomeShortcutsTest {
         val shown = look(pdf("Red.pdf")); val locked = look(pdf("Secret.pdf", password = "x"))
         System.getenv("SCREENSHOTS")?.let { place -> File(place).mkdirs(); listOf("shortcut" to shown, "shortcut-locked" to locked).forEach { (n, b) -> File(place, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
         assertEquals(432, shown.width)
-        assertEquals(Color.RED, shown.getPixel(216, 216))
-        assertEquals(Color.WHITE, locked.getPixel(216 - 60, 216 - 90))
+        // What is on the page nearly fills the icon, from the top on.
+        assertEquals(Color.RED, shown.getPixel(45, 216)); assertEquals(Color.RED, shown.getPixel(388, 60)); assertEquals(Color.RED, shown.getPixel(100, 425))
+        assertEquals(Color.WHITE, shown.getPixel(12, 216))
+        val letter = look(File(folder, "Letter.pdf").also { file ->
+            PDDocument().use { document ->
+                val sheet = PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.A4); document.addPage(sheet)
+                PDPageContentStream(document, sheet).use { cs ->
+                    fun line(text: String, y: Float, size: Float) { cs.beginText(); cs.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, size); cs.newLineAtOffset(72f, y); cs.showText(text); cs.endText() }
+                    line("RENT AGREEMENT", 750f, 34f)
+                    for (i in 0..40) if (i % 9 != 8) line("The tenant pays the rent on the first day of each month and", 700f - i * 15, 14f)
+                }
+                document.save(file)
+            }
+        })
+        System.getenv("SCREENSHOTS")?.let { place -> File(place, "shortcut-letter.png").outputStream().use { letter.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        assertEquals(Color.WHITE, locked.getPixel(20, 216))
+    }
+
+    @Test
+    fun `icons from before are drawn anew, once`() = runBlocking {
+        val file = pdf("Rent.pdf")
+        HomeShortcuts.add(context, file, "Home")
+        val looks = context.getSharedPreferences("home_shortcuts_look", Context.MODE_PRIVATE)
+        looks.edit().clear().commit()
+        HomeShortcuts.refresh(context)
+        assertEquals(2, looks.getInt("look", 0))
+        assertEquals("Home", pinned().single().shortLabel)
+        assertEquals(file, HomeShortcuts.resolve(context, address()))
     }
 
     @Test

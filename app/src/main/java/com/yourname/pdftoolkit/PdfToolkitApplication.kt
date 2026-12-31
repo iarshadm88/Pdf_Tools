@@ -4,6 +4,7 @@ package com.yourname.pdftoolkit
 import android.app.Application
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.yourname.pdftoolkit.data.HomeShortcuts
 import com.yourname.pdftoolkit.data.OpenDocumentStore
 import com.yourname.pdftoolkit.util.CacheManager
 import com.yourname.pdftoolkit.util.ThemeManager
@@ -35,6 +36,8 @@ class PdfToolkitApplication : Application() {
             Log.d("PdfToolkit", "Theme initialized: $themeMode")
         }
         
+        applicationScope.launch { HomeShortcuts.refresh(applicationContext) }
+
         // Auto-clean cache on startup (runs in background)
         applicationScope.launch {
             try {

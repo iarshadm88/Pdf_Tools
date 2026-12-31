@@ -16,6 +16,7 @@ import androidx.core.graphics.drawable.IconCompat
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.ui.ViewerActivity
+import com.yourname.pdftoolkit.ui.components.CropMargins
 import com.yourname.pdftoolkit.ui.crop.CropPages
 import com.yourname.pdftoolkit.util.OutputFolderManager
 import kotlinx.coroutines.CancellationException
@@ -24,13 +25,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
-import kotlin.math.roundToInt
 
 /** PDFs on the phone's home screen. The icon only knows a number: which file that is stands here, and follows it. */
 object HomeShortcuts {
     private const val TAG = "HomeShortcuts"
     private const val SCHEME = "folix"
     private const val HOST = "shortcut"
+
+    /** Goes up when icons are drawn in another way. */
+    private const val LOOK = 2
 
     private data class Entry(val path: String, val label: String, /** The label is the file's own name. */ val own: Boolean, val size: Long, val key: String)
 
@@ -111,46 +114,71 @@ object HomeShortcuts {
         }
     }
 
-    /** The first page as an icon, with Folix's own small in the corner. Of a locked PDF nothing is shown. */
+    /**
+     * The first page as an icon, as large as it gets, with Folix's own small in the corner. Of a locked PDF nothing is shown.
+     *
+     * Some home screens show all of this picture, others cut a good part away on each side. So what is on the page
+     * nearly fills it, and its margins are what may go.
+     */
     internal suspend fun icon(context: Context, file: File): IconCompat {
-        // Android cuts the outer part away in a shape of its own.
         val side = 432
         val made = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(made)
-        canvas.drawColor(Color.rgb(214, 220, 226))
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val first = firstPage(file)
         val page = first.picture
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val high = 214f
-        val wide = if (page == null) 152f else (high * page.width / page.height).coerceIn(110f, 214f)
-        val room = if (page == null) high else minOf(high, wide * page.height / page.width)
-        val sheet = RectF(side / 2f - wide / 2, side / 2f - room / 2, side / 2f + wide / 2, side / 2f + room / 2)
-        paint.color = Color.argb(60, 0, 0, 0)
-        canvas.drawRoundRect(RectF(sheet).apply { offset(0f, 5f); inset(-3f, -3f) }, 6f, 6f, paint)
-        paint.color = Color.WHITE
-        canvas.drawRect(sheet, paint)
-        if (page != null) { canvas.drawBitmap(page, null, sheet, paint); page.recycle() } else if (first.isLocked) lock(canvas, side / 2f, side / 2f)
+        if (page != null) {
+            val (wide, high) = page.width.toFloat() to page.height.toFloat()
+            // A page with next to nothing on it is not blown up.
+            val room = first.margins ?: CropMargins(0f, 0f, 0f, 0f)
+            val shown = maxOf(1 - room.left - room.right, 0.6f) * wide
+            val scale = side * 0.86f / shown
+            val left = side / 2f - (room.left + 1 - room.right) / 2 * wide * scale
+            val tall = (1 - room.top - room.bottom) * high * scale
+            // The top says what it is. The rest may run out of the picture.
+            val top = (if (tall < side * 0.86f) (side - tall) / 2 else side * 0.11f) - room.top * high * scale
+            canvas.drawBitmap(page, null, RectF(left, top, left + wide * scale, top + high * scale), paint)
+            page.recycle()
+        } else if (first.isLocked) { canvas.save(); canvas.scale(2.2f, 2.2f, side / 2f, side / 2f); lock(canvas, side / 2f, side / 2f); canvas.restore() }
         val mark = checkNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.mipmap.ic_launcher))
-        val at = 68
-        val right = (side / 2f + 101).roundToInt(); val bottom = (side / 2f + 101).roundToInt()
+        val corner = side / 2 + 160
+        val size = 66
         canvas.save()
-        canvas.clipPath(Path().apply { addRoundRect(RectF((right - at).toFloat(), (bottom - at).toFloat(), right.toFloat(), bottom.toFloat()), 20f, 20f, Path.Direction.CW) })
-        mark.setBounds(right - at, bottom - at, right, bottom)
+        canvas.clipPath(Path().apply { addRoundRect(RectF((corner - size).toFloat(), (corner - size).toFloat(), corner.toFloat(), corner.toFloat()), 18f, 18f, Path.Direction.CW) })
+        mark.setBounds(corner - size, corner - size, corner, corner)
         mark.draw(canvas)
         canvas.restore()
         return IconCompat.createWithAdaptiveBitmap(made)
     }
 
-    private class First(val picture: Bitmap?, val isLocked: Boolean)
+    /** Icons that are on the home screen from before get the look of today, once. */
+    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+        val seen = context.getSharedPreferences("home_shortcuts_look", Context.MODE_PRIVATE)
+        if (seen.getInt("look", 1) >= LOOK) return@withContext
+        try {
+            for ((id, entry) in all(context)) {
+                val file = File(entry.path)
+                if (file.isFile) ShortcutManagerCompat.updateShortcuts(context, listOf(info(context, id, entry.label, icon(context, file))))
+            }
+            seen.edit().putInt("look", LOOK).apply()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Icons not renewed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private class First(val picture: Bitmap?, val margins: CropMargins?, val isLocked: Boolean)
 
     private suspend fun firstPage(file: File): First = try {
         val pages = CropPages.open(file, emptyMap())
-        try { First(pages.picture(0, 640), false) } finally { pages.close() }
+        try { First(pages.picture(0, 1000), pages.content(0), false) } finally { pages.close() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
         // Not readable, or locked: then the sheet stays white, with a lock on it.
-        First(null, e is InvalidPasswordException)
+        First(null, null, e is InvalidPasswordException)
     }
 
     private fun lock(canvas: Canvas, x: Float, y: Float) {
