@@ -82,7 +82,8 @@ enum class ImpositionToolMode(val displayName: String) {
     CROP_RESIZE("Crop & Resize"),
     BLEED_GENERATOR("Bleed Generator"),
     REGISTRATION_MARKS("Registration & Marks"),
-    ZINE("Zine Generator")
+    ZINE("Zine Generator"),
+    POSTER("Poster")
 }
 
 enum class ZineType(val displayName: String, val description: String) {
@@ -184,5 +185,11 @@ data class ImpositionConfig(
     val showPageNumbers: Boolean = false,
 
     // Zine settings
-    val zineType: ZineType = ZineType.ONE_SHEET_8PAGE
+    val zineType: ZineType = ZineType.ONE_SHEET_8PAGE,
+
+    // One page over several sheets: how many next to each other, and what they share to be glued.
+    val posterColumns: Int = 2,
+    val posterOverlapMm: Float = 10f,
+    /** The page to spread, or null for all. */
+    val posterPage: Int? = null
 )

@@ -21,8 +21,92 @@ object StudioWriter {
     /** The size all sheets are worked out for: that of the first page. */
     fun plan(input: Input, config: ImpositionConfig): List<SheetLayout> = input.opened { document -> PageGeometry.of(document.getPage(0)).let { ImpositionEngine.calculateLayout(document.numberOfPages, it.width, it.height, config) } }
 
+    fun count(input: Input, config: ImpositionConfig): Int = if (config.mode != ImpositionToolMode.POSTER) plan(input, config).size else input.opened { posters(it, config).size }
+
+    /** A sheet of a poster: which part of which page it shows. */
+    private class Tile(val page: Int, val row: Int, val column: Int, val rows: Int, val columns: Int, val scale: Float, /** Where the page begins, seen from the part of the paper that is printed. */ val x: Float, val y: Float)
+
+    /** How many sheets a page takes, across and down. */
+    fun posterSize(width: Float, height: Float, config: ImpositionConfig): Pair<Int, Int> { val (wide, high) = printed(config); val o = overlap(config); val columns = config.posterColumns.coerceAtLeast(1); val scale = (columns * wide - (columns - 1) * o) / width; return columns to maxOf(1, kotlin.math.ceil((height * scale - o) / (high - o) - 0.01f).toInt()) }
+
+    private fun overlap(config: ImpositionConfig) = PaperSize.mmToPoints(config.posterOverlapMm)
+    private fun printed(config: ImpositionConfig) = config.targetPaperSize.width(config.isLandscape) - PaperSize.mmToPoints(config.marginLeftMm + config.marginRightMm) to config.targetPaperSize.height(config.isLandscape) - PaperSize.mmToPoints(config.marginTopMm + config.marginBottomMm)
+
+    private fun posters(source: PDDocument, config: ImpositionConfig): List<Tile> {
+        val (wide, high) = printed(config)
+        val o = overlap(config)
+        return (config.posterPage?.let { listOf(it.coerceIn(0, source.numberOfPages - 1)) } ?: (0 until source.numberOfPages).toList()).flatMap { index ->
+            val page = PageGeometry.of(source.getPage(index))
+            val (columns, rows) = posterSize(page.width, page.height, config)
+            val scale = (columns * wide - (columns - 1) * o) / page.width
+            (0 until rows).flatMap { row -> (0 until columns).map { column -> Tile(index, row, column, rows, columns, scale, -column * (wide - o), -row * (high - o)) } }
+        }
+    }
+
+    private fun poster(input: Input, target: File, config: ImpositionConfig, only: Int?, going: Going): Int {
+        var count = 0
+        SafeSave.save(target, input.password) { temp ->
+            input.opened { source ->
+                input.allowed(source)
+                val all = posters(source, config)
+                count = all.size
+                PDDocument(MemoryUsageSetting.setupMixed(200_000_000)).use { made ->
+                    val layers = LayerUtility(made)
+                    val forms = HashMap<Int, PDFormXObject>()
+                    val paper = PDRectangle(config.targetPaperSize.width(config.isLandscape), config.targetPaperSize.height(config.isLandscape))
+                    val (wide, high) = printed(config)
+                    val left = PaperSize.mmToPoints(config.marginLeftMm); val top = paper.height - PaperSize.mmToPoints(config.marginTopMm)
+                    val o = overlap(config)
+                    val wanted = if (only != null) listOfNotNull(all.getOrNull(only)) else all
+                    wanted.forEachIndexed { i, tile ->
+                        going.at(0.9f * i / wanted.size)
+                        val page = PDPage(paper).also(made::addPage)
+                        val shape = PageGeometry.of(source.getPage(tile.page))
+                        PDPageContentStream(made, page).use { cs ->
+                            cs.saveGraphicsState()
+                            cs.addRect(left, top - high, wide, high); cs.clip()
+                            // The page hangs from its upper left corner, and most of it is beyond this sheet.
+                            cs.transform(Matrix.getTranslateInstance(left + tile.x, top - tile.y - shape.height * tile.scale))
+                            cs.transform(Matrix.getScaleInstance(tile.scale, tile.scale))
+                            cs.addRect(0f, 0f, shape.width, shape.height); cs.clip()
+                            cs.transform(Matrix(shape.shownToPage().createAffineTransform().createInverse()))
+                            cs.drawForm(forms.getOrPut(tile.page) { bare(made, layers, source, tile.page) })
+                            cs.restoreGraphicsState()
+                            if (config.showCropMarks) glue(cs, tile, left, top, wide, high, o)
+                        }
+                    }
+                    Writer.lock(made, input.password, source.currentAccessPermission)
+                    made.save(temp)
+                }
+            }
+        }
+        going.at(1f)
+        return count
+    }
+
+    /** Where to cut, how far the next sheet goes over this one, and which sheet it is. */
+    private fun glue(cs: PDPageContentStream, tile: Tile, left: Float, top: Float, wide: Float, high: Float, o: Float) {
+        val right = left + wide; val bottom = top - high
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) { cs.moveTo(x1, y1); cs.lineTo(x2, y2); cs.stroke() }
+        cs.setStrokingColor(0f); cs.setLineWidth(0.5f)
+        val long = minOf(14f, left - 3, bottom - 3).coerceAtLeast(0f)
+        if (long > 3) {
+            for (x in listOf(left, right)) { line(x, top + 2, x, top + long); line(x, bottom - 2, x, bottom - long) }
+            for (y in listOf(top, bottom)) { line(left - 2, y, left - long, y); line(right + 2, y, right + long, y) }
+            // The next sheet begins here.
+            cs.setLineDashPattern(floatArrayOf(2f, 2f), 0f)
+            if (tile.column < tile.columns - 1 && o > 0) { line(right - o, top + 2, right - o, top + long); line(right - o, bottom - 2, right - o, bottom - long) }
+            if (tile.row < tile.rows - 1 && o > 0) { line(left - 2, bottom + o, left - long, bottom + o); line(right + 2, bottom + o, right + long, bottom + o) }
+        }
+        if (bottom > 12) {
+            cs.setNonStrokingColor(0.35f); cs.beginText(); cs.setFont(PDType1Font.HELVETICA, 7f); cs.newLineAtOffset(left + 20, bottom - 9)
+            cs.showText("Page ${tile.page + 1}, row ${tile.row + 1} of ${tile.rows}, column ${tile.column + 1} of ${tile.columns}"); cs.endText()
+        }
+    }
+
     /** Returns how many sheets there are. [only] writes just this one, to look at. */
     fun write(input: Input, target: File, config: ImpositionConfig, only: Int? = null, going: Going = Going()): Int {
+        if (config.mode == ImpositionToolMode.POSTER) return poster(input, target, config, only, going)
         var count = 0
         SafeSave.save(target, input.password) { temp ->
             input.opened { source ->

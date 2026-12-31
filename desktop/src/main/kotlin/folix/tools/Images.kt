@@ -39,8 +39,10 @@ data class PictureJob(
 
 /** Pictures: reading them the right way up, and writing them again. */
 object Images {
-    val KINDS = listOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
-    fun isPicture(file: File) = file.extension.lowercase() in KINDS
+    /** Kinds that are read as they are. */
+    val PLAIN = listOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
+    val KINDS = PLAIN + Tiffs.KINDS
+    fun isPicture(file: File) = file.extension.lowercase() in PLAIN
 
     fun read(bytes: ByteArray, name: String): Image = try { Image.makeFromEncoded(bytes) } catch (e: Exception) { throw IOException("$name is not a picture that Folix can read") }
 

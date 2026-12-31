@@ -70,10 +70,11 @@ fun ToolView(desk: Desk, tool: ToolTab) = BoxWithConstraints { val low = maxHeig
 private fun Tool(desk: Desk, tool: ToolTab, low: Boolean) = Row(Modifier.fillMaxSize()) {
     val colours = LocalColours.current
     if (tool.tool == Tool.WEB) WebPage(desk, tool, Modifier.weight(1f))
+    else if (tool.tool == Tool.COMPARE && tool.items.isNotEmpty()) Box(Modifier.weight(1f).fillMaxHeight()) { ComparePages(desk, tool) }
     else if (tool.items.isEmpty()) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp).border(2.dp, colours.line, RoundedCornerShape(12.dp)), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             Sign(signOf(tool.tool), 40.dp, colours.muted)
-            Words(when (tool.tool.takes) { Takes.PDFS -> if (tool.tool.many) "Drop PDFs here" else "Drop a PDF here"; Takes.PICTURES -> "Drop pictures here"; Takes.BOTH -> "Drop PDFs and pictures here" }, size = 18, weight = FontWeight.SemiBold)
+            Words(when (tool.tool.takes) { Takes.PDFS -> if (tool.tool == Tool.COMPARE) "Drop both versions here" else if (tool.tool.many) "Drop PDFs here" else "Drop a PDF here"; Takes.PICTURES -> "Drop pictures here"; Takes.BOTH -> if (tool.tool.many) "Drop PDFs and pictures here" else "Drop a PDF or a picture here" }, size = 18, weight = FontWeight.SemiBold)
             Press(if (tool.tool.isPictures) "Choose pictures" else if (tool.tool.many) "Choose files" else "Choose a PDF", Kind.MAIN) { desk.tools.pick(tool) }
         }
     } else {
@@ -183,7 +184,7 @@ private fun PageStrip(desk: Desk, tool: ToolTab) = Column(Modifier.width(172.dp)
         LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             itemsIndexed(source.sizes) { i, _ ->
                 val on = tool.page == i
-                val inUse = when (tool.tool) { Tool.EDIT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS -> true; Tool.REDACT -> true; Tool.CROP -> tool.crop?.chosen()?.contains(i) == true; Tool.SIGN -> tool.chosen(item.pages)?.contains(i) == true; else -> tool.form?.places?.any { it.page == i } == true }
+                val inUse = when (tool.tool) { Tool.EDIT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS -> true; Tool.REDACT -> true; Tool.CROP -> tool.crop?.chosen()?.contains(i) == true; Tool.STRAIGHT -> !tool.cornersOf(i).isWhole; Tool.HALVE -> i in tool.cuts; Tool.SIGN -> tool.chosen(item.pages)?.contains(i) == true; else -> tool.form?.places?.any { it.page == i } == true }
                 Column(Modifier.pressable(radius = 6.dp) { tool.page = i }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SheetPicture(source, i, 104.dp, Modifier.border(if (on) 2.dp else 1.dp, if (on) colours.accentLine else colours.line).graphicsLayer { alpha = if (inUse) 1f else 0.55f })
                     Words("${i + 1}", Modifier.padding(top = 3.dp), if (on) colours.ink else colours.muted, if (on) FontWeight.SemiBold else FontWeight.Normal)
@@ -364,7 +365,7 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
     // What the tool makes of this page, not a drawing of what it should look like.
     var trial by remember { mutableStateOf<Pair<Source, Int>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    if (tool.tool == Tool.WATERMARK || tool.tool == Tool.EDGES || tool.tool == Tool.INVERT || tool.tool == Tool.FLATTEN || tool.tool == Tool.UNMARK && tool.marks.isNotEmpty()) {
+    if (tool.tool == Tool.WATERMARK || tool.tool == Tool.EDGES || tool.tool == Tool.INVERT || tool.tool == Tool.GREY || tool.tool == Tool.FLATTEN || tool.tool == Tool.UNMARK && tool.marks.isNotEmpty()) {
         LaunchedEffect(page, tool.water, tool.edges, tool.which, tool.some, tool.first, tool.clean, tool.flat, tool.marks) {
             if (trial != null) delay(120)
             try {
@@ -381,7 +382,7 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
         LaunchedEffect(tool.studio, tool.shownSheet) {
             if (trial != null) delay(150)
             try {
-                val count = withContext(Dispatchers.IO) { folix.tools.studio.StudioWriter.plan(item.input, tool.studio).size }
+                val count = withContext(Dispatchers.IO) { folix.tools.studio.StudioWriter.count(item.input, tool.studio) }
                 tool.sheets = count
                 val next = desk.tools.sheet(tool, item, tool.shownSheet.coerceIn(0, count - 1))
                 val old = trial
@@ -410,6 +411,8 @@ private fun OnePage(desk: Desk, tool: ToolTab, item: Item) = Column(Modifier.fil
             Tool.REDACT -> RedactPage(desk, tool, plain, page, maxWidth, maxHeight)
             Tool.UNMARK -> UnmarkPage(desk, tool, item, page, shown, maxWidth, maxHeight)
             Tool.TEXT -> TextPage(tool, item, page)
+            Tool.STRAIGHT -> StraightPage(desk, tool, item, page, maxWidth, maxHeight)
+            Tool.HALVE -> HalvePage(tool, plain, page, whole.dp)
             else -> SheetPicture(source, at, whole.dp, Modifier.shadow(4.dp))
         }
     }
@@ -462,10 +465,11 @@ private fun Start(desk: Desk, tool: ToolTab, low: Boolean) = Column(verticalArra
     if (tool.items.any { it.source?.document?.isSigned == true }) Words("A signed PDF keeps its digital signature only as it is. It will not be valid in the copy.", color = colours.muted, lines = 3)
     val missing = tool.missing
     if (!missing.isNullOrEmpty()) Words(missing, color = colours.danger, lines = 3)
-    else Words(when { tool.tool == Tool.MERGE -> "Your files stay as they are."; tool.items.size == 1 -> "A new copy is made. Your file stays as it is."; else -> "New copies are made. Your ${tool.items.size} files stay as they are." }, color = colours.muted, lines = 2)
+    else Words(when { tool.tool == Tool.MERGE || tool.tool == Tool.COMPARE -> "Your files stay as they are."; tool.items.size == 1 -> "A new copy is made. Your file stays as it is."; else -> "New copies are made. Your ${tool.items.size} files stay as they are." }, color = colours.muted, lines = 2)
     val what = if (tool.tool.isPictures) "picture" else "file"
     val action = when {
-        tool.tool == Tool.FORM || tool.tool == Tool.SIGN || tool.tool == Tool.CROP || tool.tool in setOf(Tool.EDIT, Tool.REDACT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS) -> tool.tool.action
+        tool.tool == Tool.FORM || tool.tool == Tool.SIGN || tool.tool == Tool.CROP || tool.tool in setOf(Tool.EDIT, Tool.REDACT, Tool.UNMARK, Tool.STUDIO, Tool.DETAILS, Tool.HALVE, Tool.STRAIGHT, Tool.COMPARE) -> if (tool.tool == Tool.STRAIGHT) "Save the straight pages" else tool.tool.action
+        tool.tool == Tool.GREY -> if (tool.items.size == 1) "Take the colours out" else "Take the colours out of ${tool.items.size} files"
         tool.tool == Tool.EDGES && tool.clean -> if (tool.items.size == 1) "Take it out" else "Take it out of ${tool.items.size} files"
         tool.tool == Tool.MERGE && tool.items.all { it.source == null } -> "Make the PDF"
         tool.items.size == 1 -> if (tool.tool == Tool.EDGES) "Add it" else if (tool.tool == Tool.TEXT) "Extract the text" else "${tool.tool.action} it"
@@ -480,9 +484,9 @@ private fun SaveIn(desk: Desk, tool: ToolTab, item: Item?) = Column(verticalArra
     if (item == null) {
         Words("Name", weight = FontWeight.SemiBold)
         Field(tool.name.orEmpty(), { tool.name = it }, "The title of the page", Modifier.fillMaxWidth())
-    } else if ((tool.items.size == 1 || tool.tool == Tool.MERGE) && tool.tool != Tool.SPLIT && tool.tool != Tool.IMAGES) {
+    } else if ((tool.items.size == 1 || tool.tool == Tool.MERGE || tool.tool == Tool.COMPARE) && tool.tool != Tool.SPLIT && tool.tool != Tool.IMAGES) {
         Words("Name", weight = FontWeight.SemiBold)
-        Field(tool.name ?: desk.tools.nameFor(tool, if (tool.tool == Tool.MERGE) tool.items.first() else item), { tool.name = it }, "Name of the new file", Modifier.fillMaxWidth())
+        Field(tool.name ?: desk.tools.nameFor(tool, if (tool.tool == Tool.MERGE) tool.items.first() else if (tool.tool == Tool.COMPARE) tool.items.last() else item), { tool.name = it }, "Name of the new file", Modifier.fillMaxWidth())
     }
     Words("Save in", weight = FontWeight.SemiBold)
     var open by remember { mutableStateOf(false) }
@@ -490,14 +494,14 @@ private fun SaveIn(desk: Desk, tool: ToolTab, item: Item?) = Column(verticalArra
     Box {
         Row(Modifier.fillMaxWidth().border(1.dp, colours.line, RoundedCornerShape(8.dp)).pressable { open = true }.height(38.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Sign(LightboxIcons.Folder)
-            Words(if (settings.outBeside) "Next to the original" else desk.tools.folder(null).let { listOfNotNull(it.parentFile?.name, it.name).joinToString(", ") }, Modifier.weight(1f))
+            Words(if (settings.isBeside && item != null) desk.tools.beside(tool) else desk.tools.folder(null).let { listOfNotNull(it.parentFile?.name, it.name).joinToString(", ") }, Modifier.weight(1f))
             Words("Change", color = colours.accentLine, weight = FontWeight.SemiBold)
         }
         if (open) Popover({ open = false }) {
             Card(Modifier.width(260.dp)) {
-                MenuItem("Documents, Folix", icon = LightboxIcons.Check.takeIf { !settings.outBeside && settings.outFolder.isEmpty() }) { open = false; desk.store.change { it.copy(outBeside = false, outFolder = "") } }
-                MenuItem("Next to the original", icon = LightboxIcons.Check.takeIf { settings.outBeside }) { open = false; desk.store.change { it.copy(outBeside = true) } }
-                MenuItem("Choose a folder", icon = LightboxIcons.Check.takeIf { !settings.outBeside && settings.outFolder.isNotEmpty() }) { open = false; desk.pickOutFolder() }
+                MenuItem("Documents, Folix", icon = LightboxIcons.Check.takeIf { !settings.isBeside && settings.outFolder.isEmpty() }) { open = false; desk.store.change { it.copy(outBeside = false, outFolder = "") } }
+                MenuItem("Next to the original", icon = LightboxIcons.Check.takeIf { settings.isBeside }) { open = false; desk.store.change { it.copy(outBeside = true) } }
+                MenuItem("Choose a folder", icon = LightboxIcons.Check.takeIf { !settings.isBeside && settings.outFolder.isNotEmpty() }) { open = false; desk.pickOutFolder() }
             }
         }
     }
@@ -544,5 +548,6 @@ fun signOf(tool: Tool) = when (tool) {
     Tool.EDGES -> LightboxIcons.PageNumbers; Tool.LOCK -> LightboxIcons.Lock; Tool.UNLOCK -> LightboxIcons.Unlock; Tool.WATERMARK -> LightboxIcons.Watermark; Tool.PICTURE_RESIZE -> LightboxIcons.Resize
     Tool.PICTURE -> LightboxIcons.Image; Tool.PICTURE_CONVERT -> LightboxIcons.Swap; Tool.PICTURE_DETAILS, Tool.CLEAN -> LightboxIcons.Hide
     Tool.EDIT -> LightboxIcons.EditText; Tool.REDACT -> LightboxIcons.Redact; Tool.UNMARK -> LightboxIcons.Eraser; Tool.OCR -> LightboxIcons.Ocr; Tool.TEXT -> LightboxIcons.Text; Tool.IMAGES -> LightboxIcons.Image; Tool.WEB -> LightboxIcons.Web
+    Tool.GREY -> GreyIcon; Tool.STRAIGHT -> StraightIcon; Tool.HALVE -> HalveIcon; Tool.COMPARE -> CompareIcon
     Tool.STUDIO -> LightboxIcons.Print; Tool.REPAIR -> LightboxIcons.Repair; Tool.FLATTEN -> LightboxIcons.Flatten; Tool.INVERT -> LightboxIcons.Invert; Tool.DETAILS -> LightboxIcons.Info
 }

@@ -140,7 +140,9 @@ class Desk(val store: Store) {
     var refocus by mutableStateOf(0)
     /** Dots of this screen to a dp. */
     var density = 1f
-    internal val copies: File by lazy { kotlin.io.path.createTempDirectory("folix-open").toFile() }
+    private val copyFolder: File by lazy { kotlin.io.path.createTempDirectory("folix-open").toFile() }
+    /** For files that are only needed while Folix is open. Programs that tidy up may have taken it away. */
+    internal val copies: File get() = copyFolder.apply { if (!exists()) mkdirs() }
 
     val pens = mutableStateOf(
         mapOf<MarkKind?, Pen>(
@@ -221,7 +223,7 @@ class Desk(val store: Store) {
 
     /** Every file goes where it can be used: PDFs and Word files into tabs, pictures together into one, web pages into their tool. */
     fun open(files: List<File>) {
-        val (pictures, others) = files.partition(folix.tools.Images::isPicture)
+        val (pictures, others) = files.partition { folix.tools.Images.isPicture(it) || folix.tools.Tiffs.isOne(it) }
         val (pages, documents) = others.partition { it.extension.lowercase() in listOf("html", "htm") }
         documents.forEach { open(it) }
         if (pages.isNotEmpty()) openPage(pages.first(), pages.size > 1)
@@ -478,7 +480,7 @@ class Desk(val store: Store) {
         leaving = true
         for (tab in tabs.toList()) if (!closeNow(tab)) { leaving = false; return false }
         for (tool in tools.open.toList()) if (!tools.close(tool)) { leaving = false; return false }
-        copies.deleteRecursively()
+        copyFolder.deleteRecursively()
         return true
     }
 
@@ -873,6 +875,14 @@ class Desk(val store: Store) {
         }
     }
 
+    /** A page as a PDF of its own on the clipboard, to be pasted into a mail or a folder. */
+    fun copyPage(tab: Tab, page: PageRef, index: Int) = work("Copying") {
+        val folder = File(copies, "page-${System.nanoTime()}")
+        val file = File(folder, folix.tools.tidyName("${tab.name.removeSuffix(".pdf")}, page ${index + 1}") + ".pdf")
+        withContext(Dispatchers.IO) { folder.mkdirs(); Writer.save(null, Content(listOf(page), tab.content.marks, tab.content.removed), file) }
+        folix.ui.Sharing.copy(this, listOf(file))
+    }
+
     /** Saves some pages as a PDF of their own. */
     fun extract(tab: Tab, ids: Set<Long>) = work("Saving") {
         val pages = tab.content.pages.filter { it.id in ids }
@@ -891,7 +901,7 @@ class Desk(val store: Store) {
     // region Other tools
 
     fun pickOutFolder() = scope.launch { chooser.folder("Where new files go")?.let { folder -> store.change { it.copy(outBeside = false, outFolder = folder.absolutePath) } } }
-    fun pickFor(title: String, then: (File) -> Unit) = scope.launch { chooser.open(title, folix.tools.Images.KINDS)?.firstOrNull()?.let { file ->
+    fun pickFor(title: String, then: (File) -> Unit) = scope.launch { chooser.open(title, folix.tools.Images.PLAIN)?.firstOrNull()?.let { file ->
         val good = withContext(Dispatchers.IO) { runCatching { folix.tools.Images.read(file.readBytes(), file.name).close() }.isSuccess }
         if (good) then(file.absoluteFile) else message = "${file.name} is not a picture that Folix can read"
     } }

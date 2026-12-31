@@ -405,7 +405,7 @@ private fun Sidebar(desk: Desk, tab: Tab) {
                     }
                 }
                 when (side) {
-                    Side.PAGES -> Thumbs(tab, width)
+                    Side.PAGES -> Thumbs(desk, tab, width)
                     Side.CONTENTS -> Contents(desk, tab)
                     Side.FILES -> Files(desk, tab)
                     Side.BOOKMARKS -> Bookmarks(desk, tab)
@@ -418,8 +418,10 @@ private fun Sidebar(desk: Desk, tab: Tab) {
 }
 
 @Composable
-private fun Thumbs(tab: Tab, width: Float) {
+private fun Thumbs(desk: Desk, tab: Tab, width: Float) {
     val colours = LocalColours.current
+    val bookmarks = desk.bookmarks(tab)
+    var menu by remember { mutableStateOf<Long?>(null) }
     val state = rememberLazyGridState((tab.page - 4).coerceAtLeast(0))
     val columns = maxOf(1, ((width - 20) / 100).toInt())
     LaunchedEffect(tab.page) { if (state.layoutInfo.visibleItemsInfo.none { it.index == tab.page }) state.scrollToItem((tab.page - columns).coerceAtLeast(0)) }
@@ -427,14 +429,49 @@ private fun Thumbs(tab: Tab, width: Float) {
         LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().padding(horizontal = 12.dp), state, PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(tab.content.pages, key = { _, page -> page.id }) { i, page ->
                 val on = i == tab.page
-                Column(Modifier.pressable(radius = 6.dp) { tab.go(i) }.semantics { contentDescription = "Go to page ${i + 1}"; selected = on }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Marks that are in the file are known once the page was looked at.
+                val source = page.source
+                if (source != null && !source.isRead(page.index)) LaunchedEffect(page.id) { kotlinx.coroutines.delay(150); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { source.read(page.index) } } }
+                val signs = signsOf(tab, page, i in bookmarks)
+                Column(Modifier.onRightClick(page.id) { menu = page.id }.pressable(radius = 6.dp) { tab.go(i) }.semantics { contentDescription = "Go to page ${i + 1}" + signs.joinToString("") { ", " + it.first.lowercase() }; selected = on }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) { PagePicture(tab, page, maxWidth, wait = 120, modifier = if (on) Modifier.border(3.dp, colours.accentLine) else Modifier) }
-                    Words("${i + 1}", Modifier.padding(top = 4.dp), weight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) {
+                        Words("${i + 1}", weight = if (on) FontWeight.Bold else FontWeight.Normal)
+                        signs.forEach { (name, icon, colour) -> Hint(name) { if (icon != null) Sign(icon, 13.dp, colour) else Box(Modifier.size(12.dp, 7.dp).background(colour, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).border(0.5.dp, colours.muted, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))) } }
+                    }
+                    if (menu == page.id) Popover({ menu = null }) { PageMenu(desk, tab, page, i, i in bookmarks) { menu = null } }
                 }
             }
         }
         VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bars())
     }
+}
+
+/** What is on a page that is not from the PDF's author: a name for it, its sign, and its colour. Without a sign it is a stripe of colour. */
+private fun signsOf(tab: Tab, page: folix.doc.PageRef, isBookmarked: Boolean): List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector?, Color>> = buildList {
+    val marks = tab.marks(page)
+    val others = tab.content.others(page)
+    if (isBookmarked) add(Triple("Bookmark", LightboxIcons.Bookmarked, Color(0xFFE0523F)))
+    // In the colour it was marked with.
+    val lined = marks.firstOrNull { it.kind.isOnText || it.kind == folix.doc.MarkKind.HIGHLIGHTER }
+    if (lined != null) add(Triple("Highlights", null, Color(lined.color or -0x1000000)))
+    else if (others.any { it.subtype in 9..12 }) add(Triple("Highlights", null, Color(0xFFF2C230)))
+    if (marks.any { it.kind == folix.doc.MarkKind.NOTE } || others.any { it.subtype == 1 }) add(Triple("Note", LightboxIcons.Note, Color(0xFF2F7DE0)))
+    if (marks.any { !it.kind.isOnText && it.kind != folix.doc.MarkKind.HIGHLIGHTER && it.kind != folix.doc.MarkKind.NOTE }) add(Triple("Drawings or text", LightboxIcons.Annotate, Color(0xFF7A8288)))
+}
+
+@Composable
+private fun PageMenu(desk: Desk, tab: Tab, page: folix.doc.PageRef, index: Int, isBookmarked: Boolean, onClose: () -> Unit) = Card(Modifier.width(230.dp)) {
+    val only = setOf(page.id)
+    val isLast = tab.content.pages.size == 1
+    MenuItem("Turn left", icon = LightboxIcons.TurnLeft) { onClose(); desk.turn(tab, only, -1) }
+    MenuItem("Turn right", icon = LightboxIcons.TurnRight) { onClose(); desk.turn(tab, only, 1) }
+    MenuItem(if (isBookmarked) "Take the bookmark off" else "Bookmark", icon = LightboxIcons.Bookmark) { onClose(); desk.bookmark(tab, index) }
+    MenuLine()
+    MenuItem("Copy to paste elsewhere", icon = LightboxIcons.Copy) { onClose(); desk.copyPage(tab, page, index) }
+    MenuItem("Save as a new PDF", icon = LightboxIcons.Extract) { onClose(); desk.extract(tab, only) }
+    MenuLine()
+    MenuItem("Delete this page", icon = LightboxIcons.Delete, enabled = !isLast, danger = true) { onClose(); if (desk.drop(tab, only)) desk.message = "Page ${index + 1} deleted. Ctrl Z brings it back, and the file changes only when you save." }
 }
 
 @Composable

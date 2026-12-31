@@ -25,6 +25,7 @@ object ImpositionEngine {
             ImpositionToolMode.CROP_RESIZE -> calculateCropResizeLayout(pageCount, sourceWidthPt, sourceHeightPt, config)
             ImpositionToolMode.BLEED_GENERATOR,
             ImpositionToolMode.REGISTRATION_MARKS -> calculateBleedAndMarksLayout(pageCount, sourceWidthPt, sourceHeightPt, config)
+            ImpositionToolMode.POSTER -> emptyList()
             ImpositionToolMode.ZINE -> calculateZineLayout(pageCount, sourceWidthPt, sourceHeightPt, config)
         }
     }

@@ -653,6 +653,10 @@ internal fun MoreSettings(desk: Desk, tool: ToolTab) {
             Column { Tick("Turn pages into pictures", flat.pictures) { tool.flat = flat.copy(pictures = it) }; Note("Looks the same everywhere. Words can still be found, but links are gone.", true) }
         }
         Tool.INVERT -> { Note("Light becomes dark, and colours turn into their opposites, photos too. The text stays text. Doing it again gives the page back."); Note("Only want to read on dark pages? Open the PDF and choose dark pages at the bottom. That changes nothing in the file.") }
+        Tool.GREY -> { Note("Text stays text, and pictures become grey. Light and dark stay as they are."); Note("Only want one paper copy? Printing has a switch for black and white too.") }
+        Tool.STRAIGHT -> StraightSettings(tool)
+        Tool.HALVE -> HalveSettings(tool)
+        Tool.COMPARE -> CompareSettings(desk, tool)
         Tool.DETAILS -> DetailsSettings(tool)
         Tool.CLEAN -> {
             val how = tool.cleaning
@@ -696,13 +700,27 @@ private fun StudioSettings(tool: ToolTab) {
     Part {
         listOf(
             Triple(ImpositionToolMode.N_UP, "Several on a sheet", "Saves paper"), Triple(ImpositionToolMode.BOOKLET, "Booklet", "Print on both sides, fold and staple"), Triple(ImpositionToolMode.CARDS, "Cards", "The same or one after the other, to cut out"),
-            Triple(ImpositionToolMode.ZINE, "Little book from one sheet", "Eight pages, one cut, folded"), Triple(ImpositionToolMode.CROP_RESIZE, "Another paper size", "Each page on a sheet of its own"), Triple(ImpositionToolMode.REGISTRATION_MARKS, "Marks for the print shop", "Around each page")
-        ).forEach { (mode, title, note) -> Option(title, note, now.mode == mode) { change(now.copy(mode = mode, showCropMarks = mode == ImpositionToolMode.REGISTRATION_MARKS || mode == ImpositionToolMode.CARDS)) } }
+            Triple(ImpositionToolMode.ZINE, "Little book from one sheet", "Eight pages, one cut, folded"), Triple(ImpositionToolMode.CROP_RESIZE, "Another paper size", "Each page on a sheet of its own"), Triple(ImpositionToolMode.REGISTRATION_MARKS, "Marks for the print shop", "Around each page"), Triple(ImpositionToolMode.POSTER, "Poster", "One page over several sheets, to glue together")
+        ).forEach { (mode, title, note) -> Option(title, note, now.mode == mode) { change(now.copy(mode = mode, showCropMarks = mode == ImpositionToolMode.REGISTRATION_MARKS || mode == ImpositionToolMode.CARDS || mode == ImpositionToolMode.POSTER, posterPage = tool.page)) } }
     }
     val grid = now.mode == ImpositionToolMode.N_UP || now.mode == ImpositionToolMode.CARDS
     if (now.mode != ImpositionToolMode.REGISTRATION_MARKS) Part("Paper") {
         FlowRow { listOf(PaperPreset.A4, PaperPreset.A3, PaperPreset.A5, PaperPreset.LETTER, PaperPreset.LEGAL, PaperPreset.TABLOID).forEach { preset -> Press(preset.displayName.substringBefore(" ("), if (now.targetPaperSize.preset == preset) Kind.CHOSEN else Kind.PLAIN, height = 32.dp) { change(now.copy(targetPaperSize = PaperSize(preset))) } } }
-        if (grid || now.mode == ImpositionToolMode.CROP_RESIZE) Choose(listOf(false to "Upright", true to "Wide"), now.isLandscape) { change(now.copy(isLandscape = it)) }
+        if (grid || now.mode == ImpositionToolMode.CROP_RESIZE || now.mode == ImpositionToolMode.POSTER) Choose(listOf(false to "Upright", true to "Wide"), now.isLandscape) { change(now.copy(isLandscape = it)) }
+    }
+    if (now.mode == ImpositionToolMode.POSTER) {
+        Part("Page") { Choose(listOf(true to "Page ${(now.posterPage ?: tool.page) + 1}", false to "All pages"), now.posterPage != null) { one -> change(now.copy(posterPage = if (one) tool.page else null)) } }
+        number("Sheets side by side", now.posterColumns, 1..10) { change(now.copy(posterColumns = it)) }
+        number("Overlap for the glue", now.posterOverlapMm.roundToInt(), 0..30, " mm") { change(now.copy(posterOverlapMm = it.toFloat())) }
+        tool.current?.source?.sizes?.getOrNull(now.posterPage ?: tool.page)?.let { page ->
+            val (columns, rows) = StudioWriter.posterSize(page.width, page.height, now)
+            val wide = PaperSize.pointsToMm(columns * now.targetPaperSize.width(now.isLandscape)) - columns * (now.marginLeftMm + now.marginRightMm) - (columns - 1) * now.posterOverlapMm
+            Note("$columns × $rows, ${columns * rows} ${if (columns * rows == 1) "sheet" else "sheets"} of paper. Glued together, the page is about ${(wide / 10).roundToInt()} × ${(wide / 10 * page.height / page.width).roundToInt()} cm.")
+        }
+        number("Edge the printer leaves white", now.marginTopMm.roundToInt(), 0..25, " mm") { val mm = it.toFloat(); change(now.copy(marginTopMm = mm, marginBottomMm = mm, marginLeftMm = mm, marginRightMm = mm)) }
+        Tick("Marks for cutting and gluing", now.showCropMarks) { change(now.copy(showCropMarks = it)) }
+        Note("Cut along the lines, and lay the next sheet on the dashed ones. Each sheet says where it belongs.")
+        return
     }
     if (grid) {
         number("Side by side", now.gridCols, 1..8) { change(now.copy(gridCols = it)) }

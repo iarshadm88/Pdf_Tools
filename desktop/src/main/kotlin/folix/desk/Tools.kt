@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
+import folix.AppFiles
 import folix.Pdfium
 import folix.doc.PageRanges
 import folix.doc.Source
@@ -37,16 +38,16 @@ enum class Tool(val title: String, val action: String, val suffix: String, val t
     PICTURE_CONVERT("Convert pictures", "Convert", "", Takes.PICTURES), PICTURE_DETAILS("Remove details", "Clean", "clean", Takes.PICTURES),
     EDIT("Edit text", "Save the PDF", "edited", many = false), REDACT("Redact", "Black it out", "redacted", many = false), UNMARK("Remove watermark", "Take it off", "without watermark", many = false),
     OCR("Read scans", "Read", "searchable", Takes.BOTH), TEXT("Extract text", "Extract from", ""), IMAGES("PDF to images", "Convert", ""), WEB("Web page to PDF", "Make the PDF", "", many = false),
-    STUDIO("Print studio", "Make the sheets", "for printing", many = false), REPAIR("Repair", "Repair", "repaired"), FLATTEN("Flatten", "Flatten", "flattened"), INVERT("Invert colours", "Invert", "inverted"),
+    STUDIO("Print studio", "Make the sheets", "for printing", many = false), REPAIR("Repair", "Repair", "repaired"), FLATTEN("Flatten", "Flatten", "flattened"), INVERT("Invert colours", "Invert", "inverted"), GREY("Black and white", "Take the colours out of", "black and white"),
+    STRAIGHT("Straighten scans", "Straighten", "straight", Takes.BOTH, many = false), HALVE("Halve pages", "Cut the pages", "halved", Takes.BOTH, many = false), COMPARE("Compare", "Save the new one with marks", "compared", many = true),
     DETAILS("File details", "Save the details", "", many = false), CLEAN("Remove PDF details", "Clean", "clean");
 
     val isPictures get() = takes == Takes.PICTURES
 }
 
 /** A file in a tool. A PDF is open as [source]; a picture has none. [origin] is null for work that was never saved. */
-class Item(val input: Input, val origin: File?, val source: Source?) {
+class Item(val input: Input, val origin: File?, val source: Source?, val size: Long = input.file.length()) {
     val name get() = input.name
-    val size: Long = input.file.length()
     val pages get() = source?.sizes?.size ?: 1
     /** What the tool would make of it, for tools that work it out beforehand. */
     var ready by mutableStateOf<Ready?>(null)
@@ -163,6 +164,27 @@ class ToolTab(val tool: Tool) {
     var studio by mutableStateOf(folix.tools.studio.ImpositionConfig(showCropMarks = false))
     var sheets by mutableIntStateOf(1)
     var shownSheet by mutableIntStateOf(0)
+    // Straighten scans
+    /** What was found on each page so far. Null for one that is not a scan. */
+    val found = mutableStateMapOf<Int, Found?>()
+    val byHand = mutableStateMapOf<Int, Corners>()
+    var asIs by mutableStateOf(emptySet<Int>())
+    var cutEdges by mutableStateOf(true)
+    /** What becomes page [index]. */
+    fun cornersOf(index: Int): Corners {
+        if (index in asIs) return Corners.WHOLE
+        byHand[index]?.let { return it }
+        val found = found[index] ?: return Corners.WHOLE
+        val size = current?.source?.sizes?.getOrNull(index) ?: return Corners.WHOLE
+        return if (cutEdges || !found.hasEdges) found.corners else if (kotlin.math.abs(found.degrees) < 0.05f) Corners.WHOLE else Corners.turned(size.width, size.height, found.degrees)
+    }
+    // Halve pages
+    var cuts by mutableStateOf(emptyMap<Int, Halving>())
+    var otherFirst by mutableStateOf(false)
+    // Compare
+    var comparison by mutableStateOf<Comparison?>(null)
+    var change by mutableIntStateOf(0)
+    var problem by mutableStateOf<String?>(null)
     // Flatten, details
     var flat by mutableStateOf(Flat())
     var cleaning by mutableStateOf(Cleaning())
@@ -226,6 +248,9 @@ class ToolTab(val tool: Tool) {
         tool == Tool.REDACT && boxes.values.all { it.isEmpty() } -> ""
         tool == Tool.UNMARK && marks.isEmpty() -> ""
         tool == Tool.DETAILS && about == aboutBefore -> ""
+        tool == Tool.STRAIGHT -> (current?.pages ?: 0).let { count -> if ((0 until count).any { !cornersOf(it).isWhole }) null else if (found.size < count) "" else if (found.values.all { it == null }) "None of these pages is a scan." else "" }
+        tool == Tool.HALVE -> if (cuts.isEmpty()) "" else null
+        tool == Tool.COMPARE -> if (items.size < 2) "" else if (comparison?.changes?.isNotEmpty() == true) null else ""
         tool == Tool.CLEAN && cleaning == Cleaning(false, false, false, false) || tool == Tool.FLATTEN && flat == Flat(false, false, false, false, false) -> "Choose what to do."
         which == Pages.SOME && (tool == Tool.TEXT || tool == Tool.IMAGES) && items.all { chosen(it.pages).isNullOrEmpty() } -> if (some.isBlank()) "" else "Type page numbers like 1-3, 7."
         tool == Tool.PICTURE -> ""
@@ -283,7 +308,7 @@ class Toolbox(private val desk: Desk) {
 
     /** From looking at pictures to doing something with them, in the same place. */
     fun turnInto(from: ToolTab, tool: Tool) {
-        val files = from.items.mapNotNull { it.origin }
+        val files = from.items.mapNotNull { it.origin }.distinct()
         val next = ToolTab(tool).also { it.seat = from.seat }
         open[open.indexOf(from)] = next
         desk.showTool(next)
@@ -326,7 +351,17 @@ class Toolbox(private val desk: Desk) {
                     if (source.sizes.isEmpty()) { source.release(); desk.message = "${file.name} has no pages"; continue }
                     put(tool, Item(Input(file, password = source.password), file, source))
                 }
-                Images.isPicture(file) && tool.tool == Tool.OCR -> {
+                Tiffs.isOne(file) && takes == Takes.BOTH -> {
+                    val pages = File(temps, "tiff-${System.nanoTime()}.pdf")
+                    val source = withContext(Dispatchers.IO) { Tiffs.toPdf(file, pages, Going(alive = { true })); Source.open(pages) }
+                    put(tool, Item(Input(pages, file.name), file, source, file.length()))
+                }
+                Tiffs.isOne(file) && takes == Takes.PICTURES -> {
+                    // Each of its pages is a picture for these tools.
+                    val pages = withContext(Dispatchers.IO) { Tiffs.toPictures(file, temps) }
+                    pages.forEachIndexed { i, page -> put(tool, Item(Input(page, if (pages.size == 1) file.name else "${file.nameWithoutExtension}, page ${i + 1}.${file.extension}"), file, null, file.length() / pages.size)) }
+                }
+                Images.isPicture(file) && takes == Takes.BOTH && !tool.tool.many || Images.isPicture(file) && tool.tool == Tool.OCR -> {
                     // A picture gets a page first, and is a scan like any other then.
                     val page = File(temps, "scan-${System.nanoTime()}.pdf")
                     val source = withContext(Dispatchers.IO) { org.apache.pdfbox.pdmodel.PDDocument().use { Images.addPage(it, file); it.save(page) }; Source.open(page) }
@@ -357,6 +392,9 @@ class Toolbox(private val desk: Desk) {
             Tool.REDACT -> { tool.boxes = emptyMap(); tool.box = null }
             Tool.DETAILS -> withContext(Dispatchers.IO) { Fixer.about(item.input) }.let { (about, facts) -> tool.about = about; tool.aboutBefore = about; tool.facts = facts }
             Tool.UNMARK -> { tool.finding = null; tool.marks = emptySet(); tool.clicked.clear(); look(tool, item) }
+            Tool.STRAIGHT -> { tool.found.clear(); tool.byHand.clear(); tool.asIs = emptySet(); lookAtScans(tool, item) }
+            Tool.HALVE -> { tool.cuts = emptyMap(); lookForFolds(tool, item) }
+            Tool.COMPARE -> { while (tool.items.size > 2) remove(tool, tool.items[1].takeIf { it !== item } ?: tool.items[0]); compare(tool) }
             else -> Unit
         }
         if (tool.tool == Tool.FORM) {
@@ -499,9 +537,28 @@ class Toolbox(private val desk: Desk) {
 
     fun folder(item: Item?): File {
         val settings = desk.store.settings
-        if (settings.outBeside) item?.origin?.parentFile?.let { return it }
-        if (settings.outFolder.isNotEmpty() && !settings.outBeside) return File(settings.outFolder)
+        if (settings.isBeside) homeOf(item)?.let { return it }
+        if (settings.outFolder.isNotEmpty() && !settings.isBeside) return File(settings.outFolder)
         return File(desk.documents(), "Folix")
+    }
+
+    /** The folder of the original, if new files can stay there. Mail programs open things in folders that are emptied later. */
+    private fun homeOf(item: Item?): File? {
+        val folder = item?.origin?.parentFile ?: return null
+        val path = folder.path + File.separator
+        val passing = listOfNotNull(System.getProperty("java.io.tmpdir"), System.getenv("TEMP")).map { File(it).absolutePath + File.separator } + desk.copies.path
+        if (AppFiles.isWindows && passing.any { path.startsWith(it, true) } || PASSING.any { path.contains(it, true) }) return null
+        return homes.getOrPut(folder) { try { File.createTempFile(".folix-", ".tmp", folder).delete(); folder } catch (e: java.io.IOException) { NOWHERE } }.takeIf { it !== NOWHERE }
+    }
+    private val homes = HashMap<File, File>()
+    private val NOWHERE = File("")
+    private val PASSING = listOf("\\INetCache\\", "Content.Outlook", "\\\$RECYCLE.BIN")
+
+    /** What to call the place where new files go. */
+    fun beside(tool: ToolTab): String {
+        val items = if (tool.tool == Tool.MERGE) tool.items.take(1) else if (tool.tool == Tool.COMPARE) tool.items.takeLast(1) else tool.items.toList()
+        val homes = items.map(::homeOf).distinct()
+        return if (homes.size > 1) "Next to each original" else homes.firstOrNull()?.let { "Next to the original, ${it.name.ifEmpty { it.path }}" } ?: folder(items.firstOrNull()).let { listOfNotNull(it.parentFile?.name, it.name).joinToString(", ") }
     }
 
     /** The usual name, without its ending. */
@@ -517,7 +574,7 @@ class Toolbox(private val desk: Desk) {
 
     private fun target(tool: ToolTab, item: Item): File {
         val folder = folder(item).apply { mkdirs() }
-        val single = tool.items.size == 1 || tool.tool == Tool.MERGE
+        val single = tool.items.size == 1 || tool.tool == Tool.MERGE || tool.tool == Tool.COMPARE
         return freeName(File(folder, (tidyName(tool.name.takeIf { single && !it.isNullOrBlank() } ?: nameFor(tool, item)).ifEmpty { "Folix" }) + "." + endingFor(tool, item)))
     }
 
@@ -538,6 +595,12 @@ class Toolbox(private val desk: Desk) {
                     val target = withContext(Dispatchers.IO) { target(tool, tool.items.first()) }
                     withContext(Dispatchers.IO) { Merger.merge(tool.items.map { it.input }, target, going(tool, 0, 1)) }
                     if (tool.items.any { it.input.password != null }) note = "It opens without a password, also the pages of the files that had one."
+                    made += Made(target, null)
+                } else if (tool.tool == Tool.COMPARE) {
+                    val new = tool.items.last()
+                    val target = withContext(Dispatchers.IO) { target(tool, new) }
+                    withContext(Dispatchers.IO) { Comparer.mark(new.input, target, tool.comparison!!.changes, going(tool, 0, 1)) }
+                    note = "The new version, with ${if (tool.comparison!!.changes.size == 1) "1 change" else "${tool.comparison!!.changes.size} changes"} marked. Each mark says how it was before."
                     made += Made(target, null)
                 } else if (tool.tool == Tool.WEB) {
                     val going = going(tool, 0, 1)
@@ -624,6 +687,14 @@ class Toolbox(private val desk: Desk) {
                 Tool.REPAIR -> note = Fixer.repair(input, target, going).joinToString(" ")
                 Tool.FLATTEN -> Fixer.flatten(input, target, tool.flat, going)
                 Tool.INVERT -> Fixer.invert(input, target, going)
+                Tool.GREY -> { val count = Grey.write(input, target, going); note = if (count == 0) "There were no colours in it." else if (count == 1) "1 page had colours." else "$count pages had colours." }
+                Tool.STRAIGHT -> {
+                    val all = (0 until item.pages).associateWith(tool::cornersOf).filter { !it.value.isWhole }
+                    Straightener.write(input, target, all, going)
+                    note = if (all.size == 1) "1 page straightened." else "${all.size} pages straightened."
+                    if (all.size < item.pages) note += " The others stayed as they were."
+                }
+                Tool.HALVE -> note = "${item.pages} pages became ${Halver.write(input, target, tool.cuts, tool.otherFirst, going)}."
                 Tool.DETAILS -> Fixer.describe(input, target, tool.about, going)
                 Tool.CLEAN -> Fixer.clean(input, target, tool.cleaning, going)
                 Tool.WATERMARK -> Watermarks.write(input, target, tool.waterFor(item.pages), going)
@@ -679,6 +750,8 @@ class Toolbox(private val desk: Desk) {
         val out = File(temps, "trial-${System.nanoTime()}.pdf")
         try {
             if (tool.tool == Tool.INVERT) Fixer.invert(input, out)
+            else if (tool.tool == Tool.GREY) Grey.write(input, out)
+            else if (tool.tool == Tool.STRAIGHT) Straightener.write(input, out, mapOf(0 to tool.cornersOf(page)))
             else if (tool.tool == Tool.FLATTEN) Fixer.flatten(input, out, tool.flat.copy(pictures = false))
             else if (tool.tool == Tool.UNMARK) Unmark.remove(input, out, tool.marks)
             else if (tool.tool == Tool.WATERMARK) { val mark = tool.waterFor(item.pages); Watermarks.write(input, out, mark.copy(pages = if (mark.pages == null || page in mark.pages) null else emptySet())) }
@@ -696,6 +769,56 @@ class Toolbox(private val desk: Desk) {
         folix.tools.studio.StudioWriter.write(item.input, out, tool.studio, only = sheet)
         Source.open(out, item.input.password)
     }
+
+    /** Finds the paper on every page, in the background, beginning with the one that is seen. */
+    private fun lookAtScans(tool: ToolTab, item: Item) = background(item) { alive ->
+        item.input.opened { document ->
+            Pdfium.open(item.input.file, item.input.password).use { drawn ->
+                val first = tool.page
+                (0 until item.pages).sortedBy { if (it >= first) it - first else it + item.pages }.forEachIndexed { i, page ->
+                    if (!alive() || item !in tool.items) return@use
+                    val found = runCatching { Straightener.find(document, drawn, page) }.getOrNull()
+                    desk.scope.launch { if (item in tool.items) { tool.found[page] = found; item.share = (i + 1f) / item.pages } }
+                }
+            }
+        }
+    }
+
+    private fun lookForFolds(tool: ToolTab, item: Item) = background(item) { alive ->
+        val wide = item.source!!.sizes.indices.filter { page -> item.source.sizes[page].let { Halver.isWide(it.width, it.height) } }
+        desk.scope.launch { tool.cuts = wide.associateWith { Halving() }; if (wide.isNotEmpty() && tool.page !in wide) tool.page = wide.first() }
+        Pdfium.open(item.input.file, item.input.password).use { drawn ->
+            wide.forEachIndexed { i, page ->
+                if (!alive() || item !in tool.items) return@use
+                val at = runCatching { Halver.fold(drawn, page) }.getOrDefault(0.5f)
+                desk.scope.launch { if (item in tool.items) { if (tool.cuts[page] == Halving()) tool.cuts += page to Halving(at); item.share = (i + 1f) / wide.size } }
+            }
+        }
+    }
+
+    private fun background(item: Item, look: (alive: () -> Boolean) -> Unit) {
+        desk.scope.launch {
+            item.share = 0f
+            try { withContext(Dispatchers.IO) { val scope = this; look { scope.isActive } } } catch (e: CancellationException) { throw e } catch (e: Throwable) { item.problem = e.message } finally { desk.scope.launch { item.share = null } }
+        }
+    }
+
+    private var comparing: Job? = null
+    fun compare(tool: ToolTab) {
+        comparing?.cancel()
+        tool.comparison = null
+        tool.change = 0
+        val (old, new) = if (tool.items.size == 2) tool.items[0] to tool.items[1] else return
+        comparing = desk.scope.launch {
+            tool.problem = null
+            new.share = 0f
+            try {
+                tool.comparison = withContext(Dispatchers.IO) { val scope = this; Comparer.compare(old.source!!.document, new.source!!.document, Going(alive = { scope.isActive }) { new.share = it }) }
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) { tool.problem = e.message ?: "These two cannot be compared" } finally { new.share = null }
+        }
+    }
+
+    fun swap(tool: ToolTab) { if (tool.items.size == 2) { tool.items.add(tool.items.removeAt(0)); compare(tool) } }
 
     /** Looks for what repeats, in the background. */
     private fun look(tool: ToolTab, item: Item) {

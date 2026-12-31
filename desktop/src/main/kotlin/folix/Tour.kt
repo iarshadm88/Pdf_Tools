@@ -478,10 +478,18 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
     }
 
     /** Presses what has this name, as a screen reader knows it. */
-    private suspend fun pressNamed(name: String) {
+    private suspend fun pressNamed(name: String, right: Boolean = false) {
+        val button = if (right) InputEvent.BUTTON3_DOWN_MASK else InputEvent.BUTTON1_DOWN_MASK
         val at = heard().firstOrNull { it.second.startsWith(name) }?.third ?: error("There is no $name. There is: ${heard().map { it.second }.filter { it.isNotBlank() }}")
         robot.mouseMove(at.x + at.width / 2, at.y + at.height / 2); delay(120)
-        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(400)
+        robot.mousePress(button); delay(40); robot.mouseRelease(button); delay(400)
+    }
+
+    private suspend fun drag(from: Pair<Float, Float>, to: Pair<Float, Float>) {
+        move(from.first, from.second); delay(120)
+        robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(60)
+        for (i in 1..8) { move(from.first + (to.first - from.first) * i / 8, from.second + (to.second - from.second) * i / 8); delay(25) }
+        robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(200)
     }
 
     private suspend fun answer(which: Int) { until("the question") { desk.ask is Ask.Choice }; delay(150); (desk.ask as Ask.Choice).answer.complete(which to false); delay(150) }
@@ -699,6 +707,119 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
                 require(kotlin.math.abs(window.width - before.width) < 3) { "${window.bounds} was $before" }
             }
         }
+        step("Next to the original, folders for pieces") {
+            while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
+            val before = desk.store.settings
+            desk.store.change { it.copy(outFolder = "", outBeside = null) }
+            val home = File(files, "home").apply { deleteRecursively(); mkdirs() }
+            val own = File(home, "Report.pdf"); lease.copyTo(own)
+            val tool = desk.tools.startNew(Tool.SPLIT, listOf(own))
+            until("the file") { tool.items.size == 1 && desk.busy == null }
+            tool.cut = folix.desk.CutKind.EVERY; tool.every = 10
+            photo("beside", 500)
+            desk.tools.run(tool)!!.join()
+            val pieces = File(home, "Report, split")
+            require(tool.outcome!!.problems.isEmpty() && pieces.isDirectory && pieces.listFiles()!!.size == 3) { "${home.walk().toList()} ${tool.outcome?.problems}" }
+            tool.outcome = null
+            desk.tools.run(tool)!!.join()
+            require(File(home, "Report, split (2)").isDirectory) { "${home.walk().toList()}" }
+            desk.tools.close(tool)
+            val grey = desk.tools.startNew(Tool.GREY, listOf(own))
+            until("the file") { grey.items.size == 1 && desk.busy == null }
+            photo("grey", 900)
+            desk.tools.run(grey)!!.join()
+            require(File(home, "Report, black and white.pdf").exists()) { "${home.list()!!.toList()}" }
+            desk.tools.close(grey)
+            desk.store.change { it.copy(outFolder = before.outFolder, outBeside = before.outBeside) }
+        }
+        step("Straighten a scan, TIFF, halves") {
+            // Two crooked sheets on a dark lid, as a TIFF with two pages.
+            val tiff = File(files, "Office scan.tif")
+            Samples.crooked(tiff)
+            val tool = desk.tools.startNew(Tool.STRAIGHT, listOf(tiff))
+            until("both pages looked at") { tool.found.size == 2 }
+            require(tool.found.values.all { it != null && it.hasEdges } && kotlin.math.abs(tool.found[0]!!.degrees - 3f) < 0.3f) { "${tool.found.toMap()}" }
+            photo("straight", 1200)
+            // A corner can be pulled.
+            val (left, top, wide) = tool.sheet!!
+            val was = tool.cornersOf(0).topLeft
+            val high = wide * tool.items[0].source!!.sizes[0].let { it.height / it.width }
+            drag(left + was.x * wide to top + was.y * high, left + was.x * wide + 40 to top + was.y * high + 30)
+            until("the corner") { tool.byHand[0]?.topLeft?.let { it.x > was.x + 0.02f } == true }
+            photo("straight-pulled", 900)
+            tool.byHand.clear()
+            desk.tools.run(tool)!!.join()
+            val made = tool.outcome!!.made.single().file
+            require(made.name == "Office scan, straight.pdf") { made.name }
+            PDDocument.load(made).use { require(it.numberOfPages == 2 && it.getPage(0).mediaBox.width < 560) { "${it.getPage(0).mediaBox}" } }
+            photo("straight-done", 400)
+            desk.tools.close(tool)
+            val book = File(files, "Book.pdf")
+            Samples.book(book)
+            val halve = desk.tools.startNew(Tool.HALVE, listOf(book))
+            until("the folds") { halve.cuts.size == 3 && halve.items[0].share == null }
+            require(0 !in halve.cuts && halve.cuts.values.all { it.at in 0.47f..0.55f }) { "${halve.cuts}" }
+            photo("halve", 700)
+            halve.sheet!!.let { (x, y, w) -> val at = halve.cuts[halve.page]!!.at; drag(x + at * w to y + 60 * desk.density, x + at * w + 30 to y + 60 * desk.density) }
+            until("the line") { halve.cuts[halve.page]!!.at > 0.52f }
+            desk.tools.run(halve)!!.join()
+            PDDocument.load(halve.outcome!!.made.single().file).use { require(it.numberOfPages == 7) { "${it.numberOfPages} pages" } }
+            desk.tools.close(halve)
+            // A picture in this kind can be worked on like others.
+            desk.open(listOf(tiff))
+            until("the pictures") { desk.toolTab?.items?.size == 2 && desk.busy == null }
+            require(desk.toolTab!!.items[1].name == "Office scan, page 2.tif") { desk.toolTab!!.items[1].name }
+            photo("tiff", 500)
+            desk.tools.close(desk.toolTab!!)
+        }
+        step("Compare, poster") {
+            val old = File(files, "Contract 2025.pdf"); val new = File(files, "Contract 2026.pdf")
+            Samples.contract(old, false); Samples.contract(new, true)
+            val tool = desk.tools.startNew(Tool.COMPARE, listOf(old, new))
+            until("the comparison") { tool.comparison != null }
+            require(tool.comparison!!.changes.size == 5) { tool.comparison!!.changes.joinToString("\n") { "${it.kind} ${it.before} -> ${it.after}" } }
+            photo("compare", 900)
+            tool.change = 3
+            photo("compare-next", 1200)
+            desk.tools.run(tool)!!.join()
+            require(tool.outcome!!.made.single().file.name == "Contract 2026, compared.pdf") { "${tool.outcome!!.made} ${tool.outcome!!.problems}" }
+            desk.tools.close(tool)
+            val poster = desk.tools.startNew(Tool.STUDIO, listOf(lease))
+            until("the file") { poster.items.size == 1 && desk.busy == null }
+            poster.studio = poster.studio.copy(mode = folix.tools.studio.ImpositionToolMode.POSTER, posterColumns = 2, posterPage = 0, showCropMarks = true)
+            until("the sheets") { poster.sheets == 4 }
+            photo("poster", 900)
+            desk.tools.close(poster)
+        }
+        step("Signs and menu on the thumbnails") {
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            val own = File(files, "Signs.pdf"); survey.copyTo(own, true)
+            desk.open(own).join()
+            val tab = desk.tab!!
+            desk.store.change { it.copy(sidebar = true) }
+            tab.go(0)
+            val page = tab.content.pages[1]
+            tab.add(page, folix.doc.Mark(MarkKind.HIGHLIGHT, 0x7CE36B, boxes = listOf(folix.doc.Box(70f, 90f, 300f, 110f))))
+            tab.add(page, folix.doc.Mark(MarkKind.NOTE, 0xFFEE00, box = folix.doc.Box(300f, 200f, 320f, 220f), text = "Look"))
+            desk.bookmark(tab, 0)
+            photo("signs", 900)
+            pressNamed("Go to page 2, highlights, note", right = true)
+            photo("signs-menu", 500)
+            pressNamed("Turn right")
+            until("the turned page") { tab.content.pages[1].turn == 1 }
+            val count = tab.content.pages.size
+            pressNamed("Go to page 1, bookmark", right = true)
+            delay(300); pressNamed("Delete this page")
+            until("one less") { tab.content.pages.size == count - 1 }
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_Z)
+            until("all again") { tab.content.pages.size == count }
+            desk.copyPage(tab, tab.content.pages[1], 1).join()
+            val copied = java.awt.Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as List<*>
+            require((copied.single() as File).name == "Signs, page 2.pdf") { "$copied" }
+            while (tab.canUndo) tab.undo()
+            desk.closeNow(tab)
+            listOf(survey, lease, File(files, "Orchard plan.pdf")).forEach { desk.open(it).join() }
+        }
         step("Forty tabs, and a title bar to hold") {
             while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
             for (tab in desk.tabs.toList()) desk.closeNow(tab)
@@ -780,6 +901,15 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
                 robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(400)
                 say(true, "Held by the bar, the window went from ${from.x}, ${from.y} to ${window.x}, ${window.y}")
                 window.location = from
+                delay(700)
+                // Two clicks there make it as large as the screen, and two more bring it back.
+                suspend fun twice() { robot.mouseMove(window.x + (desk.stripEnd / desk.density).toInt() + 40, window.y + 22); delay(250); repeat(2) { robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(40); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(90) }; delay(1100) }
+                val wide = window.width
+                twice()
+                photo("twice", 100)
+                require(window.extendedState == java.awt.Frame.MAXIMIZED_BOTH) { "Two clicks on the bar did not make the window large: ${window.bounds}, state ${window.extendedState}" }
+                twice()
+                require(window.extendedState == java.awt.Frame.NORMAL && kotlin.math.abs(window.width - wide) < 3) { "Two more clicks did not bring it back: ${window.bounds}, state ${window.extendedState}" }
             }
             for (tab in desk.tabs.toList()) desk.closeNow(tab)
             desk.store.change { it.copy(recents = it.recents.filter { recent -> !recent.path.startsWith(folder.path) }) }

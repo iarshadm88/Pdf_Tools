@@ -34,6 +34,9 @@ import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -74,6 +77,14 @@ class Chrome(private val window: ComposeWindow) {
     /** Says whether the mouse is on something of ours, or on the empty bar, which moves the window. */
     fun mouse(onContent: Boolean) { bar?.forceHitTest(onContent) }
 
+    val state: Int get() = window.extendedState
+
+    /** As large as the screen, or back. Only if Windows has not done it since it was [before]. */
+    fun swapSize(before: Int) {
+        if (bar == null || window.extendedState != before) return
+        window.extendedState = if (before and java.awt.Frame.MAXIMIZED_BOTH == java.awt.Frame.MAXIMIZED_BOTH) java.awt.Frame.NORMAL else java.awt.Frame.MAXIMIZED_BOTH
+    }
+
     companion object { const val HEIGHT = 40f }
 }
 
@@ -103,10 +114,30 @@ fun TabStrip(desk: Desk, chrome: Chrome) {
     // Not a tab: the page behind the icon.
     val homeKey = Desk::class
     var menuOf by remember { mutableStateOf<Any?>(null) }
+    val later = rememberCoroutineScope()
     LaunchedEffect(colours.isDark) { chrome.dark(colours.isDark) }
     Row(
         Modifier.fillMaxWidth().height(Chrome.HEIGHT.dp).background(colours.bar)
-            .onPointerEvent(PointerEventType.Move) { chrome.mouse(it.changes.first().position.x < desk.stripEnd) }.onPointerEvent(PointerEventType.Enter) { chrome.mouse(it.changes.first().position.x < desk.stripEnd) }
+            // The answer holds for one event only. Without one at each press, the second click of two would not count.
+            .pointerInput(Unit) {
+                var last = 0L
+                var at = Offset.Zero
+                var before = 0
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.first()
+                        val onContent = change.position.x < desk.stripEnd
+                        chrome.mouse(onContent)
+                        if (event.type != PointerEventType.Press || onContent || !event.buttons.isPrimaryPressed) continue
+                        if (change.uptimeMillis - last < 500 && (change.position - at).getDistance() < 6 * density) {
+                            val was = before
+                            last = 0
+                            later.launch { delay(250); chrome.swapSize(was) }
+                        } else { last = change.uptimeMillis; at = change.position; before = chrome.state }
+                    }
+                }
+            }
             .padding(start = 8.dp, end = chrome.right.dp), verticalAlignment = Alignment.Bottom
     ) {
         BoxWithConstraints(Modifier.weight(1f)) {

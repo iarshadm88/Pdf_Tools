@@ -126,10 +126,43 @@ object Shrinker {
     }
 
     internal fun scaled(image: BufferedImage, width: Int, height: Int, grey: Boolean): BufferedImage {
-        var now = image
+        if (grey && image.type == BufferedImage.TYPE_BYTE_GRAY && image.width == width && image.height == height) return image
+        var now = coloured(image)
         // Step by step, or thin lines get lost.
         while (now.width > width * 2 && now.height > height * 2) now = drawn(now, now.width / 2, now.height / 2, BufferedImage.TYPE_INT_RGB)
-        return drawn(now, width, height, if (grey) BufferedImage.TYPE_BYTE_GRAY else BufferedImage.TYPE_INT_RGB)
+        if (!grey) return drawn(now, width, height, BufferedImage.TYPE_INT_RGB)
+        return greyed(drawn(now, width, height, BufferedImage.TYPE_INT_RGB))
+    }
+
+    /** The same greys in a picture with colours. Java takes greys for another scale and would make them lighter. */
+    private fun coloured(image: BufferedImage): BufferedImage {
+        if (image.type != BufferedImage.TYPE_BYTE_GRAY) return image
+        val row = IntArray(image.width)
+        return BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB).also { to ->
+            val dots = IntArray(image.width)
+            for (y in 0 until image.height) { image.raster.getSamples(0, y, image.width, 1, 0, row); for (x in row.indices) dots[x] = row[x] * 0x10101; to.setRGB(0, y, image.width, 1, dots, 0, image.width) }
+        }
+    }
+
+    /** A grey picture for a PDF, dot for dot. */
+    internal fun lossless(document: PDDocument, image: BufferedImage): PDImageXObject {
+        if (image.type != BufferedImage.TYPE_BYTE_GRAY) return org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document, image)
+        val dots = image.raster.getSamples(0, 0, image.width, image.height, 0, null as IntArray?)
+        val packed = ByteArrayOutputStream()
+        java.util.zip.DeflaterOutputStream(packed).use { out -> out.write(ByteArray(dots.size) { dots[it].toByte() }) }
+        return PDImageXObject(document, packed.toByteArray().inputStream(), COSName.FLATE_DECODE, image.width, image.height, 8, org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray.INSTANCE)
+    }
+
+    /** Java's own way makes colours too light. */
+    private fun greyed(image: BufferedImage): BufferedImage {
+        val made = BufferedImage(image.width, image.height, BufferedImage.TYPE_BYTE_GRAY)
+        val row = IntArray(image.width)
+        val bytes = (made.raster.dataBuffer as java.awt.image.DataBufferByte).data
+        for (y in 0 until image.height) {
+            image.getRGB(0, y, image.width, 1, row, 0, image.width)
+            for (x in row.indices) { val d = row[x]; bytes[y * image.width + x] = (((d shr 16 and 255) * 299 + (d shr 8 and 255) * 587 + (d and 255) * 114 + 500) / 1000).toByte() }
+        }
+        return made
     }
 
     private fun drawn(image: BufferedImage, width: Int, height: Int, type: Int) = if (image.width == width && image.height == height && image.type == type) image else BufferedImage(width, height, type).also { to ->

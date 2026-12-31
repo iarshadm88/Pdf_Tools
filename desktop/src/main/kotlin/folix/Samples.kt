@@ -59,6 +59,75 @@ object Samples {
         document.save(target)
     }
 
+    /** A sheet with text on it, lying crooked on a dark lid. */
+    private fun sheet(degrees: Double, seed: Long): BufferedImage {
+        val random = Random(seed)
+        val image = BufferedImage(1240, 1700, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply {
+            setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON); setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            color = Color(38, 38, 41); fillRect(0, 0, image.width, image.height)
+            rotate(Math.toRadians(degrees), 620.0, 850.0)
+            color = Color(247, 246, 241); fillRect(120, 145, 1000, 1414)
+            val face = AppFiles.face("FolixBook-Regular.ttf").use { Font.createFont(Font.TRUETYPE_FONT, it) }
+            color = Color(35, 35, 40); font = face.deriveFont(46f); drawString("Orchard report", 210, 290)
+            font = face.deriveFont(25f)
+            repeat(26) { i -> if (i % 7 != 6) drawString(sentence(random).take(62), 210, 380 + i * 40) }
+            dispose()
+        }
+        return image
+    }
+
+    fun crooked(target: File) {
+        val writer = ImageIO.getImageWritersByFormatName("tiff").next()
+        ImageIO.createImageOutputStream(target).use { out ->
+            writer.output = out; writer.prepareWriteSequence(null)
+            listOf(sheet(3.0, 1), sheet(-2.2, 2)).forEach { writer.writeToSequence(IIOImage(it, null, null), null) }
+            writer.endWriteSequence()
+        }
+        writer.dispose()
+    }
+
+    /** A cover, and three scans of an open book. */
+    fun book(target: File) = PDDocument().use { document ->
+        val face = AppFiles.face("FolixBook-Regular.ttf").use { Font.createFont(Font.TRUETYPE_FONT, it) }
+        val random = Random(6)
+        repeat(4) { i ->
+            val image = BufferedImage(if (i == 0) 620 else 1240, 877, BufferedImage.TYPE_INT_RGB)
+            image.createGraphics().apply {
+                setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+                color = Color(246, 243, 234); fillRect(0, 0, image.width, 877); color = Color(40, 38, 36)
+                if (i == 0) { font = face.deriveFont(50f); drawString("The river path", 130, 400) } else {
+                    font = face.deriveFont(19f)
+                    for (side in listOf(80, 690)) { repeat(24) { line -> drawString(sentence(random).take(52), side, 110 + line * 29) }; drawString("${i * 2 + if (side == 80) 0 else 1}", side + 230, 835) }
+                    for (x in 596..644) { color = Color(0f, 0f, 0f, 0.4f * (1 - kotlin.math.abs(x - 620) / 24f)); fillRect(x, 0, 1, 877) }
+                }
+                dispose()
+            }
+            val page = PDPage(PDRectangle(image.width * 0.68f, image.height * 0.68f)).also(document::addPage)
+            PDPageContentStream(document, page).use { it.drawImage(org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(document, image, 0.85f), 0f, 0f, page.mediaBox.width, page.mediaBox.height) }
+        }
+        document.save(target)
+    }
+
+    /** Two versions of a contract with five differences: two changed words, one sentence more, one less, and a line in a drawing. */
+    fun contract(target: File, isNew: Boolean) = PDDocument().use { document ->
+        val font = PDType0Font.load(document, AppFiles.face("FolixBook-Regular.ttf"), true)
+        val random = Random(12)
+        repeat(3) { i ->
+            val page = PDPage(PDRectangle.A4).also(document::addPage)
+            PDPageContentStream(document, page).use { cs ->
+                fun line(text: String, y: Float, size: Float = 12f) { cs.beginText(); cs.setFont(font, size); cs.newLineAtOffset(64f, y); cs.showText(text); cs.endText() }
+                line(listOf("Garden contract", "What it costs", "Plan of the garden")[i], 770f, 22f)
+                val lines = List(if (i == 2) 6 else 24) { sentence(random).take(74) }.toMutableList()
+                if (i == 0) { lines[4] = "The garden is let from the first of ${if (isNew) "April" else "March"} on, for one year."; if (isNew) lines.add(9, "Hens and bees are welcome, dogs only on a lead.") else Unit }
+                if (i == 1) { lines[3] = "The rent is ${if (isNew) "1,350" else "1,200"} for each month, paid ahead."; if (!isNew) lines.add(12, "Water is paid for by whoever lets the garden.") }
+                lines.forEachIndexed { k, text -> line(text, 726f - k * 26) }
+                if (i == 2) { cs.setLineWidth(3f); cs.addRect(90f, 180f, 400f, 300f); cs.stroke(); cs.addRect(130f, 220f, 120f, 90f); cs.stroke(); if (isNew) { cs.addRect(330f, 330f, 110f, 90f); cs.stroke() } }
+            }
+        }
+        document.save(target)
+    }
+
     /** Hills with grain, so that it takes as much room as a real photo. */
     internal fun noise(random: Random, kb: Int): ByteArray {
         val image = BufferedImage(SIDE, SIDE, BufferedImage.TYPE_INT_RGB)

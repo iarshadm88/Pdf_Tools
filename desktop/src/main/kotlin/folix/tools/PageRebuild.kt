@@ -56,14 +56,14 @@ object PageRebuild {
         }
     }
 
-    private val KEPT = setOf("Type", "Parent", "MediaBox", "CropBox", "Rotate", "UserUnit")
+    internal val KEPT = setOf("Type", "Parent", "MediaBox", "CropBox", "Rotate", "UserUnit")
     private val FONT = PDType1Font.HELVETICA
 
     /** A word to be found but not seen. [turn] is which way it reads: 0 to the right, 90 downwards, and so on. */
-    private class Word(val text: String, val box: PageBox, val turn: Int)
+    internal class Word(val text: String, val box: PageBox, val turn: Int)
 
     /** The words of the page that lie wholly in [part], with their places in it. */
-    private fun words(drawn: Pdfium.Document, index: Int, part: PageBox, covered: List<PageBox>): List<Word> {
+    internal fun words(drawn: Pdfium.Document, index: Int, part: PageBox = PageBox(0f, 0f, 1f, 1f), covered: List<PageBox> = emptyList()): List<Word> {
         val size = drawn.size(index)
         val text = drawn.text(index)
         val found = mutableListOf<Word>()

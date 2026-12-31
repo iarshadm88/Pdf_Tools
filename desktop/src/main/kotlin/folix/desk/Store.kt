@@ -31,13 +31,15 @@ data class Settings(
     val theme: Theme = Theme.SYSTEM, /** How large the letters of the app are, 1 for normal. */ val letters: Float = 1f, val layout: Layout = Layout.SCROLL, val twoPages: Boolean = false, val tint: PageTint = PageTint.WHITE, val zoom: Float = 1f,
     val sidebar: Boolean = true, val sidebarWidth: Float = 236f, val folders: List<String> = emptyList(),
     /** Whether saving may take the place of the opened file without asking each time. */ val replaceQuietly: Boolean = false,
-    /** Where tools put what they make. Empty is Documents, Folix. */ val outFolder: String = "", /** Or beside the file it was made from. */ val outBeside: Boolean = false,
+    /** Where tools put what they make. Empty is Documents, Folix. */ val outFolder: String = "", /** Beside the file it was made from. Null until somebody chose: then it is so, unless there is a folder from before. */ val outBeside: Boolean? = null,
     val edges: EdgeSettings = EdgeSettings(), val water: WaterSettings = WaterSettings(), val signer: String = "",
     /** Chosen in the colour picker, the last one first. */ val colours: List<Int> = emptyList(), /** Font files that were chosen. */ val fonts: List<String> = emptyList(),
     val window: List<Int> = emptyList(), val maximised: Boolean = false, val recents: List<Recent> = emptyList(),
     /** The PDFs in the tabs, from left to right, and the one in front. */ val session: List<String> = emptyList(), val sessionFront: String? = null,
     /** Whether they are opened again without asking. */ val sessionReturns: Boolean = false
-)
+) {
+    val isBeside: Boolean get() = outBeside ?: outFolder.isEmpty()
+}
 
 /** The last header and footer, for the next PDF. */
 @Serializable
