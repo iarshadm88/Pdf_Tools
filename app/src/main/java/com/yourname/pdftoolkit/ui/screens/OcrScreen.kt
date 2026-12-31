@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.picker.rememberPicturePicker
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,7 +69,7 @@ fun OcrScreen(onNavigateBack: () -> Unit, initialUri: Uri? = null, initialPictur
         found = null
     }
     val pdfs = rememberLauncherForActivityResult(PickFile()) { use(it, false) }
-    val pictures = rememberLauncherForActivityResult(PickFile()) { use(it, true) }
+    val pictures = rememberPicturePicker { use(it, true) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { target ->
         val text = found
         if (target != null && text != null) run.start {

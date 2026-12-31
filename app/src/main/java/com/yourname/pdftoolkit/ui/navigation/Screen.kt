@@ -52,6 +52,9 @@ sealed class Screen(val route: String) {
     object Watermark : Screen("watermark")
     object Unwatermark : Screen("unwatermark")
     object Flatten : Screen("flatten")
+    object Grey : Screen("grey")
+    object Straighten : Screen("straighten")
+    object Halve : Screen("halve")
     object InvertPdf : Screen("invert_pdf")
     object CropPdf : Screen("crop_pdf")
     object SignPdf : Screen("sign_pdf")
@@ -109,6 +112,9 @@ sealed class Screen(val route: String) {
                 "metadata" -> Metadata
                 "flatten" -> Flatten
                 "invert_pdf" -> InvertPdf
+                "grey" -> Grey
+                "straighten" -> Straighten
+                "halve" -> Halve
                 "crop_pdf" -> CropPdf
                 "annotate" -> Annotate
                 "fill_forms" -> FillForms

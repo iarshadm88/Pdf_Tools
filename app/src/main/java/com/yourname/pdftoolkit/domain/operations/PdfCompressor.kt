@@ -652,7 +652,7 @@ class PdfCompressor {
             // Get original stream length to compare later
             val originalLength = image.cosObject.getLength()
             
-            val originalImage = image.image ?: return null
+            val originalImage = image.picture() ?: return null
             
             // Skip small logos/icons (width or height < 128px) as compression saves nothing and causes blur
             if (originalImage.width < 128 || originalImage.height < 128) {

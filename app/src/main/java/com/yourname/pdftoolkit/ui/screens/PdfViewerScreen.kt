@@ -4,6 +4,7 @@
  */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.picker.rememberPicturePicker
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -172,6 +173,10 @@ fun PdfViewerScreen(
     // Bookmarks and the last page belong to the PDF as it was opened, also while its pages are in another order here.
     val origins by viewModel.origins.collectAsState()
     val marked = origins?.let { from -> bookmarks.map(from::indexOf).filter { it >= 0 }.sorted() } ?: bookmarks
+    val shortcuts = rememberShortcutAsker()
+    // A page that was held to share only that one.
+    var shareOnly by remember { mutableStateOf(emptySet<Int>()) }
+    var showStrip by remember { mutableStateOf(prefs.getBoolean("page_strip", true)) }
     fun toggleBookmark(index: Int) {
         bookmarks = Bookmarks.toggled(bookmarks, origins?.getOrNull(index) ?: index)
         Bookmarks.save(context, document.key, bookmarks)
@@ -503,6 +508,15 @@ fun PdfViewerScreen(
 
     // region Rotating
 
+    // What the PDF holds changes only with its pages. What was drawn here since comes on top.
+    var inPdf by remember { mutableStateOf(emptyList<PageMark>()) }
+    LaunchedEffect(document.key, pageCount, origins) {
+        if (pageCount == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        inPdf = try { viewModel.marksInPdf() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+    }
+    val signs = remember(marked, inPdf, annotations, textNotes) { PageSigns.of(marked, inPdf + MarksList.drawn(annotations) { 1.4f } + MarksList.notes(textNotes)) }
+
     fun rotate(pages: Set<Int>, degrees: Int, remember: Boolean = true) {
         if (viewModel.mustSaveBeforeRotating(pages)) {
             dialog = Dialog.SaveFirst
@@ -676,7 +690,7 @@ fun PdfViewerScreen(
 
     var pickPage by remember { mutableIntStateOf(-1) }
     var pickAt by remember { mutableStateOf(Offset.Zero) }
-    val picturePicker = rememberLauncherForActivityResult(PickFile()) { uri ->
+    val picturePicker = rememberPicturePicker { uri ->
         if (uri != null && pickPage >= 0) viewModel.placePicture(context, pickPage, pickAt, uri)
     }
 
@@ -828,6 +842,7 @@ fun PdfViewerScreen(
                                 reader.start(page - 1)
                             }
                         }
+                        item(R.string.shortcut_menu, LightboxIcons.Phone) { shortcuts.ask(document.uri, document.file.name) }
                         item(R.string.pdf_print, LightboxIcons.Print) {
                             withCurrentPdf { PrintUtils.printPdf(context, OpenDocumentStore.uriFor(context, it), title) }
                         }
@@ -839,6 +854,10 @@ fun PdfViewerScreen(
                             }
                         }
                         item(R.string.viewer_reading_mode, LightboxIcons.Pages) { dialog = Dialog.Mode }
+                        if (pageCount > 1) item(R.string.viewer_strip, if (showStrip) LightboxIcons.Check else null) {
+                            showStrip = !showStrip
+                            prefs.edit().putBoolean("page_strip", showStrip).apply()
+                        }
                         item(R.string.viewer_keep_on, if (keepScreenOn) LightboxIcons.Check else null) {
                             keepScreenOn = !keepScreenOn
                             prefs.edit().putBoolean("keep_screen_on", keepScreenOn).apply()
@@ -919,6 +938,11 @@ fun PdfViewerScreen(
                     )
                 } else if (readingAloud) ReadAloudBar(reader, page, pageCount) { reader.stop() }
                 else {
+                val turned = lastTurn
+                if (turned != null && lastChange == null && panel == Panel.NONE) ChangeBar(
+                    stringResource(if (turned.pages.size == 1) R.string.viewer_page_rotated else R.string.viewer_pages_rotated, PageRanges.format(turned.pages.map { it + 1 })),
+                    onUndo = { rotate(turned.pages, -turned.degrees, remember = false) }, onSave = { saveCopy() }, Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
+                )
                 val cropped = lastChange
                 if (cropped != null && panel == Panel.NONE) ChangeBar(
                     cropped, onUndo = { lastChange = null; viewModel.undoAnnotation() }, onSave = { saveCopy() },
@@ -929,8 +953,20 @@ fun PdfViewerScreen(
                     onPage = { jumpTo(it + 1) },
                     onPages = { selecting = false; selection = emptySet(); panel = Panel.PAGES },
                     onAnnotate = { afterWarnings(changes = true, drops = false) { viewModel.setTool(PdfTool.Edit) } },
-                    onShare = { selecting = false; selection = emptySet(); panel = Panel.SHARE },
-                    onTools = { panel = Panel.TOOLS }
+                    onShare = { selecting = false; selection = emptySet(); shareOnly = emptySet(); panel = Panel.SHARE },
+                    onTools = { panel = Panel.TOOLS },
+                    showStrip = showStrip, signs = signs,
+                    onAct = { index, act ->
+                        when (act) {
+                            PageAct.LEFT -> rotate(setOf(index), 270)
+                            PageAct.RIGHT -> rotate(setOf(index), 90)
+                            PageAct.BOOKMARK -> toggleBookmark(index)
+                            PageAct.SHARE -> { selecting = false; selection = emptySet(); shareOnly = setOf(index); panel = Panel.SHARE }
+                            PageAct.DELETE -> afterWarnings(changes = true, drops = false) {
+                                scope.launch { arrange((0 until pageCount) - index, context.resources.getQuantityString(R.plurals.viewer_pages_removed, 1, "${index + 1}")) }
+                            }
+                        }
+                    }
                 )
                 }
             }
@@ -974,6 +1010,7 @@ fun PdfViewerScreen(
                     }
                 },
                 onShare = { panel = Panel.SHARE },
+                signs = signs,
                 changeBar = if (turn == null) lastChange?.let { said ->
                     { ChangeBar(said, onUndo = { lastChange = null; selection = emptySet(); viewModel.undoAnnotation() }, onSave = { saveCopy() }) }
                 } else ({
@@ -986,7 +1023,7 @@ fun PdfViewerScreen(
                 })
             )
             ViewerShareSheet(
-                panel == Panel.SHARE, title, page, pageCount, if (selecting) selection else emptySet(), pageVersions,
+                panel == Panel.SHARE, title, page, pageCount, if (selecting) selection else shareOnly, pageVersions,
                 viewModel::loadThumbnail, onDismiss = ::back, onShareFile = ::shareFile, onSharePages = ::sharePages
             )
             PlacesSheet(

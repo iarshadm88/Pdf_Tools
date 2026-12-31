@@ -300,7 +300,7 @@ class ViewerLogicTest {
             "view_pdf", "image_to_pdf", "html_to_pdf", "scan_to_pdf", "doc_to_pdf",
             "image_compress", "image_resize", "image_convert", "image_metadata"
         )
-        assertEquals(24, offered.size)
+        assertEquals(27, offered.size)
         assertEquals(getAllTools().map { it.id }.toSet() - homeOnly, offered.toSet())
         assertEquals(offered.size, offered.toSet().size)
     }

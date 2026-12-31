@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.picker.rememberPicturesPicker
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,7 +72,7 @@ fun ImageToolsScreen(initialOperation: String = "resize", onNavigateBack: () -> 
     var format by remember { mutableStateOf(if (SettingsPreferences.getDefaultImageFormat(context) == DefaultImageFormat.JPEG) OutputFormat.JPEG else OutputFormat.WEBP) }
     var made by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var said by remember { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(PickFiles()) { if (it.isNotEmpty()) images = it }
+    val picker = rememberPicturesPicker { if (it.isNotEmpty()) images = it }
     fun pick() = picker.safeLaunch(arrayOf("image/*"), context)
     val isSizeWrong = operation == ImageOperation.RESIZE && preset == null && ((width.toIntOrNull() ?: 0) !in 1..20_000 || (height.toIntOrNull() ?: 0) !in 1..20_000)
 

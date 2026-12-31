@@ -69,6 +69,16 @@ object FileChanges {
         }
     }
 
+    /** Size and contents of [file], to know it again. */
+    internal fun printOf(file: File): Pair<Long, String> = checkNotNull(fingerprint(file.inputStream()))
+
+    /** A PDF on the phone that is the same byte for byte, best with the same [name]. */
+    internal suspend fun findSame(context: Context, size: Long, key: String, name: String): File? = withContext(Dispatchers.IO) {
+        fun pick(files: List<File>) = files.filter { it.length() == size }.sortedByDescending { it.name == name }.firstOrNull { runCatching { printOf(it).second }.getOrNull() == key }
+        pick(OutputFolderManager.getOutputFolder(context)?.listFiles().orEmpty().toList())
+            ?: if (hasAccess(context)) pick(DevicePdfs.list(context, setOf("pdf")).toList().last().map { File(it.path) }) else null
+    }
+
     /** Gives [file] the name [wanted], without its ending. Never takes the place of another file. */
     suspend fun rename(context: Context, file: File, wanted: String): Renamed = withContext(Dispatchers.IO) {
         val ending = file.extension.let { if (it.isEmpty()) "" else ".$it" }
@@ -84,6 +94,7 @@ object FileChanges {
         val after = OpenDocumentStore.uriFor(context, target).toString()
         before.forEach { HistoryManager.outputRenamed(context, it, after, target.name) }
         SafUriManager.fileRenamed(context, before, file.name, size, target)
+        HomeShortcuts.renamed(context, file, target)
         Renamed.DONE
     }
 
@@ -98,6 +109,7 @@ object FileChanges {
             made.isNotEmpty() && made.all { it in addresses }
         }.forEach { HistoryManager.deleteEntry(context, it.id) }
         SafUriManager.fileDeleted(context, addresses, file.name, size)
+        HomeShortcuts.deleted(context, file)
         true
     }
 

@@ -1,6 +1,7 @@
 /* Rewritten for Folix. Parts come from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.picker.rememberPicturesPicker
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -288,6 +289,9 @@ fun ScanToPdfScreen(onNavigateBack: () -> Unit, viewModel: ScanToPdfViewModel = 
     var corners by remember { mutableStateOf<ScanPage?>(null) }
     var options by rememberSaveable { mutableStateOf(false) }
     val page = pages?.firstOrNull { it.file.name == selected }
+    val doubles by produceState(emptyList<ScanPage>(), pages) { value = withContext(Dispatchers.IO) { pages.orEmpty().filter(ScanDraft::isDouble) } }
+    // Asked once. Some pages are just wide.
+    var keepWide by rememberSaveable { mutableStateOf(false) }
 
     fun arrived(uris: List<Uri>, cleaned: Boolean) {
         if (uris.isEmpty()) return
@@ -308,7 +312,7 @@ fun ScanToPdfScreen(onNavigateBack: () -> Unit, viewModel: ScanToPdfViewModel = 
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera = true
         else permission.safeLaunch(Manifest.permission.CAMERA, context)
     }
-    val gallery = rememberLauncherForActivityResult(PickFiles()) { arrived(it, cleaned = false) }
+    val gallery = rememberPicturesPicker { arrived(it, cleaned = false) }
     val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) arrived(SmartDocScanner.pages(result.data), cleaned = true)
     }
@@ -380,6 +384,15 @@ fun ScanToPdfScreen(onNavigateBack: () -> Unit, viewModel: ScanToPdfViewModel = 
                         LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_close), { viewModel.tell(null) })
                     }
                 }
+                if (doubles.isNotEmpty() && !keepWide && state.progress == null && page == null) Row(
+                    Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp).fillMaxWidth()
+                        .background(Lightbox.colors.surface, RoundedCornerShape(20.dp)).padding(start = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(pluralStringResource(R.plurals.scan_doubles, doubles.size, doubles.size), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+                    QuietButton(stringResource(R.string.scan_halve), { viewModel.change { halve(doubles) } })
+                    LightboxIconButton(LightboxIcons.Close, stringResource(R.string.action_close), { keepWide = true })
+                }
                 when {
                     pages == null -> Unit
                     pages.isEmpty() -> StartScanning(
@@ -404,6 +417,7 @@ fun ScanToPdfScreen(onNavigateBack: () -> Unit, viewModel: ScanToPdfViewModel = 
                                     cropper.safeLaunch(CropHelper.getCropIntent(context, page.uri, null, 3000), context)
                                 },
                                 onCorners = { corners = page },
+                                onHalve = { selected = null; viewModel.change { halve(listOf(page)) } },
                                 onAgain = { target = page.file.name; scan() },
                                 onEarlier = { viewModel.change { move(page, at - 1) } },
                                 onLater = { viewModel.change { move(page, at + 1) } },
@@ -548,7 +562,7 @@ private fun ScanPages(
 
 @Composable
 private fun PageActions(
-    number: Int, first: Boolean, last: Boolean, onTurn: () -> Unit, onCrop: () -> Unit, onCorners: () -> Unit, onAgain: () -> Unit,
+    number: Int, first: Boolean, last: Boolean, onTurn: () -> Unit, onCrop: () -> Unit, onCorners: () -> Unit, onHalve: () -> Unit, onAgain: () -> Unit,
     onEarlier: () -> Unit, onLater: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit
 ) = FloatingSurface(
     Modifier.navigationBarsPadding().padding(12.dp).widthIn(max = 640.dp).fillMaxWidth(), RoundedCornerShape(30.dp)
@@ -564,6 +578,7 @@ private fun PageActions(
             LabeledAction(LightboxIcons.TurnRight, stringResource(R.string.viewer_rotate), onTurn, wide)
             LabeledAction(LightboxIcons.Crop, stringResource(R.string.action_crop), onCrop, wide)
             LabeledAction(LightboxIcons.Resize, stringResource(R.string.scan_corners), onCorners, wide)
+            LabeledAction(LightboxIcons.Halve, stringResource(R.string.scan_halve), onHalve, wide)
             LabeledAction(LightboxIcons.Scan, stringResource(R.string.scan_again), onAgain, wide)
             LabeledAction(LightboxIcons.Back, stringResource(R.string.scan_earlier), onEarlier, wide, enabled = !first)
             LabeledAction(LightboxIcons.Next, stringResource(R.string.scan_later), onLater, wide, enabled = !last)

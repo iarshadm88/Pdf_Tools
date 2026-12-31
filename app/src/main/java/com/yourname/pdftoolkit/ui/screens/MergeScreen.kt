@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.picker.rememberPicturesPicker
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,7 +52,7 @@ fun MergeScreen(
     val files by viewModel.selectedItems.collectAsState()
     val mode by viewModel.viewMode.collectAsState()
     val pages by viewModel.pageItems.collectAsState()
-    val picker = rememberLauncherForActivityResult(PickFiles()) { if (it.isNotEmpty()) viewModel.addFiles(context, it) }
+    val picker = rememberPicturesPicker { if (it.isNotEmpty()) viewModel.addFiles(context, it) }
     fun pick() = picker.safeLaunch(arrayOf("application/pdf", "image/*"), context)
     // What the viewer or another app handed over goes in first, through the same loader as the picker.
     var handedOver by rememberSaveable { mutableStateOf(false) }

@@ -96,6 +96,7 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val visits = rememberVisits()
+    val shortcuts = rememberShortcutAsker()
     var files by remember { mutableStateOf<List<PersistedFile>?>(null) }
     var pins by remember { mutableStateOf(emptyList<String>()) }
     var changes by remember { mutableIntStateOf(0) }
@@ -146,7 +147,7 @@ fun HomeScreen(
                         key = { file(it)?.uriString ?: it }
                     ) { index -> file(index)?.let { file -> HomeDocument(file, file.uriString in pins, paperWidth, visits, {
                         ((pager.currentPage - index) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-                    }, { changes++ }) { file.toUri()?.let { onOpen(it, file.name) } } } }
+                    }, { changes++ }, { file.toUri()?.let { shortcuts.ask(it, file.name) } }) { file.toUri()?.let { onOpen(it, file.name) } } } }
                 }
             }
 
@@ -160,7 +161,7 @@ fun HomeScreen(
 @Composable
 private fun HomeDocument(
     file: PersistedFile, pinned: Boolean, width: androidx.compose.ui.unit.Dp, visits: Int, away: () -> Float,
-    onChange: () -> Unit, onOpen: () -> Unit
+    onChange: () -> Unit, onShortcut: () -> Unit, onOpen: () -> Unit
 ) {
     val context = LocalContext.current
     val uri = remember(file.uriString) { file.toUri() }
@@ -201,6 +202,7 @@ private fun HomeDocument(
                             if (pinned) KeepReading.unpin(context, file) else KeepReading.pin(context, file)
                             onChange()
                         }
+                        if (!file.isWord && uri != null) MenuItem(R.string.shortcut_menu, LightboxIcons.Phone) { menu = false; onShortcut() }
                         MenuItem(R.string.home_take_off, LightboxIcons.Hide) {
                             menu = false
                             KeepReading.hide(context, file)

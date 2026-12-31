@@ -1,6 +1,7 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.picker.rememberPicturePicker
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -175,7 +176,7 @@ private fun Editor(
     var shown by remember { mutableIntStateOf(0) }
     LaunchedEffect(pages) { if (pages != null && pages.isNotEmpty() && shown !in pages) shown = pages.min() }
 
-    val pick = rememberLauncherForActivityResult(PickFile()) { uri -> if (uri != null) scope.launch { settings.useLogo(context, uri, spot) } }
+    val pick = rememberPicturePicker { uri -> if (uri != null) scope.launch { settings.useLogo(context, uri, spot) } }
     fun pickLogo() = pick.safeLaunch(arrayOf("image/*"), context)
     val taken by produceState<List<Int>>(emptyList(), what, opened) {
         delay(400)

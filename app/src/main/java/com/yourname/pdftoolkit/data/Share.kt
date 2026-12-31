@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.IntentCompat
+import com.yourname.pdftoolkit.domain.operations.Tiffs
+import com.yourname.pdftoolkit.ui.picker.OddPictures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -55,7 +57,7 @@ class Share(val sources: List<Uri>, val type: String?, val names: List<String>, 
     }
 
     companion object {
-        private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+        private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif", "avif")
 
         private fun kindOfType(type: String?): SharedKind? = when {
             type == null || type.endsWith("/*") && type != "image/*" -> null
@@ -121,7 +123,9 @@ object SharedFiles {
         share.sources.forEachIndexed { index, source ->
             val kind = share.kindOf(context, source)
             if (kind == SharedKind.PICTURE) try {
-                files += SharedFile(picture(context, source, share.type), pictureName(context, source, share.type), kind)
+                val picture = picture(context, source, share.type)
+                if (Tiffs.isOne(picture)) OddPictures.pages(context, OpenDocumentStore.uriFor(context, picture)).forEach { files += SharedFile(it, OpenDocumentStore.queryName(context, it) ?: picture.name, kind) }
+                else files += SharedFile(OpenDocumentStore.uriFor(context, picture), pictureName(context, source, share.type), kind)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -150,7 +154,7 @@ object SharedFiles {
         return name + "." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(own) ?: "jpg")
     }
 
-    private suspend fun picture(context: Context, source: Uri, type: String?): Uri {
+    private suspend fun picture(context: Context, source: Uri, type: String?): java.io.File {
         val target = OpenDocumentStore.newPictureFile(context, pictureName(context, source, type))
         try {
             val input = OpenDocumentStore.open(context, source) ?: throw java.io.FileNotFoundException("Nothing was sent")
@@ -160,6 +164,6 @@ object SharedFiles {
             target.delete()
             throw e
         }
-        return OpenDocumentStore.uriFor(context, target)
+        return target
     }
 }

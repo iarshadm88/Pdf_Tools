@@ -1458,4 +1458,133 @@
     <string name="viewer_chapter_removed">Removed from the contents</string>
     <string name="viewer_link_title">Open this link?</string>
     <string name="viewer_link_text">It leads out of this PDF. Your browser or another app opens it.</string>
+
+    <!-- Small pictures of pages -->
+    <string name="sign_bookmark">bookmark</string>
+    <string name="sign_marks">highlights</string>
+    <string name="page_menu">More for this page</string>
+    <string name="page_turn_left">Turn left</string>
+    <string name="page_turn_right">Turn right</string>
+    <string name="page_share">Share this page</string>
+    <string name="page_delete">Delete this page</string>
+    <string name="viewer_strip">Show the row of pages</string>
+
+    <!-- A PDF on the home screen -->
+    <string name="shortcut_menu">Add to home screen</string>
+    <string name="shortcut_title">Add to home screen</string>
+    <string name="shortcut_name">Name under the icon</string>
+    <string name="shortcut_note">Your phone asks once more before it adds the icon.</string>
+    <string name="shortcut_add">Add</string>
+    <string name="shortcut_impossible">Your home screen does not take icons from apps.</string>
+    <string name="shortcut_no_copy">The copy could not be saved.</string>
+    <string name="shortcut_loan_title">Keep a copy first?</string>
+    <string name="shortcut_loan_text">Folix cannot find this PDF in a folder on your phone. It may only be on loan from another app, and the icon would soon lead nowhere. A copy in Documents/Folix stays.</string>
+    <string name="shortcut_loan_save">Save and add</string>
+    <string name="shortcut_deleted">This PDF was deleted.</string>
+    <string name="shortcut_gone_title">This PDF is not there any more</string>
+    <string name="shortcut_gone_text">\u201c%1$s\u201d was moved or deleted, and Folix could not find it anywhere else on your phone. Hold the icon on your home screen to remove it.</string>
+    <string name="shortcut_this_pdf">This PDF</string>
+
+    <!-- Pictures Android cannot read -->
+    <string name="picture_heic_old">HEIC pictures need Android 9 or newer. Save them as JPG first.</string>
+    <string name="picture_tiff_failed">This TIFF picture could not be read.</string>
+
+    <!-- Black and white -->
+    <string name="tool_grey">Black and white</string>
+    <string name="desc_grey">Take the colours out, to save ink and space</string>
+    <string name="grey_no_pdf">Turns every colour into a shade of grey. Text stays text.</string>
+    <string name="grey_action">Make it black and white</string>
+    <string name="grey_working">Taking the colours out\u2026</string>
+    <string name="grey_done">Black and white</string>
+    <string name="grey_none">There were no colours in it.</string>
+    <string name="grey_note">Everything becomes a shade of grey. Text can still be selected and searched, and links still work. Your PDF stays as it is.</string>
+    <plurals name="grey_done_note">
+        <item quantity="one">%d page had colours.</item>
+        <item quantity="other">%d pages had colours.</item>
+    </plurals>
+
+    <!-- Straighten scans -->
+    <string name="tool_straighten">Straighten scans</string>
+    <string name="desc_straighten">Turn crooked scans level and cut the edges off</string>
+    <string name="straighten_no_pdf">Turns crooked scans level, and cuts off the table or the lid around the paper.</string>
+    <string name="straighten_action">Straighten</string>
+    <string name="straighten_working">Straightening\u2026</string>
+    <string name="straighten_looking">Looking for the paper\u2026</string>
+    <string name="straighten_done">Straightened</string>
+    <string name="straighten_now">Now</string>
+    <string name="straighten_after">Afterwards</string>
+    <string name="straighten_after_page">Page %1$d afterwards</string>
+    <string name="straighten_corners">Corners of the paper on page %1$d</string>
+    <string name="straighten_not_scan">This page has real text and is not a scan. It stays as it is.</string>
+    <string name="straighten_kept">This page stays as it is.</string>
+    <string name="straighten_by_hand">You set the corners yourself.</string>
+    <string name="straighten_turned">It is turned by %1$.1f\u00B0.</string>
+    <string name="straighten_level">It is level.</string>
+    <string name="straighten_edges">The edges of the paper were found.</string>
+    <string name="straighten_no_edges">The paper does not stand out from what is around it, so nothing is cut off by itself.</string>
+    <string name="straighten_pull">Under Now, pull the corners if they are not right.</string>
+    <string name="straighten_back">Back to what was found</string>
+    <string name="straighten_leave">Leave this page as it is</string>
+    <string name="straighten_no_scans">No page in this PDF is a scan. Pages with real text are straight already.</string>
+    <string name="straighten_nothing">Every scan is straight already.</string>
+    <string name="straighten_how">How</string>
+    <string name="straighten_cut">Straighten and cut the edges off</string>
+    <string name="straighten_cut_note">The lid, the table, dark borders</string>
+    <string name="straighten_only">Only straighten</string>
+    <string name="straighten_only_note">The page keeps its size</string>
+    <string name="straighten_note">Photos taken from the side are drawn anew. If they were made searchable, use OCR once more afterwards.</string>
+    <plurals name="straighten_pages">
+        <item quantity="one">%d page gets straight.</item>
+        <item quantity="other">%d pages get straight.</item>
+    </plurals>
+    <plurals name="straighten_text_pages">
+        <item quantity="one">%d page has real text and stays as it is.</item>
+        <item quantity="other">%d pages have real text and stay as they are.</item>
+    </plurals>
+    <plurals name="straighten_done_note">
+        <item quantity="one">%d page is straight now.</item>
+        <item quantity="other">%d pages are straight now.</item>
+    </plurals>
+    <plurals name="straighten_done_anew">
+        <item quantity="one">%d was seen from the side and drawn anew. Its text is a picture now.</item>
+        <item quantity="other">%d were seen from the side and drawn anew. Their text is a picture now.</item>
+    </plurals>
+
+    <!-- Halve pages -->
+    <string name="tool_halve">Halve pages</string>
+    <string name="desc_halve">Make two pages of one, for scans of an open book</string>
+    <string name="halve_no_pdf">Cuts wide pages in two, such as scans of an open book.</string>
+    <string name="halve_action">Halve</string>
+    <string name="halve_working">Halving the pages\u2026</string>
+    <string name="halve_looking">Looking for the fold\u2026</string>
+    <string name="halve_done">Halved</string>
+    <string name="halve_none">No page is cut</string>
+    <string name="halve_none_note">No page is wider than it is high. Cut this one all the same, or all of them.</string>
+    <string name="halve_pull">Pull the line if it is not where the two pages meet.</string>
+    <string name="halve_line">Where page %1$d is cut</string>
+    <string name="halve_this">Cut page %1$d</string>
+    <string name="halve_sides">Left and right</string>
+    <string name="halve_across">Top and bottom</string>
+    <string name="halve_same">The same line on all that are cut</string>
+    <string name="halve_all">Cut all pages</string>
+    <string name="halve_first">Which comes first</string>
+    <string name="halve_left">The left page</string>
+    <string name="halve_right">The right page</string>
+    <string name="halve_upper">The upper half</string>
+    <string name="halve_lower">The lower half</string>
+    <string name="halve_right_note">The right page comes first in books that are read from right to left.</string>
+    <string name="halve_note">The other half is hidden on each page, not erased. To hide something from others, use Redact.</string>
+    <plurals name="halve_becomes">
+        <item quantity="one">%1$d page becomes %2$d</item>
+        <item quantity="other">%1$d pages become %2$d</item>
+    </plurals>
+    <plurals name="halve_done_note">
+        <item quantity="one">It has %d page now.</item>
+        <item quantity="other">It has %d pages now.</item>
+    </plurals>
+    <string name="scan_halve">Cut in two</string>
+    <plurals name="scan_doubles">
+        <item quantity="one">%d page looks like an open book. Make two pages of it?</item>
+        <item quantity="other">%d pages look like an open book. Make two pages of each?</item>
+    </plurals>
 </resources>

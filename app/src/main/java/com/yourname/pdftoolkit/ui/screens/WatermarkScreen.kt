@@ -272,9 +272,7 @@ fun WatermarkScreen(
         onResult = onPdfPicked
     )
     
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = PickFile()
-    ) { uri ->
+    val imagePickerLauncher = com.yourname.pdftoolkit.ui.picker.rememberPicturePicker { uri ->
         uri?.let { viewModel.setWatermarkImage(it) }
     }
     

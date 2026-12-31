@@ -112,4 +112,25 @@ class ScanDraftTest {
     fun `a scan is named after its day`() {
         assertEquals("Scan 26 Dec 2026", ScanToPdfViewModel.defaultName(GregorianCalendar(2026, 11, 26).time))
     }
+
+    @Test
+    fun `an open book becomes two pages at its fold, the left one first`() {
+        val file = File(context.filesDir, "book.jpg")
+        val book = Bitmap.createBitmap(1200, 800, Bitmap.Config.ARGB_8888)
+        Canvas(book).run {
+            drawColor(Color.WHITE)
+            drawRect(100f, 100f, 500f, 700f, android.graphics.Paint().apply { color = Color.RED })
+            drawRect(720f, 100f, 1100f, 700f, android.graphics.Paint().apply { color = Color.BLUE })
+        }
+        file.outputStream().use { book.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        val (single, double) = draft.add(listOf(picture("a"), Uri.fromFile(file)), cleaned = true)
+        assertFalse(ScanDraft.isDouble(single)); assertTrue(ScanDraft.isDouble(double))
+        assertFalse("lying on its side it is not wide", ScanDraft.isDouble(draft.turn(double)[1]))
+        val pages = draft.halve(listOf(draft.turn(draft.turn(draft.turn(draft.pages()[1])[1])[1])[1]))
+        assertEquals(3, pages.size); assertEquals(single, pages[0]); assertTrue(pages.all { it.cleaned })
+        val (left, right) = pages.drop(1).map { Pictures.load(context, it.uri, 4000f)!! }
+        assertEquals(610f, left.width.toFloat(), 12f); assertEquals(1200, left.width + right.width); assertEquals(800, right.height)
+        assertTrue(Color.red(left.getPixel(300, 400)) > 200 && Color.blue(left.getPixel(300, 400)) < 60)
+        assertTrue(Color.blue(right.getPixel(300, 400)) > 200 && Color.red(right.getPixel(300, 400)) < 60)
+    }
 }

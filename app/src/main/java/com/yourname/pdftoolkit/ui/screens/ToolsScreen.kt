@@ -296,6 +296,30 @@ fun getAllTools(): List<ToolItem> = listOf(
         screen = Screen.Flatten
     ),
     ToolItem(
+        id = "grey",
+        titleResId = R.string.tool_grey,
+        descResId = R.string.desc_grey,
+        icon = Icons.Default.FilterBAndW,
+        section = ToolSection.CONVERT,
+        screen = Screen.Grey
+    ),
+    ToolItem(
+        id = "straighten",
+        titleResId = R.string.tool_straighten,
+        descResId = R.string.desc_straighten,
+        icon = Icons.Default.CropRotate,
+        section = ToolSection.CONVERT,
+        screen = Screen.Straighten
+    ),
+    ToolItem(
+        id = "halve",
+        titleResId = R.string.tool_halve,
+        descResId = R.string.desc_halve,
+        icon = Icons.Default.VerticalSplit,
+        section = ToolSection.CONVERT,
+        screen = Screen.Halve
+    ),
+    ToolItem(
         id = "invert_pdf",
         titleResId = R.string.tool_invert_pdf,
         descResId = R.string.desc_invert_pdf,

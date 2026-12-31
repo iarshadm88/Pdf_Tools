@@ -1,5 +1,6 @@
 /* Modified from the original PDF Toolkit (Apache License 2.0). See docs/NOTICE.md. */
 package com.yourname.pdftoolkit.ui.screens
+import com.yourname.pdftoolkit.ui.picker.rememberPicturesPicker
 import com.yourname.pdftoolkit.ui.design.LabeledAction
 import com.yourname.pdftoolkit.ui.design.QuietButton
 import com.yourname.pdftoolkit.ui.design.LightboxIcons
@@ -160,7 +161,7 @@ fun ConvertScreen(
             selectedImages = selectedImages + newImages
         }
     }
-    val pickImagesLauncher = rememberLauncherForActivityResult(PickFiles()) { addImages(it) }
+    val pickImagesLauncher = rememberPicturesPicker { addImages(it) }
     LaunchedEffect(Unit) { if (selectedImages.isEmpty()) addImages(initialImages) }
     
     // Save file launcher (for custom location)

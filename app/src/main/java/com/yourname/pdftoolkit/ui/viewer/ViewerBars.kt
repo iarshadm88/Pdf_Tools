@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -169,7 +170,10 @@ internal fun ViewerBottomBar(
     onAnnotate: () -> Unit,
     onShare: () -> Unit,
     onTools: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showStrip: Boolean = true,
+    signs: Map<Int, PageSigns> = emptyMap(),
+    onAct: (Int, PageAct) -> Unit = { _, _ -> }
 ) {
     val tall = LocalConfiguration.current.screenHeightDp >= 480
     FloatingSurface(
@@ -177,7 +181,7 @@ internal fun ViewerBottomBar(
         RoundedCornerShape(30.dp)
     ) {
         Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
-            if (tall && pageCount > 1) PageStrip(page, pageCount, pageVersions, loadThumbnail, onPage)
+            if (tall && pageCount > 1 && showStrip) PageStrip(page, pageCount, pageVersions, loadThumbnail, signs, onAct, onPage)
             Row(Modifier.fillMaxWidth()) {
                 LabeledAction(LightboxIcons.Pages, stringResource(R.string.viewer_pages), onPages, Modifier.weight(1f))
                 LabeledAction(LightboxIcons.Annotate, stringResource(R.string.viewer_annotate), onAnnotate, Modifier.weight(1f))
@@ -188,15 +192,21 @@ internal fun ViewerBottomBar(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PageStrip(
     page: Int,
     pageCount: Int,
     pageVersions: Map<Int, Int>,
     loadThumbnail: suspend (Int) -> Bitmap?,
+    signs: Map<Int, PageSigns>,
+    onAct: (Int, PageAct) -> Unit,
     onPage: (Int) -> Unit
 ) {
     val state = rememberLazyListState()
+    var menuOf by remember { mutableStateOf<Int?>(null) }
+    val touch = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val menuLabel = stringResource(R.string.page_menu)
     LaunchedEffect(page) {
         val width = state.layoutInfo.viewportSize.width
         state.animateScrollToItem((page - 1).coerceAtLeast(0), if (width > 0) -width / 2 + 60 else 0)
@@ -210,11 +220,15 @@ private fun PageStrip(
     ) {
         items(pageCount, key = { it }) { index ->
             val current = index == page - 1
-            val label = stringResource(R.string.cd_page_number, index + 1)
+            val here = signs[index]
+            val label = stringResource(R.string.cd_page_number, index + 1) + here.said()
             Box(
                 Modifier
                     .size(width = 40.dp, height = 56.dp)
-                    .clickable(role = Role.Button) { onPage(index) }
+                    .combinedClickable(
+                        role = Role.Button, onLongClickLabel = menuLabel,
+                        onLongClick = { touch.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menuOf = index }
+                    ) { onPage(index) }
                     .semantics { contentDescription = label; selected = current },
                 contentAlignment = Alignment.Center
             ) {
@@ -227,6 +241,8 @@ private fun PageStrip(
                             else Modifier.border(1.dp, Lightbox.colors.outline.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
                         )
                 )
+                SignsOver(here)
+                PageMenu(menuOf == index, index + 1, here?.bookmark == true, pageCount == 1, { menuOf = null }) { onAct(index, it) }
             }
         }
     }

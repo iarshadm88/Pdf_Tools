@@ -278,6 +278,47 @@ class ViewerActivityTest {
     }
 
     @Test
+    fun `holding a page in the strip shows what can be done with it, and the strip can be hidden`() {
+        fun text(id: Int) = context.getString(id)
+        fun small(number: Int, signs: String = "") = compose.onAllNodes(hasContentDescription(context.getString(R.string.cd_page_number, number) + signs) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick))
+        fun hold(number: Int, act: Int, signs: String = "") {
+            compose.waitUntil(20_000) { compose.waitForIdle(); small(number, signs).fetchSemanticsNodes().isNotEmpty() }
+            small(number, signs).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+            compose.waitForIdle()
+            compose.onNodeWithText(text(act)).performClick()
+            compose.waitForIdle()
+        }
+        context.getSharedPreferences("pdf_viewer_prefs", Context.MODE_PRIVATE).edit().clear().apply()
+        open(pdf("Held.pdf", 5)).use {
+            waitForPage(1, 5)
+            // A bookmark shows on the small picture, also to those who listen.
+            hold(3, R.string.viewer_bookmark_add)
+            hold(3, R.string.viewer_bookmark_remove, ", " + text(R.string.sign_bookmark))
+            hold(2, R.string.page_turn_right)
+            waitFor(context.getString(R.string.viewer_page_rotated, "2"))
+            compose.onNodeWithText(text(R.string.pdf_undo)).performClick()
+            compose.waitForIdle()
+            hold(5, R.string.page_delete)
+            waitForPage(1, 4)
+            compose.onNodeWithText(text(R.string.pdf_undo)).performClick()
+            waitForPage(1, 5)
+            fun menu() { compose.onNodeWithContentDescription(text(R.string.cd_more_options)).performClick(); compose.waitForIdle() }
+            menu(); compose.onNodeWithText(text(R.string.viewer_strip)).performClick(); compose.waitForIdle()
+            small(2).assertCountEquals(0)
+        }
+        // It stays hidden for the next PDF.
+        open(pdf("Next.pdf", 5)).use {
+            waitForPage(1, 5)
+            small(2).assertCountEquals(0)
+            compose.onNodeWithContentDescription(text(R.string.cd_more_options)).performClick(); compose.waitForIdle()
+            compose.onNodeWithText(text(R.string.viewer_strip)).performClick(); compose.waitForIdle()
+            assertTrue(small(2).fetchSemanticsNodes().isNotEmpty())
+            hold(2, R.string.page_share)
+            waitFor(text(R.string.action_share))
+        }
+    }
+
+    @Test
     fun `a short PDF has no handle`() {
         open(pdf("Invoice.pdf")).use {
             compose.onNodeWithContentDescription(context.getString(R.string.viewer_scroller)).assertDoesNotExist()
@@ -519,7 +560,7 @@ class ViewerActivityTest {
     fun `pages are dragged to another place, deleted and brought back`() {
         val file = numbered("Order.pdf", 6)
         open(file).use {
-            fun cell(number: Int) = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_page_number, number)).filterToOne(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick))
+            fun cell(number: Int) = compose.onAllNodes(hasContentDescription(context.getString(R.string.cd_page_number, number)) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)).onLast()
             fun moved(pages: String) = context.resources.getQuantityString(R.plurals.viewer_pages_moved, 1, pages)
             /** The newest version that was written, by the heights of its pages. */
             fun order(): List<Int> = context.cacheDir.parentFile!!.walk().filter { f -> f.isFile && f.parentFile?.parentFile?.name == "lines" || f.isFile && f.parentFile?.name == "lines" }
@@ -528,6 +569,7 @@ class ViewerActivityTest {
             compose.onNodeWithText(context.getString(R.string.viewer_pages)).performClick()
             compose.waitForIdle()
             waitFor(context.getString(R.string.action_select))
+            // The strip below has the same pages. The panel lies over it.
             // Hold page 1 and take it to where page 3 is.
             val from = cell(1).fetchSemanticsNode().boundsInRoot.center
             val to = cell(3).fetchSemanticsNode().boundsInRoot.center

@@ -116,6 +116,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
             }
         }
     }
+    val shortcuts = rememberShortcutAsker()
     fun share(uri: Uri, type: String) { scope.launch { FileOpener.shareFile(context, uri, type) } }
     val onPhone = remember(phone, query, sort) {
         sort.of(phone.orEmpty().filter { DevicePdfs.matches(it.name, query) }, { it.name }, { it.size }, { it.changed })
@@ -214,6 +215,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                         ) { dismiss ->
                             val uri = Uri.fromFile(java.io.File(file.path))
                             MenuItem(R.string.action_share, LightboxIcons.Share) { dismiss(); share(DevicePdfs.shareable(context, file), "application/pdf") }
+                            MenuItem(R.string.shortcut_menu, LightboxIcons.Phone) { dismiss(); shortcuts.ask(uri, file.name) }
                             MenuItem(R.string.action_rename, LightboxIcons.EditText) { dismiss(); change(uri, file.name, rename = true) }
                             MenuItem(R.string.files_delete, LightboxIcons.Delete) { dismiss(); change(uri, file.name, rename = false) }
                         }
@@ -252,6 +254,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
                     }
                     file.toUri()?.let { uri ->
                         MenuItem(R.string.action_share, LightboxIcons.Share) { dismiss(); share(uri, file.mimeType) }
+                        if (!file.isWord) MenuItem(R.string.shortcut_menu, LightboxIcons.Phone) { dismiss(); shortcuts.ask(uri, file.name) }
                         MenuItem(R.string.action_rename, LightboxIcons.EditText) { dismiss(); change(uri, file.name, rename = true) }
                     }
                     MenuItem(R.string.files_take_off, LightboxIcons.Hide) {
@@ -265,7 +268,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
             } } else itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                 HistoryRow(entry, rowShape(index, entries.size), onOpen, onDelete = {
                     scope.launch { HistoryManager.deleteEntry(context, entry.id); load() }
-                }, onShare = ::share, onChange = ::change)
+                }, onShare = ::share, onShortcut = shortcuts::ask, onChange = ::change)
             }
         }
     }
@@ -294,7 +297,7 @@ fun FilesScreen(onOpen: (Uri, String?) -> Unit, onSettings: () -> Unit, bottomSp
 @Composable
 private fun HistoryRow(
     entry: HistoryEntry, shape: Shape, onOpen: (Uri, String?) -> Unit, onDelete: () -> Unit,
-    onShare: (Uri, String) -> Unit, onChange: (Uri, String, Boolean) -> Unit
+    onShare: (Uri, String) -> Unit, onShortcut: (Uri, String) -> Unit, onChange: (Uri, String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -338,6 +341,7 @@ private fun HistoryRow(
                 dismiss()
                 onShare(one, android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.substringAfterLast('.', "").lowercase()) ?: "application/pdf")
             }
+            if (file.endsWith(".pdf", true)) MenuItem(R.string.shortcut_menu, LightboxIcons.Phone) { dismiss(); onShortcut(one, file) }
             MenuItem(R.string.action_rename, LightboxIcons.EditText) { dismiss(); onChange(one, file, true) }
         }
         MenuItem(R.string.files_take_off, LightboxIcons.Hide) { dismiss(); onDelete() }

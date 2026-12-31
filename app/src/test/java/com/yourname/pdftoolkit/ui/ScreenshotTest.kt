@@ -30,6 +30,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import android.app.Activity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
@@ -744,6 +747,100 @@ class ScreenshotTest {
             waitFor(R.string.viewer_link_title)
             app.shoot("p5-link", dialog = true)
         }
+    }
+
+    /** A sheet on a dark lid, turned or seen from the side, and an open book. */
+    private fun scans(): Uri = File(context.filesDir, "Old letters.pdf").let { file ->
+        fun sheet(canvas: Canvas, seed: Long, left: Float = 90f, right: Float = 810f) {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xFFF6F5F0.toInt(); canvas.drawRect(left, 111f, right, 1129f, paint)
+            paint.color = 0xFF28282D.toInt()
+            val random = java.util.Random(seed)
+            for (line in 0 until 27) if (line % 8 != 7) { var x = left + 70; while (x < right - 100) { val wide = 14f + random.nextInt(50); canvas.drawRect(x, 190f + line * 33, minOf(x + wide, right - 70), 201f + line * 33, paint); x += wide + 9 } }
+            paint.color = 0xFF9C4A3A.toInt(); canvas.drawCircle(right - 130, 1040f, 38f, paint)
+        }
+        fun image(wide: Int, draw: Canvas.() -> Unit) = Bitmap.createBitmap(wide, 1240, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(0xFF3A3028.toInt()); draw() } }
+        PDDocument().use { document ->
+            fun add(picture: Bitmap) {
+                val page = PDPage(PDRectangle(picture.width * 0.6f, 744f)).also(document::addPage)
+                PDPageContentStream(document, page).use { it.drawImage(com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(document, picture, 0.9f), 0f, 0f, picture.width * 0.6f, 744f) }
+            }
+            add(image(900) { rotate(4.3f, 450f, 620f); sheet(this, 3) })
+            add(image(900) { concat(android.graphics.Matrix().apply { setPolyToPoly(floatArrayOf(90f, 111f, 810f, 111f, 810f, 1129f, 90f, 1129f), 0, floatArrayOf(150f, 130f, 760f, 160f, 830f, 1120f, 60f, 1080f), 0, 4) }); sheet(this, 4) })
+            add(image(1700) { drawColor(0xFFF6F5F0.toInt()); sheet(this, 5, 60f, 850f); sheet(this, 6, 870f, 1650f); drawRect(850f, 0f, 870f, 1240f, android.graphics.Paint().apply { color = 0xFFB8B4A8.toInt() }) })
+            document.save(file)
+        }
+        Uri.fromFile(file)
+    }
+
+    /** What 1.6.3 brought. */
+    @Test
+    fun news() {
+        val letters = scans()
+        val survey = pdf()
+        fun show(app: ActivityScenario<MainActivity>, dark: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) = app.onActivity { it.setContent { PDFToolkitTheme(darkTheme = dark) { content() } } }
+        fun waitForText(text: Int) = compose.waitUntil(60_000) { compose.waitForIdle(); compose.onAllNodesWithText(context.getString(text)).fetchSemanticsNodes().isNotEmpty() }
+        for (dark in listOf(false, true)) ActivityScenario.launch(MainActivity::class.java).use { app ->
+            val suffix = if (dark) "-dark" else ""
+            show(app, dark) { com.yourname.pdftoolkit.ui.screens.GreyScreen({}, survey) }
+            Thread.sleep(3000); compose.waitForIdle(); Thread.sleep(1500)
+            app.shoot("n-grey$suffix")
+            show(app, dark) { com.yourname.pdftoolkit.ui.screens.StraightenScreen({}, letters) }
+            waitForText(R.string.straighten_action)
+            Thread.sleep(1200)
+            app.shoot("n-straight$suffix")
+            tap(R.string.straighten_after)
+            Thread.sleep(3000)
+            app.shoot("n-straight-after$suffix")
+            compose.onNodeWithContentDescription(context.getString(R.string.tool_more)).performClick()
+            Thread.sleep(3000)
+            app.shoot("n-straight-side$suffix")
+            tap(R.string.straighten_now)
+            Thread.sleep(800); compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.straighten_corners, 2)).performTouchInput { swipe(percentOffset(0.2f, 0.12f), percentOffset(0.3f, 0.25f)) }
+            compose.waitForIdle()
+            compose.onNodeWithText(context.getString(R.string.straighten_leave)).performScrollTo()
+            app.shoot("n-straight-hand$suffix")
+            show(app, dark) { com.yourname.pdftoolkit.ui.screens.HalveScreen({}, letters) }
+            waitForText(R.string.halve_action)
+            Thread.sleep(1500)
+            app.shoot("n-halve$suffix")
+            compose.onNodeWithText(context.getString(R.string.halve_right_note)).performScrollTo()
+            app.shoot("n-halve-more$suffix")
+            show(app, dark) { com.yourname.pdftoolkit.ui.components.ToolPage("Files", {}, bottom = {}) { com.yourname.pdftoolkit.ui.components.ToolCard { listOf("grey", "straighten", "halve").forEach { androidx.compose.material3.Icon(com.yourname.pdftoolkit.ui.viewer.ViewerTools.icon(it), null, androidx.compose.ui.Modifier.padding(8.dp).size(64.dp)) } } } }
+            app.shoot("n-icons$suffix")
+        }
+        // A scan with an open book in it.
+        val draft = com.yourname.pdftoolkit.ui.scan.ScanDraft(context)
+        draft.clear()
+        val book = PDDocument.load(File(letters.path!!)).use { com.tom_roush.pdfbox.rendering.PDFRenderer(it).renderImage(2, 1f) }
+        val picture = File(context.filesDir, "book.jpg").apply { outputStream().use { book.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        draft.add(listOf(Uri.fromFile(picture)), cleaned = true)
+        ActivityScenario.launch(MainActivity::class.java).use { app ->
+            show(app, false) { com.yourname.pdftoolkit.ui.screens.ScanToPdfScreen({}) }
+            compose.waitUntil(30_000) { compose.waitForIdle(); compose.onAllNodesWithText(context.getString(R.string.scan_halve)).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(1000)
+            app.shoot("n-scan-book")
+            tap(R.string.scan_halve)
+            Thread.sleep(3000)
+            app.shoot("n-scan-halved")
+            org.junit.Assert.assertEquals(2, draft.pages().size)
+        }
+        draft.clear()
+        // The strip of pages: held, and hidden.
+        val intent = Intent(Intent.ACTION_VIEW).setClass(context, ViewerActivity::class.java).setDataAndType(survey, "application/pdf")
+        ActivityScenario.launch<ViewerActivity>(intent).use { app ->
+            waitFor(R.string.viewer_annotate)
+            Thread.sleep(2500)
+            fun menu() { compose.onNodeWithContentDescription(context.getString(R.string.cd_more_options)).performClick(); compose.waitForIdle() }
+            menu()
+            app.shoot("n-menu")
+            app.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            app.shoot("n-strip")
+        }
+        val gone = Intent(Intent.ACTION_VIEW, Uri.parse("folix://shortcut/none")).setClass(context, ViewerActivity::class.java)
+        ActivityScenario.launch<ViewerActivity>(gone).use { app -> waitFor(R.string.shortcut_gone_title); app.shoot("n-gone") }
     }
 
     @Test

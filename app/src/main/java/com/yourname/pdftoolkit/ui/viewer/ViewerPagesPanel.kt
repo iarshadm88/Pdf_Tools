@@ -59,7 +59,8 @@ internal fun ViewerPagesPanel(
     onDelete: () -> Unit,
     onShare: () -> Unit,
     /** Shown after turning, moving or removing pages: what happened, undo and save. */
-    changeBar: (@Composable () -> Unit)?
+    changeBar: (@Composable () -> Unit)?,
+    signs: Map<Int, PageSigns> = emptyMap()
 ) {
     AnimatedVisibility(visible, enter = fadeIn(tween(LightboxMotion.QUICK)), exit = fadeOut(tween(LightboxMotion.QUICK))) {
         val paneName = stringResource(R.string.viewer_pages)
@@ -99,7 +100,7 @@ internal fun ViewerPagesPanel(
                     val index = ids.indexOf(id)
                     val isSelected = selecting && index in selection
                     val isCurrent = !selecting && index == page - 1
-                    val label = stringResource(R.string.cd_page_number, position + 1)
+                    val label = stringResource(R.string.cd_page_number, position + 1) + signs[index].said()
                     val hold = stringResource(R.string.action_select)
                     fun toggle() = onSelection(if (index in selection) selection - index else selection + index)
                     Column(
@@ -126,6 +127,7 @@ internal fun ViewerPagesPanel(
                             contentAlignment = Alignment.Center
                         ) {
                             PageThumbnail(index, pageVersions[index] ?: 0, loadThumbnail, Modifier.fillMaxSize())
+                            if (held == 0 && !selecting) SignsOver(signs[index], 20.dp)
                             if (held > 1) Text(
                                 "$held", Modifier.background(Lightbox.colors.accent, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
                                 color = Color.White, style = MaterialTheme.typography.titleMedium

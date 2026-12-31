@@ -1118,6 +1118,9 @@ open class PdfViewerViewModel : ViewModel() {
         (inPdf + drawn + MarksList.notes(_textNotes.value)).sortedWith(compareBy({ it.page }, { it.top }))
     }
 
+    /** Only those in the PDF. For a long one this takes a moment. */
+    internal suspend fun marksInPdf(): List<PageMark> = withContext(Dispatchers.IO) { documentMutex.withLock { document?.let(MarksList::inPdf).orEmpty() } }
+
     suspend fun saveAttachment(attachment: Attachment, target: File) = withContext(Dispatchers.IO) {
         documentMutex.withLock { Attachments.copy(checkNotNull(document), attachment.index, target) }
     }

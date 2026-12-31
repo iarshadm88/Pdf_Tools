@@ -2,10 +2,13 @@ package com.yourname.pdftoolkit.ui.scan
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import com.yourname.pdftoolkit.domain.operations.Halver
+import com.yourname.pdftoolkit.domain.operations.Straightener
 import com.yourname.pdftoolkit.ui.viewer.Pictures
 import java.io.File
 import java.io.IOException
@@ -85,9 +88,38 @@ class ScanDraft(context: Context) {
         return keep(pages().map { if (it == page) ScanPage(file, page.cleaned) else it })
     }
 
+    /** Makes two pages of each of [those], as with an open book: the left one first. */
+    fun halve(those: List<ScanPage>): List<ScanPage> = keep(pages().flatMap { if (it in those) halves(it) else listOf(it) })
+
+    private fun halves(page: ScanPage): List<ScanPage> {
+        val whole = Pictures.load(context, page.uri, MAX_PX) ?: throw IOException("Nothing to cut")
+        val small = Bitmap.createScaledBitmap(whole, 700, (700f * whole.height / whole.width).toInt().coerceAtLeast(1), true)
+        val at = (Halver.fold(Straightener.light(small), small.width, small.height) * whole.width).toInt().coerceIn(1, whole.width - 1)
+        if (small !== whole) small.recycle()
+        val made = listOf(0 to at, at to whole.width - at).map { (left, wide) ->
+            val half = Bitmap.createBitmap(whole, left, 0, wide, whole.height)
+            val file = newFile()
+            file.outputStream().use { half.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            if (half !== whole) half.recycle()
+            ScanPage(file, page.cleaned)
+        }
+        whole.recycle()
+        return made
+    }
+
     fun clear() = keep(emptyList())
 
     companion object {
         const val MAX_PX = 4000f
+
+        /** Whether [page] looks like two pages next to each other. */
+        fun isDouble(page: ScanPage): Boolean = try {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(page.file.path, size)
+            val lies = ExifInterface(page.file).rotationDegrees % 180 != 0
+            size.outWidth > 0 && if (lies) Halver.isWide(size.outHeight.toFloat(), size.outWidth.toFloat()) else Halver.isWide(size.outWidth.toFloat(), size.outHeight.toFloat())
+        } catch (e: IOException) {
+            false
+        }
     }
 }
