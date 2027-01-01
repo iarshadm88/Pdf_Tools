@@ -453,6 +453,95 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
         File(folder, "report.txt").writeText(report.toString())
     }
 
+    private suspend fun easier(survey: File) {
+        step("Found by what one wants, kept at the top") {
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+            desk.store.change { it.copy(favourites = emptyList(), usedTools = emptyList(), refused = emptyMap(), suggests = true, recents = it.recents.map { one -> one.copy(settled = false) }) }
+            desk.open(survey).join(); ready()
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); delay(300)
+            require(desk.toolsOpen && desk.fieldFocused) { "The field is not ready to type in" }
+            type("make smaller"); delay(300)
+            photo("find-tool", 300)
+            press(KeyEvent.VK_ENTER)
+            until("Compress") { desk.toolTab?.tool == Tool.COMPRESS }
+            ready(); desk.close(desk.toolTab!!).join()
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_K); delay(400)
+            require(desk.store.settings.usedTools == listOf("COMPRESS")) { desk.store.settings.usedTools.toString() }
+            val line = heard().filter { it.second.startsWith("Crop") }.minByOrNull { it.third.y } ?: error("No Crop: ${heard().map { it.second }}")
+            robot.mouseMove(line.third.x + 30, line.third.y + line.third.height / 2); delay(300)
+            pressNamed("Keep Crop at the top")
+            require(desk.store.settings.favourites == listOf("CROP"))
+            photo("favourites", 400)
+            press(KeyEvent.VK_ESCAPE); delay(200)
+            desk.toolsOpen = false
+            press(KeyEvent.VK_F1); delay(300)
+            require(desk.ask == Ask.Keys)
+            photo("keys", 500)
+            press(KeyEvent.VK_ESCAPE); delay(300)
+            require(desk.ask == null) { "Escape does not close the shortcuts" }
+        }
+        step("A bar at chosen words, and a look back") {
+            desk.store.change { it.copy(layout = Layout.SCROLL, zoom = 1f, twoPages = false) }
+            val t = desk.tab!!; t.mode = Mode.READ; t.go(1); delay(700)
+            suspend fun choose(words: String) {
+                val text = t.content.pages[1].source!!.text(1)
+                val start = text.text.indexOf(words); require(start >= 0) { "No “$words” in ${text.text.take(300)}" }
+                val a = text.box(start); val b = text.box(start + words.length - 1)
+                pull(listOf(spot(t, 1, Spot(a.left + 1, a.middle.y)), spot(t, 1, Spot(b.right - 1, b.middle.y)))); delay(400)
+            }
+            val words = t.content.pages[1].source!!.text(1).text.split(Regex("[\\r\\n]+")).first { it.length in 12..60 }
+            choose(words)
+            photo("chosen-bar", 400)
+            pressNamed("Highlight")
+            require(t.marks(t.content.pages[1]).count { it.kind == MarkKind.HIGHLIGHT } == 1 && t.chosen == null)
+            delay(300)
+            require(heard().none { it.second == "Redact" }) { "The bar is still there" }
+            // Held, the mark is gone. Let go, it is back.
+            val eye = heard().first { it.second.startsWith("Original") }.third
+            robot.mouseMove(eye.x + eye.width / 2, eye.y + eye.height / 2); delay(150)
+            photo("look-now", 300)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); delay(150)
+            require(desk.looksBack) { "Holding does nothing" }
+            require(t.original(1)!!.let { (page, marks) -> page.index == 1 && marks.isEmpty() })
+            photo("look-back", 900)
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); delay(200)
+            require(!desk.looksBack) { "It does not let go" }
+            choose(words)
+            pressNamed("Redact")
+            until("the boxes") { desk.toolTab?.let { it.tool == Tool.REDACT && it.boxes[1]?.isNotEmpty() == true } == true }
+            require(desk.toolTab!!.page == 1)
+            photo("chosen-redact", 1200)
+            press(KeyEvent.VK_CONTROL, KeyEvent.VK_S)
+            until("the redaction", 60) { desk.toolTab == null && t.done.size == 1 }
+            until("the page") { t.content.pages[1].source?.text(1) != null }
+            require(words !in t.content.pages[1].source!!.text(1).text) { "The words are still there" }
+            require(words in t.original(1)!!.first.let { it.source!!.text(it.index) }.text)
+            t.undo(); t.undo(); delay(200)
+            require(!t.isChanged)
+        }
+        step("Suggestions that fit, until one says no") {
+            val scan = File(files, "Just a scan.pdf")
+            PDDocument().use { doc ->
+                repeat(2) { n ->
+                    val picture = java.awt.image.BufferedImage(620, 877, java.awt.image.BufferedImage.TYPE_INT_RGB).also { it.createGraphics().run { color = java.awt.Color(250, 248, 240); fillRect(0, 0, 620, 877); color = java.awt.Color.BLACK; font = font.deriveFont(26f); drawString("Scanned sheet ${n + 1}", 80, 120); dispose() } }
+                    val page = org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4).also(doc::addPage)
+                    org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, picture), 0f, 0f, 595f, 842f) }
+                }
+                doc.save(scan)
+            }
+            require(desk.tab!!.idea == null) { "Nothing should be suggested for ordinary text" }
+            desk.open(scan).join()
+            val t = desk.tab!!
+            until("the suggestion") { t.idea == Idea.SCAN }
+            photo("suggestion", 600)
+            pressNamed("Not for this PDF")
+            require(t.idea == null && desk.store.recent(scan)?.settled == true)
+            desk.closeNow(t); desk.open(scan).join(); delay(1300)
+            require(desk.tab!!.idea == null) { "It came back" }
+            for (tab in desk.tabs.toList()) desk.closeNow(tab)
+        }
+    }
+
     /** Runs a tool with Ctrl S and waits for what comes out. */
     private suspend fun done(tool: ToolTab, seconds: Int = 60): Outcome {
         delay(200)
@@ -805,6 +894,7 @@ class Tour(private val desk: Desk, private val window: ComposeWindow, private va
             require(!tab.isChanged && runCatching { words(file) }.isFailure && words(file, "garden").size == 6) { "It is not locked" }
             for (one in desk.tabs.toList()) require(desk.closeNow(one))
         }
+        easier(survey)
         step("Next to the original, folders for pieces") {
             while (desk.tools.open.isNotEmpty()) desk.tools.close(desk.tools.open.last())
             val before = desk.store.settings

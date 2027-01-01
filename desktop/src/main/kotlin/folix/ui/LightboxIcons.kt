@@ -112,6 +112,8 @@ object LightboxIcons {
 }
 
 /** Only windows need these. */
+val ShowIcon = LightboxIcons.icon("Show", "M3,12c5,-7 13,-7 18,0c-5,7 -13,7 -18,0zM9.4,12a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0")
+val StarredIcon = LightboxIcons.icon("Starred", "", filled = "M12,3l2.8,5.8l6.4,0.9l-4.6,4.4l1.1,6.3L12,17.4l-5.7,3l1.1,-6.3L2.8,9.7l6.4,-0.9z")
 val PanelIcon = LightboxIcons.icon("Panel", "M3.5,4.5h17v15h-17zM9.5,4.5v15")
 val HandIcon = LightboxIcons.icon("Pick", "M5.5,3L18.5,13.2L12.6,14L9.6,19.8z")
 val LineIcon = LightboxIcons.icon("Line", "M4,20L20,4")

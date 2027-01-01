@@ -29,6 +29,11 @@ private interface PdfiumLibrary : Library {
     fun FPDF_LoadPage(document: Pointer, index: Int): Pointer?
     fun FPDF_ClosePage(page: Pointer)
     fun FPDFPage_GetRotation(page: Pointer): Int
+    fun FPDFPage_CountObjects(page: Pointer): Int
+    fun FPDFPage_GetObject(page: Pointer, index: Int): Pointer?
+    fun FPDFPageObj_GetType(part: Pointer): Int
+    fun FPDFFormObj_CountObjects(form: Pointer): Int
+    fun FPDFFormObj_GetObject(form: Pointer, index: NativeLong): Pointer?
     fun FPDF_GetPageWidthF(page: Pointer): Float
     fun FPDF_GetPageHeightF(page: Pointer): Float
     fun FPDFBitmap_CreateEx(width: Int, height: Int, format: Int, pixels: Pointer, stride: Int): Pointer?
@@ -312,6 +317,18 @@ object Pdfium {
         }
 
         /** Quarter turns clockwise that the file itself asks for. */
+        /** Whether there is a picture on a page, also one inside another part. */
+        fun hasPicture(index: Int): Boolean = onPage(index) { page ->
+            (0 until minOf(library.FPDFPage_CountObjects(page), 400)).any { at ->
+                val part = library.FPDFPage_GetObject(page, at) ?: return@any false
+                when (library.FPDFPageObj_GetType(part)) {
+                    3 -> true
+                    5 -> (0 until minOf(library.FPDFFormObj_CountObjects(part), 400)).any { inner -> library.FPDFFormObj_GetObject(part, NativeLong(inner.toLong()))?.let { library.FPDFPageObj_GetType(it) == 3 } == true }
+                    else -> false
+                }
+            }
+        } ?: false
+
         fun rotation(index: Int): Int = onPage(index) { library.FPDFPage_GetRotation(it) } ?: 0
 
         /** The annotations with a file, by page, of the pages looked at so far. */

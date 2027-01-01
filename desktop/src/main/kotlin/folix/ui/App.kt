@@ -162,6 +162,7 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
     if (event.type != KeyEventType.KeyDown || desk.ask != null || desk.menus > 0) return false
     val tab = desk.tab
     val key = event.key
+    if (key == Key.F1) { desk.ask = Ask.Keys; return true }
     if (key == Key.F11) { desk.fullScreen(!desk.full); return true }
     if (key == Key.Escape && desk.full) { desk.full = false; return true }
     if (event.isCtrlPressed && !event.isAltPressed) {
@@ -169,6 +170,14 @@ fun keys(desk: Desk, speaker: Speaker, window: ComposeWindow, event: KeyEvent, t
             Key.O -> desk.pickAndOpen()
             Key.T -> if (event.isShiftPressed) desk.reopen() else desk.openNewTab()
             Key.N -> desk.openNewTab()
+            Key.K -> {
+                // Beside the PDF, or on the home page.
+                desk.full = false
+                desk.toolTab?.let { desk.show(it.on) }
+                desk.tab?.let { if (it.mode == Mode.PAGES) it.mode = Mode.READ; desk.toolsOpen = true }
+                desk.toolWords = ""
+                desk.findTool++
+            }
             in PLACES -> desk.frontAt(PLACES.indexOf(key) % 8)
             Key.Nine, Key.NumPad9 -> desk.frontAt(desk.row.lastIndex)
             Key.W, Key.F4 -> desk.toolTab?.let(desk::close) ?: tab?.let(desk::close) ?: if (desk.front != null) desk.closeNewTab() else return false

@@ -20,7 +20,8 @@ enum class Layout { SCROLL, FIT }
 data class Recent(
     val path: String, val opened: Long = 0, val page: Int = 0, val pages: Int = 0, val size: Long = 0, val pinned: Boolean = false,
     /** Not in the list any more, but its bookmarks stay. */ val left: Boolean = false,
-    val made: Boolean = false, val locked: Boolean = false, val bookmarks: List<Int> = emptyList()
+    val made: Boolean = false, val locked: Boolean = false, val bookmarks: List<Int> = emptyList(),
+    /** A suggestion for it was used or sent away. */ val settled: Boolean = false
 ) {
     val file get() = File(path)
     val name: String get() = file.name
@@ -36,7 +37,9 @@ data class Settings(
     /** Chosen in the colour picker, the last one first. */ val colours: List<Int> = emptyList(), /** Font files that were chosen. */ val fonts: List<String> = emptyList(),
     val window: List<Int> = emptyList(), val maximised: Boolean = false, val recents: List<Recent> = emptyList(),
     /** The PDFs in the tabs, from left to right, and the one in front. */ val session: List<String> = emptyList(), val sessionFront: String? = null,
-    /** Whether they are opened again without asking. */ val sessionReturns: Boolean = false
+    /** Whether they are opened again without asking. */ val sessionReturns: Boolean = false,
+    /** Tools by their names, as somebody chose them. */ val favourites: List<String> = emptyList(), /** The last one first. */ val usedTools: List<String> = emptyList(),
+    val suggests: Boolean = true, /** How often in a row each kind of suggestion was sent away. */ val refused: Map<String, Int> = emptyMap()
 ) {
     val isBeside: Boolean get() = outBeside ?: outFolder.isEmpty()
 }

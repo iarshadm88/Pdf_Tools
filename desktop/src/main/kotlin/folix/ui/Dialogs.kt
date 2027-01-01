@@ -90,10 +90,43 @@ fun Questions(desk: Desk) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) { Press("Copy") { Sharing.copyText(desk, ask.text) }; Press("Close", Kind.MAIN) { desk.ask = null } }
             }
         }
+        Ask.Keys -> Front({ desk.ask = null }) { KeysWindow { desk.ask = null } }
         is Ask.Pad -> Front({ desk.ask = null }) { SignPad(ask.draws, { desk.ask = null }) { png, keep -> desk.ask = null; desk.tools.useSignature(ask.tool, png, keep) } }
         is Ask.Print -> Front({ desk.ask = null }) { PrintWindow(desk, ask.tab) }
     }
     if (desk.settingsOpen && desk.ask == null) Front({ desk.settingsOpen = false }) { SettingsWindow(desk) }
+}
+
+/** Everything the keyboard can do, as it is in App.kt. */
+internal val KEYS: List<Pair<String, List<Pair<String, String>>>> = listOf(
+    "Files and tabs" to listOf("Open a file" to "Ctrl O", "New tab" to "Ctrl T", "Close this tab" to "Ctrl W", "Open the closed tab again" to "Ctrl Shift T", "Next tab" to "Ctrl Tab", "A tab by its place" to "Ctrl 1 to 9", "Find an open tab" to "Ctrl Shift A", "Save" to "Ctrl S", "Save a copy" to "Ctrl Shift S", "Print" to "Ctrl P"),
+    "Find" to listOf("Search in this PDF" to "Ctrl F", "Next place, place before" to "F3, Shift F3", "Find a tool" to "Ctrl K", "This list" to "F1"),
+    "Read" to listOf("Turn the page" to "\u2190 \u2192, Page Up, Page Down", "Scroll" to "\u2191 \u2193, Space", "First page, last page" to "Home, End", "Larger, smaller" to "Ctrl +, Ctrl \u2212", "Back to 100%" to "Ctrl 0", "Full screen" to "F11", "Sidebar" to "F4", "Bookmark this page" to "Ctrl B"),
+    "Change" to listOf("Undo, redo" to "Ctrl Z, Ctrl Y", "Choose the whole page" to "Ctrl A", "Copy chosen words" to "Ctrl C", "Highlight chosen words" to "Ctrl H", "Delete the picked mark" to "Del", "Move the picked mark" to "Arrows, Shift for more", "Apply or save in a tool" to "Ctrl S"),
+    "Organise pages" to listOf("Pick more pages" to "Shift and arrows", "Move the picked pages" to "Alt and arrows", "Turn right, turn left" to "R, L", "Copy them in place" to "Ctrl D", "Delete them" to "Del", "Pick all pages" to "Ctrl A", "Read from this page" to "Enter")
+)
+
+@Composable
+private fun KeysWindow(onClose: () -> Unit) = Card(Modifier.fillMaxSize(0.94f).widthIn(max = 860.dp).heightIn(max = 620.dp), 0.dp) {
+    val colours = LocalColours.current
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val scroll = rememberScrollState()
+    @Composable fun part(at: Int) = KEYS[at].let { (title, keys) ->
+        Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), Arrangement.spacedBy(1.dp)) {
+            Words(title, Modifier.padding(bottom = 5.dp), weight = FontWeight.SemiBold, size = 14)
+            keys.forEach { (what, press) -> Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Words(what, Modifier.weight(1f), lines = 2); Words(press, color = colours.muted, lines = 2) } }
+        }
+    }
+    Words("Keyboard shortcuts", Modifier.padding(start = 28.dp, top = 24.dp, bottom = 16.dp), size = 20, weight = FontWeight.Bold)
+    Box(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 28.dp)) {
+            if (maxWidth > 620.dp) Row(horizontalArrangement = Arrangement.spacedBy(44.dp)) { Column(Modifier.weight(1f)) { part(0); part(1) ; part(3) }; Column(Modifier.weight(1f)) { part(2); part(4) } }
+            else Column { KEYS.indices.forEach { part(it) } }
+        }
+        VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = bars())
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.End) { Press("Close", Kind.MAIN, modifier = Modifier.focusRequester(focus), onClick = onClose) }
 }
 
 @Composable

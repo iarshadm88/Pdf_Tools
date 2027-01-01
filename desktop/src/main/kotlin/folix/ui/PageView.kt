@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -117,12 +118,12 @@ fun Modifier.tintedBy(filter: ColorFilter): Modifier {
 
 /** A page and its marks, to look at. [width] is in dp. */
 @Composable
-fun PagePicture(tab: Tab, page: PageRef, width: Dp, tint: PageTint = PageTint.WHITE, wait: Long = 60, without: String? = null, modifier: Modifier = Modifier, printed: Boolean = false) {
+fun PagePicture(tab: Tab, page: PageRef, width: Dp, tint: PageTint = PageTint.WHITE, wait: Long = 60, without: String? = null, modifier: Modifier = Modifier, printed: Boolean = false, /** In place of what is drawn on it now. */ drawn: List<Mark>? = null) {
     val picture = rememberPicture(tab, page, width.value, wait)
     val measurer = rememberTextMeasurer(64)
     Box(modifier.size(width, width * (page.size.height / page.size.width)).tinted(tint).background(Color.White)) {
         picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Medium) }
-        val marks = tab.marks(page)
+        val marks = drawn ?: tab.marks(page)
         if (marks.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
             val scale = size.width / page.size.width
             onFlatPage(page, scale) { marks.forEach { if (it.id != without && !(printed && it.kind == MarkKind.NOTE)) drawMark(it, scale, measurer) } }
@@ -166,6 +167,39 @@ fun PageView(desk: Desk, tab: Tab, index: Int, page: PageRef, width: Dp, onMenu:
             }
         }
         if (typing != null) if (typing.kind == MarkKind.NOTE) NoteCard(tab, page, typing, scale) else Typing(tab, page, typing, scale)
+        if (desk.looksBack) tab.original(index)?.let { (then, marks) ->
+            BoxWithConstraints(Modifier.fillMaxSize().background(desk.store.settings.tint.let { if (it == PageTint.WHITE) Color.White else colours.ground }), androidx.compose.ui.Alignment.Center) {
+                // It may have had another shape.
+                val fits = minOf(maxWidth, maxHeight * (then.size.width / then.size.height))
+                key(then.id, then.source) { PagePicture(tab, then, fits, desk.store.settings.tint, wait = 0, drawn = marks) }
+            }
+        }
+        tab.chosenAt?.takeIf { it.first == page.id && tab.chosen != null && !desk.looksBack }?.let { (_, at) -> ChosenBar(desk, tab, at, width) }
+    }
+}
+
+/** What is done most with chosen words, where the mouse is. */
+@Composable
+private fun ChosenBar(desk: Desk, tab: Tab, at: Offset, room: Dp) {
+    val density = LocalDensity.current
+    var wide by remember { mutableIntStateOf(0) }
+    fun mark(kind: MarkKind) { tab.markChosen(kind, desk.pens.value[kind]?.color ?: Desk.RED); desk.refocus++ }
+    Card(
+        Modifier.offset {
+            val gap = 14.dp.roundToPx()
+            val high = 44.dp.roundToPx()
+            // Above the words, unless that is out of sight.
+            val top = tab.chosenAt?.first?.let { tab.places[it] }?.second ?: 0f
+            val above = at.y.toInt() - high - gap
+            IntOffset((at.x.toInt() - wide / 2).coerceIn(0, maxOf(0, room.roundToPx() - wide)), if (top + above > (tab.view?.top ?: 0f)) above else at.y.toInt() + gap + 8.dp.roundToPx())
+        }.onSizeChanged { wide = it.width }.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().takeIf { it.type == PointerEventType.Press }?.changes?.forEach { it.consume() } } }, 4.dp
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            IconPress(LightboxIcons.Copy, "Copy", "Ctrl C") { tab.chosen?.let { Sharing.copyText(desk, tab, it) }; tab.chosenAt = null; desk.refocus++ }
+            IconPress(LightboxIcons.Highlighter, "Highlight", "Ctrl H") { mark(MarkKind.HIGHLIGHT) }
+            IconPress(LightboxIcons.Underline, "Underline") { mark(MarkKind.UNDERLINE) }
+            IconPress(LightboxIcons.Redact, "Redact") { desk.used(folix.desk.Tool.REDACT.name); desk.redactChosen(tab) }
+        }
     }
 }
 
@@ -245,6 +279,7 @@ private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef,
             val chosen = tab.chosenOn(page)
             val letter = Tab.letterAt(page, start, reach)
             if (chosen == null || letter == null || letter !in chosen) tab.chosen = letter?.takeIf { tab.picked == null }?.let { Tab.wordAt(page, it) }?.let { Chosen(page.id, it.first, it.last + 1) }
+            tab.chosenAt = null
             onMenu(start, down.position)
             return@awaitEachGesture
         }
@@ -269,6 +304,7 @@ private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef,
 
         suspend fun AwaitPointerEventScope.chooseText(letter: Int?) {
             val old = tab.chosen
+            tab.chosenAt = null
             when {
                 letter == null -> tab.chosen = null
                 shift && old != null -> Tab.caretAt(page, start, reach)?.let { tab.chosen = old.copy(to = it, end = page.id) }
@@ -277,7 +313,7 @@ private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef,
                 else -> tab.chosen = null
             }
             val from = if (shift && old != null) old.from else Tab.caretAt(page, start, reach * 6)
-            if (from == null || clicks > 1) return follow { _, _ -> }
+            if (from == null || clicks > 1) { follow { _, _ -> }; if (tab.chosen != null) tab.chosenAt = page.id to down.position; return }
             val anchor = if (shift && old != null) old.page else page.id
             var last = down.position
             fun choose() {
@@ -313,6 +349,10 @@ private suspend fun PointerInputScope.mouse(desk: Desk, tab: Tab, page: PageRef,
                     if (!change.pressed) break
                 }
             } finally { held?.release() }
+            if (tab.chosen != null) tab.chosenAt = tab.places[page.id]?.let { (left, top) ->
+                val (on, _) = pageUnder(desk, tab, page, Offset(left, top) + last)
+                tab.places[on.id]?.let { (x, y) -> on.id to Offset(left + last.x - x, top + last.y - y) }
+            }
         }
 
         if (tab.mode != Mode.ANNOTATE) {

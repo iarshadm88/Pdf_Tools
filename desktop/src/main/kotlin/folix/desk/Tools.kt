@@ -158,6 +158,8 @@ class ToolTab(val tool: Tool) {
     // Redact
     var boxes by mutableStateOf(emptyMap<Int, List<folix.edit.PageBox>>())
     var box by mutableStateOf<Int?>(null)
+    /** Boxes to begin with, once the PDF is there. */
+    internal var wish: Map<Int, List<folix.edit.PageBox>>? = null
     var find by mutableStateOf("")
     // Remove watermark
     var finding by mutableStateOf<Finding?>(null)
@@ -425,7 +427,7 @@ class Toolbox(private val desk: Desk) {
         }
         when (tool.tool) {
             Tool.EDIT -> { tool.edit = withContext(Dispatchers.IO) { EditSession(item.input, fonts) }; tool.typing = null; tool.edits = 0 }
-            Tool.REDACT -> { tool.boxes = emptyMap(); tool.box = null }
+            Tool.REDACT -> { tool.boxes = tool.wish.orEmpty(); tool.wish = null; tool.box = null }
             Tool.DETAILS -> withContext(Dispatchers.IO) { Fixer.about(item.input) }.let { (about, facts) -> tool.about = about; tool.aboutBefore = about; tool.facts = facts }
             Tool.UNMARK -> { tool.finding = null; tool.marks = emptySet(); tool.clicked.clear(); look(tool, item) }
             Tool.STRAIGHT -> { tool.found.clear(); tool.byHand.clear(); tool.asIs = emptySet(); lookAtScans(tool, item) }

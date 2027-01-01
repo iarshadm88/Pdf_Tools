@@ -91,6 +91,9 @@ private fun Saving(desk: Desk) {
 @Composable
 private fun Starting(desk: Desk) {
     Setting("When Folix starts") { Tick("Open the tabs of last time again", desk.store.settings.sessionReturns) { on -> desk.store.change { it.copy(sessionReturns = on) } } }
+    Setting("When a PDF is opened", "One line above the page for a form, a scan or a large file. What you close stays away for that PDF.") {
+        Tick("Suggest a tool that fits", desk.store.settings.suggests) { on -> desk.store.change { it.copy(suggests = on, refused = emptyMap()) } }
+    }
     if (AppFiles.isWindows) Setting("Open PDFs with Folix", "Only you can choose the app that opens PDFs. Windows shows you where.") {
         Press("Open the Windows settings") { runCatching { Runtime.getRuntime().exec(arrayOf("explorer.exe", "ms-settings:defaultapps")) } }
     }
@@ -116,6 +119,7 @@ private fun About(desk: Desk) {
     Words("Everything a PDF needs, on your own computer: read, mark up, edit the text itself, sign, convert and print.", lines = 3)
     Column(Modifier.fillMaxWidth().border(1.dp, colours.line, RoundedCornerShape(10.dp)).padding(5.dp)) {
         About("What is new", "In this version", LightboxIcons.Note) { desk.ask = Ask.Text("New in Folix $VERSION".trim(), NEWS) }
+        About("Keyboard shortcuts", "Press F1 at any time", LightboxIcons.Hand) { desk.ask = Ask.Keys }
         About("Licences", "Of Folix and of what it is built on", LightboxIcons.Document) { desk.showLicences() }
         About("Source code", "On GitHub, in your browser", LightboxIcons.Web) { desk.browse("https://github.com/iarshadm88/Pdf_Tools") }
         About("Copy version details", "If something does not work and you want to describe it", LightboxIcons.Copy) { Sharing.copyText(desk, details()) }
@@ -140,15 +144,20 @@ internal fun details() = listOf(
 ).joinToString("\n")
 
 private val NEWS = """
-Tools change the open PDF
-Edit text, redact, watermark, crop and all other tools for one PDF now have an “Apply” button. You go on with the next tool in the same tab, and save once at the end. No more copies of copies.
+Find a tool by what you want
+Press Ctrl K, or type above the tools: “make smaller”, “remove password”, “black and white”.
 
-Undo reaches across tools
-“Changes” next to the search shows what was done and is not saved yet, and takes back any of it.
+Your tools first
+Point at a tool and press its star to keep it at the top. The ones you used lately are there too.
 
-A new file is still possible
-“Save as a new file” in each tool does what it did before.
+Look back
+Hold “Original” to see the pages as they are in the file, before your changes.
 
-Settings in five parts
-And this page about Folix.
+Chosen words
+A small bar lets you copy, highlight, underline or redact them right there.
+
+Suggestions that fit
+One line for a form, a scan or a large file. Close it and it stays away. Settings can turn it off.
+
+All shortcuts on F1
 """.trim()

@@ -44,6 +44,8 @@ sealed interface Ask {
     /** To draw a signature, or to type it. */
     class Pad(val tool: ToolTab, val draws: Boolean) : Ask
     class Text(val title: String, val text: String) : Ask
+    /** What the keyboard can do. */
+    object Keys : Ask
 }
 
 /** Everything the window shows, and what can be done with it. Lives on the thread of the window. */
@@ -139,6 +141,35 @@ class Desk(val store: Store) {
     /** Next to the pages in the organiser. */
     var beside by mutableStateOf<Tab?>(null)
     var toolsOpen by mutableStateOf(false)
+    /** What is typed to find a tool. */
+    var toolWords by mutableStateOf("")
+    /** Goes up when the field for it should be ready to type in. */
+    var findTool by androidx.compose.runtime.mutableIntStateOf(0)
+    /** While it is held, every page shows how it is in the file. */
+    var looksBack by mutableStateOf(false)
+
+    fun used(tool: String) = store.change { old -> old.copy(usedTools = (listOf(tool) + old.usedTools.filter { it != tool }).take(4)) }
+
+    /** Covers the chosen words with boxes in the tool for that. Nothing is gone before somebody applies it. */
+    fun redactChosen(tab: Tab) {
+        val chosen = tab.chosen ?: return
+        val pages = tab.content.pages
+        val boxes = HashMap<Int, List<folix.edit.PageBox>>()
+        tab.parts(chosen).forEach { (page, range) ->
+            val size = page.size
+            Tab.lines(page, range).map(page::toShown).map { folix.edit.PageBox((it.left - 1) / size.width, (it.top - 1) / size.height, (it.right + 1) / size.width, (it.bottom + 1) / size.height) }
+                .takeIf { it.isNotEmpty() }?.let { boxes[pages.indexOfFirst { one -> one.id == page.id }] = it }
+        }
+        if (boxes.isEmpty()) return
+        tab.chosen = null
+        val waiting = tools.open.firstOrNull { it.tool == Tool.REDACT && it.on === tab && !it.isBusy && !it.apart }?.takeIf { it.items.isNotEmpty() && (it.seen === tab.content || it.isDirty) }
+        if (waiting == null) tools.start(Tool.REDACT, tab).wish = boxes
+        else {
+            waiting.boxes = (waiting.boxes.keys + boxes.keys).associateWith { (waiting.boxes[it].orEmpty() + boxes[it].orEmpty()).distinct() }
+            waiting.page = boxes.keys.min()
+            showTool(waiting)
+        }
+    }
     var marksOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var settingsPart by mutableStateOf(folix.ui.SettingsPart.LOOK)

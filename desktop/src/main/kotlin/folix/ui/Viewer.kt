@@ -28,6 +28,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -69,11 +74,22 @@ fun Reader(desk: Desk, tab: Tab, speaker: Speaker, onMenu: (PageMenu) -> Unit) =
     Column(Modifier.fillMaxSize()) {
         ReaderBar(desk, tab, width.value)
         if (tab.mode == Mode.ANNOTATE) PenBar(desk, tab, width.value)
-        if (tab.base?.document?.hasForm == true && !tab.formSeen && tab.mode == Mode.READ) Row(Modifier.fillMaxWidth().background(LocalColours.current.hover).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Sign(LightboxIcons.Form, 16.dp)
-            Words("There are fields to fill in here.", Modifier.weight(1f))
-            Press("Fill them in", height = 28.dp) { desk.tools.start(Tool.FORM, tab) }
-            IconPress(LightboxIcons.Close, "Not now", width = 28.dp, height = 28.dp, sign = 12.dp) { tab.formSeen = true }
+        LaunchedEffect(tab, tab.base) {
+            val source = tab.base ?: return@LaunchedEffect
+            if (tab.ideaFor === source) return@LaunchedEffect
+            tab.ideaFor = source
+            tab.idea = null
+            kotlinx.coroutines.delay(500)
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Idea.of(source) }.getOrNull() }
+            // What was just done need not be suggested.
+            if (found != null && tab.base === source && found.tool.done !in tab.content.done && Idea.isWanted(desk.store, tab.file, found)) tab.idea = found
+        }
+        val idea = tab.idea
+        if (idea != null && tab.mode == Mode.READ) Row(Modifier.fillMaxWidth().background(LocalColours.current.hover).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Sign(when (idea) { Idea.FORM -> LightboxIcons.Form; Idea.SCAN -> LightboxIcons.Ocr; Idea.LARGE -> LightboxIcons.Compress }, 16.dp)
+            Words(if (idea == Idea.LARGE) "This is a large file, ${size(tab.file?.length() ?: 0)}." else idea.text, Modifier.weight(1f))
+            Press(idea.action, height = 28.dp) { Idea.settle(desk.store, tab, refused = false); desk.used(idea.tool.name); desk.tools.start(idea.tool, tab) }
+            IconPress(LightboxIcons.Close, "Not for this PDF", width = 28.dp, height = 28.dp, sign = 12.dp) { Idea.settle(desk.store, tab, refused = true) }
         }
         Row(Modifier.weight(1f).fillMaxWidth()) {
             if (settings.sidebar) Sidebar(desk, tab)
@@ -103,11 +119,43 @@ private fun ReaderBar(desk: Desk, tab: Tab, width: Float) {
             IconPress(LightboxIcons.Redo, "Redo", "Ctrl Y", enabled = tab.canRedo && desk.busy == null) { tab.redo() }
         }
         Spacer(Modifier.weight(1f))
+        if (tab.isChanged && tab.source != null) LookBack(desk, tab, width)
         if (tab.done.isNotEmpty()) DoneButton(desk, tab, width)
         SearchField(desk, tab, if (width < 1000) 180f else if (width < 1150 && tab.done.isNotEmpty()) 200f else 250f)
         IconPress(LightboxIcons.Print, "Print", "Ctrl P") { desk.ask = Ask.Print(tab) }
         ShareButton(desk, tab)
         Press("Save", Kind.MAIN, enabled = tab.isChanged && desk.busy == null) { desk.save(tab) }
+    }
+}
+
+/** Shows the pages as they are in the file, for as long as it is held. */
+@Composable
+private fun LookBack(desk: Desk, tab: Tab, width: Float) {
+    val on = desk.looksBack
+    DisposableEffect(tab) { onDispose { desk.looksBack = false } }
+    Hint("Hold to see the pages as they are in the file") {
+        val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val focused by touch.collectIsFocusedAsState()
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) LocalColours.current.ink else Color.Transparent).border(if (focused) 2.dp else 0.dp, if (focused) LocalColours.current.accentLine else Color.Transparent, RoundedCornerShape(8.dp))
+                .semantics(mergeDescendants = true) { contentDescription = "Original, hold to see it"; role = androidx.compose.ui.semantics.Role.Button; onClick { desk.looksBack = !desk.looksBack; true } }
+                .onPreviewKeyEvent { event -> if (event.key != Key.Spacebar) false else { desk.looksBack = event.type == KeyEventType.KeyDown; true } }.focusable(interactionSource = touch)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (!event.buttons.isPrimaryPressed || event.changes.any { it.isConsumed }) continue
+                            desk.looksBack = true
+                            try { while (event.changes.first().id.let { id -> awaitPointerEvent().changes.also { all -> all.forEach { it.consume() } }.any { it.id == id && it.pressed } }) Unit } finally { desk.looksBack = false }
+                        }
+                    }
+                }.height(36.dp).padding(horizontal = 11.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically
+        ) {
+            val ink = if (on) LocalColours.current.surface else LocalColours.current.ink
+            Sign(ShowIcon, 18.dp, ink)
+            if (width >= 1100) Words("Original", color = ink, weight = FontWeight.SemiBold)
+        }
     }
 }
 

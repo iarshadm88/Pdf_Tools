@@ -3,6 +3,8 @@ package folix.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
@@ -17,11 +19,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -298,49 +302,118 @@ private fun day(time: Long): String {
     }
 }
 
-/** Every tool, where it will be. Those of the next phase wait. Files can be dropped on them. */
+/** One line in the list of tools. [what] is a [Tool], or something to do. */
+private class ToolLine(val id: String, val icon: ImageVector, val name: String, val what: Any, val about: String = "")
+
+val ToolFocus = androidx.compose.ui.focus.FocusRequester()
+
+/** Every tool, to find, to keep at the top and to start. Files can be dropped on them. */
+@Composable
+fun ToolList(desk: Desk, tab: Tab?, small: Boolean = false, scroll: ScrollState = rememberScrollState()) = Column(Modifier.fillMaxSize(), Arrangement.spacedBy(10.dp)) {
+    val colours = LocalColours.current
+    val settings = desk.store.settings
+    val i = LightboxIcons
+    fun withPdf(then: (Tab) -> Unit): () -> Unit = { if (tab != null) then(tab) else desk.openThen(then) }
+    fun line(icon: ImageVector, name: String, tool: Tool, about: String = tool.title) = ToolLine(tool.name, icon, name, tool, about)
+    val groups: List<Pair<String, List<ToolLine>>> = listOf(
+        "Pages" to listOf(
+            ToolLine("ORGANISE", i.Pages, "Organise pages", withPdf { it.mode = Mode.PAGES; desk.toolsOpen = false }), ToolLine("PRINT", i.Print, "Print", withPdf { desk.ask = Ask.Print(it) }),
+            ToolLine("EXTRACT", i.Extract, "Extract pages", withPdf { it.mode = Mode.PAGES; desk.toolsOpen = false; desk.message = "Pick the pages, then press Extract" }),
+            line(i.Merge, "Merge", Tool.MERGE), line(i.Split, "Split", Tool.SPLIT), line(i.Crop, "Crop", Tool.CROP), line(HalveIcon, "Halve pages", Tool.HALVE), line(i.Print, "Print studio, posters", Tool.STUDIO)
+        ),
+        "Convert" to listOf(
+            ToolLine("WORD", i.Word, "Word to PDF", { desk.pickWord() }), line(i.Ocr, "Read scans", Tool.OCR), line(StraightIcon, "Straighten scans", Tool.STRAIGHT), line(i.Image, "PDF to images", Tool.IMAGES),
+            ToolLine("TO_PDF", i.Image, "Images to PDF", Tool.MERGE), line(i.Web, "Web to PDF", Tool.WEB), line(i.Text, "Extract text", Tool.TEXT)
+        ),
+        "Document" to listOf(
+            line(i.EditText, "Edit text", Tool.EDIT), line(i.Redact, "Redact", Tool.REDACT), line(i.Compress, "Compress", Tool.COMPRESS), line(i.Sign, "Sign", Tool.SIGN), line(i.Form, "Fill forms", Tool.FORM), line(i.PageNumbers, "Header, footer", Tool.EDGES),
+            line(i.Lock, "Lock", Tool.LOCK), line(i.Unlock, "Unlock", Tool.UNLOCK), line(i.Watermark, "Watermark", Tool.WATERMARK), line(i.Eraser, "Unwatermark", Tool.UNMARK), line(i.Flatten, "Flatten", Tool.FLATTEN), line(i.Invert, "Invert colours", Tool.INVERT),
+            line(GreyIcon, "Black and white", Tool.GREY), line(CompareIcon, "Compare two", Tool.COMPARE), line(i.Repair, "Repair", Tool.REPAIR), line(i.Info, "File details", Tool.DETAILS), line(i.Hide, "Remove details", Tool.CLEAN)
+        ),
+        "Images" to listOf(line(i.Compress, "Compress", Tool.PICTURE_COMPRESS), line(i.Resize, "Resize", Tool.PICTURE_RESIZE), line(i.Swap, "Convert", Tool.PICTURE_CONVERT), line(i.Hide, "Remove details", Tool.PICTURE_DETAILS))
+    )
+    val all = groups.flatMap { it.second }
+    // Two of them are called the same, so where it is not clear they say what they are for.
+    fun full(line: ToolLine) = if (line.id.startsWith("PICTURE_")) (line.what as Tool).title else line.name
+    fun run(line: ToolLine) {
+        desk.used(line.id)
+        desk.toolWords = ""
+        @Suppress("UNCHECKED_CAST") if (line.what is Tool) desk.tools.start(line.what, tab.takeIf { !line.what.isPictures && line.what != Tool.WEB }) else (line.what as () -> Unit)()
+    }
+    @Composable fun rows(tools: List<ToolLine>, named: Boolean = false) = tools.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth()) {
+            pair.forEach { one -> Box(Modifier.weight(1f)) { ToolPress(desk, one, if (named) full(one) else one.name) { run(one) } } }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    @Composable fun group(title: String, tools: List<ToolLine>, named: Boolean = false) = Column {
+        Words(title, Modifier.padding(start = 8.dp, bottom = 3.dp), colours.muted, FontWeight.SemiBold)
+        rows(tools, named)
+    }
+    val words = desk.toolWords
+    val found = remember(words, tab) {
+        ToolSearch.find(words, all + ToolLine("ANNOTATE", i.Annotate, "Annotate", withPdf { it.mode = Mode.ANNOTATE; desk.toolsOpen = false }, "Highlight, notes, stamps, pen"), { it.id }, ::full, { it.about })
+    }
+    LaunchedEffect(desk.findTool) { if (desk.findTool > 0) { kotlinx.coroutines.delay(60); runCatching { ToolFocus.requestFocus() } } }
+    DisposableEffect(Unit) { onDispose { desk.toolWords = "" } }
+    Words("Tools", Modifier.padding(start = 8.dp), size = 22, weight = FontWeight.Bold)
+    Field(
+        words, { desk.toolWords = it }, "Find a tool",
+        Modifier.fillMaxWidth().onPreviewKeyEvent {
+            if (it.type != KeyEventType.KeyDown) false else when (it.key) {
+                Key.Enter, Key.NumPadEnter -> { found.firstOrNull()?.let(::run); true }
+                Key.Escape -> { if (words.isEmpty()) desk.toolsOpen = false; desk.toolWords = ""; desk.refocus++; true }
+                else -> false
+            }
+        }, LightboxIcons.Search, focus = ToolFocus
+    ) { if (words.isEmpty()) Words("Ctrl K", color = colours.muted) else IconPress(LightboxIcons.Close, "Clear", width = 24.dp, height = 24.dp, sign = 11.dp) { desk.toolWords = "" } }
+    Column(Modifier.weight(1f).verticalScroll(scroll), Arrangement.spacedBy(if (small) 8.dp else 12.dp)) {
+        if (words.isNotBlank()) {
+            if (found.isEmpty()) Words("No tool for that. Try another word.", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), colours.muted, lines = 2)
+            else Column { found.take(12).forEachIndexed { at, one -> ToolPress(desk, one, full(one), first = at == 0) { run(one) } } }
+        } else {
+            val favourites = settings.favourites.mapNotNull { id -> all.firstOrNull { it.id == id } }
+            val used = settings.usedTools.mapNotNull { id -> all.firstOrNull { it.id == id } }.filter { it !in favourites }
+            if (favourites.isNotEmpty()) group("Favourites", favourites, named = true)
+            if (used.isNotEmpty()) group("Used lately", used, named = true)
+            groups.forEach { (title, tools) -> group(title, tools) }
+            Words(if (favourites.isEmpty()) "Point at a tool and press its star to keep it at the top. Drop files on a tool to use it on all of them." else "Drop files on a tool to use it on all of them.", Modifier.padding(horizontal = 8.dp), colours.muted, lines = 3)
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun ToolList(desk: Desk, tab: Tab?, small: Boolean = false, scroll: ScrollState = rememberScrollState()) = Column(Modifier.fillMaxSize().verticalScroll(scroll), Arrangement.spacedBy(if (small) 8.dp else 12.dp)) {
+private fun ToolPress(desk: Desk, line: ToolLine, name: String, /** The one that Enter starts. */ first: Boolean = false, onRun: () -> Unit) {
     val colours = LocalColours.current
-    Words("Tools", Modifier.padding(start = 8.dp), size = 22, weight = FontWeight.Bold)
-    fun withPdf(then: (Tab) -> Unit): () -> Unit = { if (tab != null) then(tab) else desk.openThen(then) }
-    fun use(tool: Tool): () -> Unit = { desk.tools.start(tool, tab.takeIf { !tool.isPictures && tool != Tool.WEB }) }
-    @Composable fun group(title: String, tools: List<Triple<ImageVector, String, Any?>>) = Column {
-        Words(title, Modifier.padding(start = 8.dp, bottom = 3.dp), colours.muted, FontWeight.SemiBold)
-        tools.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth()) {
-                pair.forEach { (icon, name, what) ->
-                    @Suppress("UNCHECKED_CAST") val run = if (what is Tool) use(what) else what as (() -> Unit)?
-                    var over by remember { mutableStateOf(false) }
-                    val drop = remember(what) { object : androidx.compose.ui.draganddrop.DragAndDropTarget {
-                        override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = true }
-                        override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
-                        override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
-                        override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
-                            over = false
-                            val files = event.files() ?: return false
-                            desk.tools.start(what as Tool, files = files)
-                            return true
-                        }
-                    } }
-                    Row(Modifier.weight(1f).then(if (what is Tool && what != Tool.WEB) Modifier.dragAndDropTarget({ it.isFiles }, drop) else Modifier).background(if (over) colours.hover else Color.Transparent, RoundedCornerShape(7.dp)).pressable(enabled = run != null, radius = 7.dp) { run?.invoke() }.height(31.dp).padding(horizontal = 8.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Sign(icon, 17.dp); Words(name) }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+    val tool = line.what as? Tool
+    var over by remember { mutableStateOf(false) }
+    val drop = remember(line.id) { object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+        override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = true }
+        override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
+        override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
+        override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+            over = false
+            val files = event.files() ?: return false
+            desk.used(line.id)
+            desk.tools.start(tool!!, files = files)
+            return true
+        }
+    } }
+    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pointed by touch.collectIsHoveredAsState()
+    val inside = remember { mutableStateOf(false) }
+    val kept = line.id in desk.store.settings.favourites
+    Box(Modifier.fillMaxWidth().hoverable(touch).onFocusChanged { inside.value = it.hasFocus }.then(if (tool != null && tool != Tool.WEB) Modifier.dragAndDropTarget({ it.isFiles }, drop) else Modifier)) {
+        Row(
+            Modifier.fillMaxWidth().background(if (over || first) colours.hover else Color.Transparent, RoundedCornerShape(7.dp)).pressable(radius = 7.dp, onClick = onRun).height(31.dp).padding(horizontal = 8.dp),
+            Arrangement.spacedBy(9.dp), Alignment.CenterVertically
+        ) { Sign(line.icon, 17.dp); Words(name, Modifier.weight(1f)); if (first && !pointed) Words("Enter", color = colours.muted) }
+        // Only where the mouse or the keyboard is: thirty stars would be all one sees.
+        if ((pointed || inside.value) && line.id != "ANNOTATE") Box(Modifier.align(Alignment.CenterEnd).padding(end = 2.dp).background(colours.hover, RoundedCornerShape(7.dp))) {
+            IconPress(if (kept) StarredIcon else LightboxIcons.Star, if (kept) "Take $name off the favourites" else "Keep $name at the top", width = 27.dp, height = 27.dp, sign = 14.dp) {
+                desk.store.change { it.copy(favourites = if (kept) it.favourites - line.id else it.favourites + line.id) }
             }
         }
     }
-    val i = LightboxIcons
-    group("Pages", listOf(
-        Triple(i.Pages, "Organise pages", withPdf { it.mode = Mode.PAGES; desk.toolsOpen = false }), Triple(i.Print, "Print", withPdf { desk.ask = Ask.Print(it) }),
-        Triple(i.Extract, "Extract pages", withPdf { it.mode = Mode.PAGES; desk.toolsOpen = false; desk.message = "Pick the pages, then press Extract" }),
-        Triple(i.Merge, "Merge", Tool.MERGE), Triple(i.Split, "Split", Tool.SPLIT), Triple(i.Crop, "Crop", Tool.CROP), Triple(HalveIcon, "Halve pages", Tool.HALVE), Triple(i.Print, "Print studio, posters", Tool.STUDIO)
-    ))
-    group("Convert", listOf(Triple(i.Word, "Word to PDF", { desk.pickWord() }), Triple(i.Ocr, "Read scans", Tool.OCR), Triple(StraightIcon, "Straighten scans", Tool.STRAIGHT), Triple(i.Image, "PDF to images", Tool.IMAGES), Triple(i.Image, "Images to PDF", Tool.MERGE), Triple(i.Web, "Web to PDF", Tool.WEB), Triple(i.Text, "Extract text", Tool.TEXT)))
-    group("Document", listOf(
-        Triple(i.EditText, "Edit text", Tool.EDIT), Triple(i.Redact, "Redact", Tool.REDACT), Triple(i.Compress, "Compress", Tool.COMPRESS), Triple(i.Sign, "Sign", Tool.SIGN), Triple(i.Form, "Fill forms", Tool.FORM), Triple(i.PageNumbers, "Header, footer", Tool.EDGES), Triple(i.Lock, "Lock", Tool.LOCK),
-        Triple(i.Unlock, "Unlock", Tool.UNLOCK), Triple(i.Watermark, "Watermark", Tool.WATERMARK), Triple(i.Eraser, "Unwatermark", Tool.UNMARK), Triple(i.Flatten, "Flatten", Tool.FLATTEN), Triple(i.Invert, "Invert colours", Tool.INVERT), Triple(GreyIcon, "Black and white", Tool.GREY), Triple(CompareIcon, "Compare two", Tool.COMPARE), Triple(i.Repair, "Repair", Tool.REPAIR), Triple(i.Info, "File details", Tool.DETAILS), Triple(i.Hide, "Remove details", Tool.CLEAN)
-    ))
-    group("Images", listOf(Triple(i.Compress, "Compress", Tool.PICTURE_COMPRESS), Triple(i.Resize, "Resize", Tool.PICTURE_RESIZE), Triple(i.Swap, "Convert", Tool.PICTURE_CONVERT), Triple(i.Hide, "Remove details", Tool.PICTURE_DETAILS)))
-    if (!small) Words("Drop files on a tool to use it on all of them.", Modifier.padding(horizontal = 8.dp), colours.muted, lines = 2)
 }

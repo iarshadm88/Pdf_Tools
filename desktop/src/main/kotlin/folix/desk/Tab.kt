@@ -20,6 +20,36 @@ import java.io.File
 
 enum class Mode(val title: String) { READ("Read"), ANNOTATE("Annotate"), PAGES("Pages") }
 
+/** One line that fits an open PDF, and can be sent away. */
+enum class Idea(val tool: Tool, val text: String, val action: String) {
+    FORM(Tool.FORM, "There are fields to fill in here.", "Fill them in"), SCAN(Tool.OCR, "This looks like a scan, so there is nothing to search or copy.", "Make it searchable"),
+    LARGE(Tool.COMPRESS, "This is a large file.", "Make it smaller");
+
+    companion object {
+        /** Sent away this often in a row, a kind is not wanted at all. */
+        private const val ENOUGH = 3
+
+        fun of(source: Source): Idea? {
+            val document = source.document
+            val pages = source.sizes.size
+            if (document.hasForm) return FORM
+            if (document.isSigned || pages == 0) return null
+            if (listOf(0, pages / 2, pages - 1).distinct().all { folix.tools.Reading.isScan(document, it) && document.hasPicture(it) }) return SCAN
+            val size = source.file.length()
+            return if (size > 15_000_000 && size / pages > 250_000) LARGE else null
+        }
+
+        fun isWanted(store: Store, file: File?, idea: Idea) = store.settings.suggests && (store.settings.refused[idea.name] ?: 0) < ENOUGH && file?.let(store::recent)?.settled != true
+
+        fun settle(store: Store, tab: Tab, refused: Boolean) {
+            val idea = tab.idea ?: return
+            tab.idea = null
+            store.change { it.copy(refused = it.refused + (idea.name to if (refused) (it.refused[idea.name] ?: 0) + 1 else 0)) }
+            tab.file?.let { file -> store.remember(file) { it.copy(settled = true) } }
+        }
+    }
+}
+
 /** What the mouse does on a page while annotating. Null picks marks. */
 data class Pen(val kind: MarkKind?, val color: Int, val width: Float)
 
@@ -181,8 +211,21 @@ class Tab(source: Source?, content: Content, name: String) {
     // region What is shown
 
     var mode by mutableStateOf(Mode.READ)
-    /** The word about its form was closed. */
-    var formSeen by mutableStateOf(false)
+    /** A tool that fits it, and the version that was looked at for it. */
+    var idea by mutableStateOf<Idea?>(null)
+    internal var ideaFor: Source? = null
+    /** Where the mouse let go of chosen words: the page, and the place in its dots. */
+    var chosenAt by mutableStateOf<Pair<Long, androidx.compose.ui.geometry.Offset>?>(null)
+
+    /** The page of the file that is now at [index], with what was drawn on it there. Null without a file. */
+    fun original(index: Int): Pair<PageRef, List<Mark>>? {
+        val file = source ?: return null
+        val now = content.pages.getOrNull(index) ?: return null
+        val then = saved?.takeIf { old -> old.pages.all { it.source === file } }
+        val pages = then?.pages ?: List(file.sizes.size) { PageRef(file, it) }
+        val page = pages.firstOrNull { it.id == now.id } ?: pages.getOrNull(now.index.takeIf { now.source === file } ?: (index.toLong() * pages.size / content.pages.size).toInt()) ?: return null
+        return page to then?.marks(page).orEmpty()
+    }
     var page by mutableIntStateOf(0)
     val list = LazyListState()
     /** Where pages are in the window: left, top, and dots to a point. Pages of the organiser have their middle here. */
