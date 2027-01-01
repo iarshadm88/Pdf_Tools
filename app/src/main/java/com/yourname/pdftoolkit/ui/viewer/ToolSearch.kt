@@ -90,6 +90,8 @@ internal object ToolSearch {
                 if (best > 0) hits++
                 points += best
             }
+            // Nothing else in its name: that is the one.
+            if (name.all { word -> word in EMPTY || match(word, asked) == 3 }) points += 3
             // The same words one after the other, such as black out, or jpg to pdf, where the order says which way.
             if (all.size > 1 && " ${all.joinToString(" ")} " in " ${uses.joinToString(" ")} ") points += 15
             Triple(tool, hits, points)
