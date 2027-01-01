@@ -13,6 +13,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.data.OperationType
 import com.yourname.pdftoolkit.ui.design.*
+import com.yourname.pdftoolkit.ui.navigation.Screen
 import com.yourname.pdftoolkit.ui.screens.ToolItem
+import com.yourname.pdftoolkit.ui.screens.ToolSection
 import com.yourname.pdftoolkit.ui.screens.getAllTools
 import com.yourname.pdftoolkit.ui.screens.loadFavoriteToolIds
 import com.yourname.pdftoolkit.ui.screens.saveFavoriteToolIds
@@ -66,6 +70,18 @@ internal object ViewerTools {
     /** These read the PDF or make something else from it, so there is nothing to warn about. */
     val readOnly = setOf("pdf_to_image", "extract_text", "print_studio")
 
+    /** These change one PDF. Started without one, it opens in the viewer first, so that the next tool finds it there too. */
+    val startInViewer = setOf(
+        "edit_text", "watermark", "unwatermark", "page_numbers", "rotate", "reorder", "delete_pages", "crop_pdf", "halve", "straighten",
+        "compress", "grey", "invert_pdf", "sign", "fill_forms", "flatten", "metadata", "redact", "annotate"
+    )
+
+    /** Parts of the viewer that somebody may look for among the tools. */
+    val searchOnly = listOf(
+        ToolItem("redact", R.string.viewer_tool_redact, R.string.desc_redact, Icons.Default.Edit, ToolSection.SECURITY, Screen.PdfViewer),
+        ToolItem("annotate", R.string.tool_annotate_pdf, R.string.desc_annotate_pdf, Icons.Default.Edit, ToolSection.ORGANIZE, Screen.PdfViewer)
+    )
+
     fun byId(): Map<String, ToolItem> = getAllTools().associateBy { it.id }
 
     fun icon(id: String): ImageVector = when (id) {
@@ -86,6 +102,8 @@ internal object ViewerTools {
         "straighten" -> LightboxIcons.Straight
         "halve" -> LightboxIcons.Halve
         "edit_text" -> LightboxIcons.EditText
+        "redact" -> LightboxIcons.Redact
+        "annotate" -> LightboxIcons.Annotate
         "sign" -> LightboxIcons.Sign
         "fill_forms" -> LightboxIcons.Form
         "watermark" -> LightboxIcons.Watermark
@@ -153,6 +171,7 @@ internal object ViewerTools {
             .split(',').filter { it.isNotEmpty() }
 
     fun remember(context: Context, id: String) {
+        if (searchOnly.any { it.id == id }) return
         val ids = (listOf(id) + recent(context).filter { it != id }).take(4)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, ids.joinToString(",")).apply()
     }
@@ -204,10 +223,9 @@ internal fun ToolCatalogue(
         ) {
             val search = query.trim()
             if (search.isNotEmpty()) {
-                val found = offered.mapNotNull { tools[it] }.filter {
-                    context.getString(it.titleResId).contains(search, true) ||
-                        context.getString(it.descResId).contains(search, true)
-                }
+                val found = ToolSearch.find(
+                    search, offered.mapNotNull { tools[it] } + ViewerTools.searchOnly, { it.id }, { context.getString(it.titleResId) }, { context.getString(it.descResId) }
+                )
                 if (found.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         stringResource(R.string.tools_search_empty), color = Lightbox.colors.muted,

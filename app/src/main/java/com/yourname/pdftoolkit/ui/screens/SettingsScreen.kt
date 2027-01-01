@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -152,6 +153,22 @@ fun SettingsScreen(
                     ),
                     currentTheme, { scope.launch { ThemeManager.setThemeMode(context, it) } }
                 )
+            }
+            item {
+                var on by remember { mutableStateOf(com.yourname.pdftoolkit.ui.viewer.Suggestions.areOn(context)) }
+                SettingsSectionHeader(stringResource(R.string.settings_reading))
+                SettingsCard {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { on = it; com.yourname.pdftoolkit.ui.viewer.Suggestions.turn(context, it) }
+                            .padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(stringResource(R.string.settings_suggest), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.settings_suggest_note), style = MaterialTheme.typography.bodyMedium, color = Lightbox.colors.muted)
+                        }
+                        Switch(on, null)
+                    }
+                }
             }
             item {
                 SettingsSectionHeader(stringResource(R.string.settings_new_files))

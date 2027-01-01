@@ -4,6 +4,8 @@
  */
 package com.yourname.pdftoolkit.ui.screens
 
+import com.yourname.pdftoolkit.ui.viewer.Suggestion
+import com.yourname.pdftoolkit.ui.viewer.Suggestions
 import com.yourname.pdftoolkit.ui.viewer.LineEditor
 import com.yourname.pdftoolkit.ui.viewer.LineOnPage
 import com.yourname.pdftoolkit.ui.viewer.FontStoring
@@ -228,6 +230,7 @@ open class PdfViewerViewModel : ViewModel() {
         private const val SKIM_PAUSE_MS = 140L
         private const val MAX_RENDER_WIDTH_PX = 1440
         private const val MAX_RENDER_DIMENSION_PX = 2048
+        private const val PEEK_PX = 1200f
         private const val THUMBNAIL_PX = 320f
         private const val NOTE = OpenDocumentStore.CHANGES
         private const val MOST_VERSIONS = 10
@@ -296,6 +299,10 @@ open class PdfViewerViewModel : ViewModel() {
 
     /** What a tool has just done, or that changes are back from last time. To be said once. */
     val news = MutableStateFlow<String?>(null)
+
+    private val _suggestion = MutableStateFlow<Suggestion?>(null)
+    /** A tool that fits the PDF as it was opened. */
+    val suggestion: StateFlow<Suggestion?> = _suggestion.asStateFlow()
 
     private val _origins = MutableStateFlow<List<Int>?>(null)
     /** Which page of the opened PDF each page is, from 0. Null while all are where they were. */
@@ -536,6 +543,7 @@ open class PdfViewerViewModel : ViewModel() {
                         false
                     }
                     _pageShapes.value = shapesOf(doc)
+                    peekCount = pageCount
                     val existing = readNotes(doc, pageCount)
                     originalNotes = existing
                     _textNotes.value = existing
@@ -556,6 +564,13 @@ open class PdfViewerViewModel : ViewModel() {
                             _chapters.value = Chapters.read(now)
                             _attachments.value = Attachments.list(now)
                         }
+                    }
+                    // Last of all, and only for what nobody has changed yet.
+                    _suggestion.value = null
+                    if (_rewritten.value == null && !doc.signatureDictionaries.isNotEmpty()) documentMutex.withLock {
+                        if (document === doc) _suggestion.value = Suggestions.of(doc, stored.file.length()) { index ->
+                            getPageTextInternal(doc, index)?.chars.orEmpty().count { it.text.isNotBlank() }
+                        }?.takeIf { Suggestions.isWanted(context, stored.key, it) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -859,6 +874,67 @@ open class PdfViewerViewModel : ViewModel() {
     // region What tools made of it
 
     private var isAlone = false
+
+    fun settleSuggestion(context: Context, refused: Boolean) {
+        val now = _suggestion.value ?: return
+        _suggestion.value = null
+        stored?.let { Suggestions.settle(context, it.key, now, refused) }
+    }
+
+    // How it was when it was opened, for looking back. Apart from the rest, so that neither waits for the other.
+    private val peekMutex = Mutex()
+    private var peekRenderer: AndroidPdfRenderer? = null
+    private var peekFile: ParcelFileDescriptor? = null
+    private var peekCount = 0
+    private val peeked = object : android.util.LruCache<Int, Bitmap>(3) {}
+
+    /** The page [index] came from in the file, as far as that can be said. */
+    fun originalIndex(index: Int): Int {
+        _origins.value?.getOrNull(index)?.let { return it }
+        val now = (_uiState.value as? PdfViewerUiState.Loaded)?.totalPages ?: return index
+        // Halved pages come in pairs. Nothing else changes how many there are without saying which.
+        return if (peekCount == 0 || peekCount == now) index else (index.toLong() * peekCount / now).toInt()
+    }
+
+    suspend fun originalPage(index: Int): Bitmap? = withContext(Dispatchers.IO) {
+        peekMutex.withLock {
+            peeked.get(index)?.let { return@withLock it }
+            val file = unlockedFile ?: stored?.file ?: return@withLock null
+            try {
+                val renderer = try {
+                    peekRenderer ?: ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).let { opened ->
+                        peekFile = opened
+                        AndroidPdfRenderer(opened).also { peekRenderer = it }
+                    }
+                } catch (e: Throwable) {
+                    null
+                }
+                val drawn = if (renderer == null) null else try { renderer.openPage(index).use { page ->
+                    val scale = (PEEK_PX / page.width).coerceAtMost(4f)
+                    Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
+                        it.eraseColor(android.graphics.Color.WHITE)
+                        page.render(it, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
+                } } catch (e: Exception) { null }
+                // Slower, but copes with some files Android refuses.
+                val picture = drawn ?: PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()).use { PDFRenderer(it).renderImage(index, 1.5f) }
+                picture?.also { peeked.put(index, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w("PdfViewerVM", "The original page cannot be shown", e)
+                null
+            }
+        }
+    }
+
+    private suspend fun closePeek() = peekMutex.withLock {
+        peeked.evictAll()
+        runCatching { peekRenderer?.close() }
+        runCatching { peekFile?.close() }
+        peekRenderer = null
+        peekFile = null
+    }
     /** Several viewers may have the same PDF open. */
     private var ownFolder = "lines/${System.nanoTime()}"
 
@@ -1893,6 +1969,7 @@ fun eraseAnnotations(pageIndex: Int, eraserPoints: List<Offset>, eraserNormWidth
     }
 
     private suspend fun closeDocument() {
+        closePeek()
         documentMutex.withLock {
             try {
                 // Clear any in-memory bitmap/page cache

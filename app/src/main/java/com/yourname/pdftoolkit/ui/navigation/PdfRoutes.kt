@@ -102,14 +102,14 @@ fun NavGraphBuilder.pdfToolScreens(navController: NavHostController) {
 fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
     composable(
         Screen.PdfViewer.route,
-        listOf(navArgument("uri", optionalText), navArgument("name", optionalText), navArgument("edit", optionalText))
+        listOf(navArgument("uri", optionalText), navArgument("name", optionalText), navArgument("tool", optionalText))
     ) { entry ->
         DocumentRoute(
             source = entry.arguments?.getString("uri").orEmpty().let(Uri::parse),
             name = entry.arguments?.getString("name")?.takeIf { it.isNotBlank() },
             navController = navController,
             onLeave = { navController.popBackStack() },
-            editText = entry.arguments?.getString("edit") == "true"
+            startTool = entry.arguments?.getString("tool")
         )
     }
 }
@@ -119,7 +119,7 @@ fun NavGraphBuilder.pdfViewer(navController: NavHostController) {
  * every tool and every share shows that name too.
  */
 @Composable
-fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, editText: Boolean = false, reopened: Boolean = false, share: Share? = null) {
+fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, onLeave: () -> Unit, /** Opened by itself as soon as the PDF is there. */ startTool: String? = null, reopened: Boolean = false, share: Share? = null) {
     val context = LocalContext.current
     // Chosen by hand after the one that was handed over did not open.
     var chosen by rememberSaveable(source) { mutableStateOf<String?>(null) }
@@ -165,7 +165,7 @@ fun DocumentRoute(source: Uri, name: String?, navController: NavHostController, 
         else -> PdfViewerScreen(
             document = open,
             onLeave = onLeave,
-            startWithEditText = editText,
+            startTool = startTool,
             onOpenTool = { tool, uri -> safeNavigate(navController, toolRoute(tool.screen, uri)) }
         )
     }

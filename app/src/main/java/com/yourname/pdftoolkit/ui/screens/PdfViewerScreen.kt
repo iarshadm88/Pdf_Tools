@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yourname.pdftoolkit.ui.components.ResultDialog
+import com.yourname.pdftoolkit.ui.components.openInViewer
 import com.yourname.pdftoolkit.R
 import com.yourname.pdftoolkit.ui.picker.PickFile
 import com.yourname.pdftoolkit.data.FileManager
@@ -107,14 +108,14 @@ private data class Turn(val pages: Set<Int>, val degrees: Int)
  *   inside this app. The arrow and the back gesture both end up here.
  * @param onOpenTool opens a tool with the PDF as it looks now.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PdfViewerScreen(
     document: StoredDocument,
     onLeave: () -> Unit,
     onOpenTool: (ToolItem, Uri) -> Unit,
-    /** Opened with the Edit text tool. */
-    startWithEditText: Boolean = false,
+    /** A tool to open as soon as the PDF is there. */
+    startTool: String? = null,
     viewModel: PdfViewerViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -165,6 +166,12 @@ fun PdfViewerScreen(
         panel = Panel.NONE
         viewModel.news.value = null
     }
+    // The copy that was saved last, until something else happens.
+    var saved by remember { mutableStateOf<Pair<String, Uri>?>(null) }
+    LaunchedEffect(unsaved, toolState) { if (unsaved || toolState is PdfTool.Edit) saved = null }
+    val suggestion by viewModel.suggestion.collectAsState()
+    var holding by remember { mutableStateOf(false) }
+    val peek = if (holding) remember { Peek(viewModel::originalIndex, viewModel::originalPage) } else null
     var busy by remember { mutableStateOf<Int?>(null) }
     var busyProgress by remember { mutableStateOf<Float?>(null) }
     var leaveAfterSaving by remember { mutableStateOf(false) }
@@ -377,10 +384,16 @@ fun PdfViewerScreen(
         when (val state = saveState) {
             is SaveState.Success -> {
                 SafUriManager.addRecentFile(context, state.uri)
-                Toast.makeText(context, R.string.viewer_copy_saved, Toast.LENGTH_SHORT).show()
+                val name = withContext(Dispatchers.IO) { OpenDocumentStore.queryName(context, state.uri) } ?: "$title.pdf"
                 lastTurn = null
-                viewModel.clearSaveState()
-                if (leaveAfterSaving) onLeave()
+                if (leaveAfterSaving) {
+                    Toast.makeText(context, context.getString(R.string.saved_as, name), Toast.LENGTH_SHORT).show()
+                    viewModel.clearSaveState()
+                    onLeave()
+                } else {
+                    saved = name to state.uri
+                    viewModel.clearSaveState()
+                }
             }
             is SaveState.Error -> {
                 leaveAfterSaving = false
@@ -487,18 +500,15 @@ fun PdfViewerScreen(
         afterWarnings(changes = true, drops = false) { viewModel.setAnnotationTool(AnnotationTool.EDIT_TEXT) }
     }
 
-    var startedWithTool by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(uiState is PdfViewerUiState.Loaded) {
-        if (startWithEditText && !startedWithTool && uiState is PdfViewerUiState.Loaded) {
-            startedWithTool = true
-            editText()
-        }
-    }
-
     fun openTool(tool: ToolItem) {
         ViewerTools.remember(context, tool.id)
         if (tool.id == "edit_text") {
             editText()
+            return
+        }
+        if (tool.id == "redact" || tool.id == "annotate") {
+            panel = Panel.NONE
+            afterWarnings(changes = true, drops = false) { if (tool.id == "redact") viewModel.setAnnotationTool(AnnotationTool.REDACT) else viewModel.setTool(PdfTool.Edit) }
             return
         }
         if (tool.id == "crop_pdf" && viewModel.canCropHere()) {
@@ -526,6 +536,13 @@ fun PdfViewerScreen(
         }
     }
 
+    var startedWithTool by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(uiState is PdfViewerUiState.Loaded) {
+        if (startTool != null && !startedWithTool && uiState is PdfViewerUiState.Loaded) {
+            startedWithTool = true
+            (ViewerTools.byId()[startTool] ?: ViewerTools.searchOnly.find { it.id == startTool })?.let { openTool(it) }
+        }
+    }
     // endregion
 
     // region Rotating
@@ -730,7 +747,7 @@ fun PdfViewerScreen(
         }
     }
 
-    CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink, LocalPageTint provides tint) { Box(
+    CompositionLocalProvider(LocalContentColor provides Lightbox.colors.ink, LocalPageTint provides tint, LocalPeek provides peek) { Box(
         Modifier.fillMaxSize().background(Lightbox.colors.ground).nestedScroll(scrollHidesControls).testTag("PdfViewer")
     ) {
         when (val state = uiState) {
@@ -962,6 +979,24 @@ fun PdfViewerScreen(
                 } else if (readingAloud) ReadAloudBar(reader, page, pageCount) { reader.stop() }
                 else {
                 val turned = lastTurn
+                val isQuiet = panel == Panel.NONE && lastChange == null && lastTurn == null
+                val pill = isQuiet && unsaved
+                val done = saved
+                val idea = suggestion
+                if (unsaved && !pill && panel == Panel.NONE) PeekButton(holding, { holding = it }, Modifier.align(Alignment.End).padding(horizontal = 12.dp, vertical = 8.dp))
+                if (done != null && isQuiet && !unsaved) SavedBar(
+                    done.first, onOpen = { openInViewer(context, done.second) },
+                    onShare = { scope.launch { try { output.share(output.shareable(done.second, done.first), done.first) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } } },
+                    onFolder = remember(done) { Folders.intent(context, done.second) }?.let { there -> {
+                        if (!Folders.show(context, there)) Toast.makeText(context, R.string.saved_folder_failed, Toast.LENGTH_LONG).show()
+                    } },
+                    onDismiss = { saved = null }, Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
+                )
+                else if (idea != null && isQuiet && !unsaved && applied.isEmpty()) SuggestionBar(
+                    idea, FileManager.formatFileSize(document.file.length()),
+                    onUse = { viewModel.settleSuggestion(context, refused = false); ViewerTools.byId()[idea.tool]?.let(::openTool) },
+                    onDismiss = { viewModel.settleSuggestion(context, refused = true) }, Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
+                )
                 if (turned != null && lastChange == null && panel == Panel.NONE) ChangeBar(
                     stringResource(if (turned.pages.size == 1) R.string.viewer_page_rotated else R.string.viewer_pages_rotated, PageRanges.format(turned.pages.map { it + 1 })),
                     onUndo = { rotate(turned.pages, -turned.degrees, remember = false) }, onSave = { saveCopy() }, Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
@@ -972,12 +1007,13 @@ fun PdfViewerScreen(
                     Modifier.widthIn(max = 640.dp).padding(horizontal = 12.dp)
                 )
                 // Always in sight, so that nobody forgets to save.
-                if (applied.isNotEmpty() && unsaved && lastChange == null && lastTurn == null && panel == Panel.NONE) FloatingSurface(Modifier.padding(horizontal = 12.dp), CircleShape) {
+                if (pill) FlowRow(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { FloatingSurface(shape = CircleShape) {
                     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        QuietButton(context.resources.getQuantityString(R.plurals.applied_count, applied.size, applied.size), { dialog = Dialog.Changes })
+                        if (applied.isNotEmpty()) QuietButton(context.resources.getQuantityString(R.plurals.applied_count, applied.size, applied.size), { dialog = Dialog.Changes })
                         QuietButton(stringResource(R.string.viewer_save_copy), { saveCopy() })
                     }
                 }
+                PeekButton(holding, { holding = it }) }
                 ViewerBottomBar(
                     page, pageCount, pageVersions, viewModel::loadThumbnail,
                     onPage = { jumpTo(it + 1) },

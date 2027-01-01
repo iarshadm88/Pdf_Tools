@@ -1629,9 +1629,29 @@
 
     <string name="about_news">What is new</string>
     <string name="about_news_title">New in Folix %1$s</string>
-    <string name="about_news_text">Tools change the open PDF. Open a PDF, use one tool after the other with \u201cApply\u201d, and save once at the end. No more copies of copies.\n\n\u201cChanges\u201d shows what was done and takes back any of it.\n\nIf Android closes Folix in between, your changes are back when you open the PDF again.\n\n\u201cSave as a new file\u201d in each tool does what it did before.\n\nIcons on the home screen show the first page much larger.</string>
+    <string name="about_news_text">Find a tool by what you want. Type \u201cmake smaller\u201d or \u201cremove password\u201d.\n\nTools from the Tools tab open your PDF first. Apply works there too, one tool after the other.\n\nHold \u201cOriginal\u201d to see the page as it was before your changes.\n\nAfter saving, open the copy, share it or go to its folder.\n\nFolix suggests a tool when a PDF is a form, a scan or very large. Close the line and it stays away. Settings can turn it off.</string>
     <string name="about_source">Source code on GitHub</string>
     <string name="about_copy">Copy version details</string>
     <string name="about_copied">Copied</string>
     <string name="about_copyright">\u00A9 2026 Mohammed Arshadullah</string>
+
+    <!-- Made easier -->
+    <string name="desc_redact">Black out words for good</string>
+    <string name="suggest_form">This is a form.</string>
+    <string name="suggest_form_action">Fill it in</string>
+    <string name="suggest_scan">This looks like a scan.</string>
+    <string name="suggest_scan_action">Make it searchable</string>
+    <string name="suggest_large">This file is large, %1$s.</string>
+    <string name="suggest_large_action">Make it smaller</string>
+    <string name="suggest_dismiss">Not for this PDF</string>
+    <string name="settings_reading">Open PDFs</string>
+    <string name="settings_suggest">Suggest a tool that fits</string>
+    <string name="settings_suggest_note">One line for a form, a scan or a large file</string>
+    <string name="peek_hold">Original</string>
+    <string name="peek_how">Press and hold to see the page as it was</string>
+    <string name="peek_now">As it was</string>
+    <string name="peek_page">Page %1$d as it was</string>
+    <string name="saved_as">Saved as %1$s</string>
+    <string name="saved_folder">Show in folder</string>
+    <string name="saved_folder_failed">This phone has no app that can show the folder.</string>
 </resources>

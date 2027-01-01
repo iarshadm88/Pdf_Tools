@@ -18,9 +18,9 @@ sealed class Screen(val route: String) {
     object About : Screen("about")
     
     // PDF Viewer (native/AndroidX viewer - primary route)
-    object PdfViewer : Screen("pdf_viewer?uri={uri}&name={name}&edit={edit}") {
-        fun createRoute(uri: String, name: String, editText: Boolean = false): String {
-            return "pdf_viewer?uri=$uri&name=$name&edit=$editText"
+    object PdfViewer : Screen("pdf_viewer?uri={uri}&name={name}&tool={tool}") {
+        fun createRoute(uri: String, name: String, tool: String? = null): String {
+            return "pdf_viewer?uri=$uri&name=$name" + if (tool == null) "" else "&tool=$tool"
         }
     }
 

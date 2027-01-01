@@ -82,7 +82,7 @@ internal fun navigateToPdfViewer(
     navController: NavHostController,
     uri: Uri?,
     name: String?,
-    editText: Boolean = false
+    tool: String? = null
 ) {
     val uriString = uri?.toString().orEmpty()
     if (uriString.isBlank()) {
@@ -97,7 +97,7 @@ internal fun navigateToPdfViewer(
         return
     }
 
-    safeNavigate(navController, Screen.PdfViewer.createRoute(encodedUri, encodedName, editText))
+    safeNavigate(navController, Screen.PdfViewer.createRoute(encodedUri, encodedName, tool))
 }
 
 internal fun navigateToDocViewer(
@@ -148,16 +148,20 @@ fun AppNavigation(
     val picker = rememberLauncherForActivityResult(PickFile()) { uri ->
         if (uri != null) open(uri, OpenDocumentStore.queryName(context, uri))
     }
-    val editPicker = rememberLauncherForActivityResult(PickFile()) { uri ->
-        if (uri != null) navigateToPdfViewer(navController, uri, OpenDocumentStore.queryName(context, uri), editText = true)
+    // Kept, because Android may start this screen anew while somebody is choosing.
+    var waiting by rememberSaveable { mutableStateOf<String?>(null) }
+    val toolPicker = rememberLauncherForActivityResult(PickFile()) { uri ->
+        if (uri != null) navigateToPdfViewer(navController, uri, OpenDocumentStore.queryName(context, uri), waiting)
+        waiting = null
     }
     val pick: () -> Unit = { picker.safeLaunch(OPENABLE, context) }
     val settings: () -> Unit = { safeNavigate(navController, Screen.Settings.route) }
     val useTool: (ToolItem) -> Unit = { tool ->
         if (tool.id == "view_pdf") pick()
-        else if (tool.id == "edit_text") {
+        else if (tool.id in ViewerTools.startInViewer) {
             ViewerTools.remember(context, tool.id)
-            editPicker.safeLaunch(arrayOf("application/pdf"), context)
+            waiting = tool.id
+            toolPicker.safeLaunch(arrayOf("application/pdf"), context)
         } else {
             ViewerTools.remember(context, tool.id)
             safeNavigate(

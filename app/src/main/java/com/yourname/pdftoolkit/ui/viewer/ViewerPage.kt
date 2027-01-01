@@ -754,5 +754,6 @@ internal fun PdfPageWithAnnotations(
             }
         }
         }
+        PeekLayer(pageIndex)
     }
 }

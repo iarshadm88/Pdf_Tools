@@ -106,6 +106,7 @@ object LightboxIcons {
     val Resize = icon("Resize", "M3.5,3.5h17v17h-17zM8,16l8,-8M11,8h5v5M8,11v5h5")
     val Swap = icon("Swap", "M4,8h15M15.5,4.5L19,8l-3.5,3.5M20,16H5M8.5,12.5L5,16l3.5,3.5")
     val Hide = icon("Hide", "M3,12c5,-7 13,-7 18,0c-5,7 -13,7 -18,0zM5,4L19,20")
+    val Show = icon("Show", "M3,12c5,-7 13,-7 18,0c-5,7 -13,7 -18,0z" + dot(12f, 12f, 2.6f))
     val ListRows = icon("ListRows", "M4,5.5h16M4,12h16M4,18.5h16", mirrored = true)
     val Undo = RotateLeft
     val Redo = RotateRight
